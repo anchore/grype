@@ -11,6 +11,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anchore/clio"
 	"github.com/anchore/grype/grype/presenter/internal"
 	"github.com/anchore/grype/grype/presenter/models"
 	"github.com/anchore/grype/internal/testutils"
@@ -148,6 +149,51 @@ func Test_noTypedNils(t *testing.T) {
 	err := p.Present(&contents)
 	require.NoError(t, err)
 	require.NotContains(t, contents.String(), "null")
+}
+
+func TestCycloneDxPresenterPreservesTools(t *testing.T) {
+	tests := []struct {
+		name       string
+		descriptor sbom.Descriptor
+		wantTools  []string
+	}{
+		{
+			name:       "appends grype to the tools from the source SBOM",
+			descriptor: sbom.Descriptor{Name: "syft", Version: "1.2.3"},
+			wantTools:  []string{"syft", "grype"},
+		},
+		{
+			name:       "does not duplicate grype when it produced the source SBOM",
+			descriptor: sbom.Descriptor{Name: "grype", Version: "0.1.0"},
+			wantTools:  []string{"grype"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buffer bytes.Buffer
+
+			p := NewJSONPresenter(models.PresenterConfig{
+				ID:     clio.Identification{Name: "grype", Version: "0.0.0"},
+				SBOM:   &sbom.SBOM{Descriptor: tt.descriptor},
+				Pretty: true,
+			})
+			require.NoError(t, p.Present(&buffer))
+
+			var bom cyclonedxlib.BOM
+			err := cyclonedxlib.NewBOMDecoder(bytes.NewReader(buffer.Bytes()), cyclonedxlib.BOMFileFormatJSON).Decode(&bom)
+			require.NoError(t, err)
+			require.NotNil(t, bom.Metadata)
+			require.NotNil(t, bom.Metadata.Tools)
+			require.NotNil(t, bom.Metadata.Tools.Components)
+
+			var tools []string
+			for _, tool := range *bom.Metadata.Tools.Components {
+				tools = append(tools, tool.Name)
+			}
+			require.Equal(t, tt.wantTools, tools)
+		})
+	}
 }
 
 func TestCycloneDxPresenterImage(t *testing.T) {
