@@ -115,13 +115,9 @@ func TestScanExpression(t *testing.T) {
 			},
 		},
 		{
-			name:   "single pipe character should be treated as version",
-			phrase: "1.0|2.0",
-			expected: [][]string{
-				{
-					"1.02.0",
-				},
-			},
+			name:    "single pipe between versions is an error",
+			phrase:  "1.0|2.0",
+			wantErr: require.Error,
 		},
 		{
 			name:   "multiple consecutive commas",
@@ -234,6 +230,58 @@ func TestScanExpression(t *testing.T) {
 				{
 					"<https://example.com/pkg/1.0",
 					">=0.5",
+				},
+			},
+		},
+		{
+			name:    "unclosed double quote is an error",
+			phrase:  `>= 1.0", < 2.0 || > 3.0`,
+			wantErr: require.Error,
+		},
+		{
+			name:    "unclosed double quote ended by a newline is an error",
+			phrase:  ">= 1.0\", < 2.0\n|| 3.0",
+			wantErr: require.Error,
+		},
+		{
+			name:    "unclosed backtick is an error",
+			phrase:  "< 2.0`, >= 1.0",
+			wantErr: require.Error,
+		},
+		{
+			name:    "unclosed single quote is an error",
+			phrase:  "< 2'0, >= 1.0",
+			wantErr: require.Error,
+		},
+		{
+			name:    "single pipe with spaces is an error",
+			phrase:  "< 1.0 | 2.0",
+			wantErr: require.Error,
+		},
+		{
+			name:    "trailing single pipe is an error",
+			phrase:  "< 1.0 |",
+			wantErr: require.Error,
+		},
+		{
+			name:    "pipes separated by whitespace are an error",
+			phrase:  "1.0 | | 2.0",
+			wantErr: require.Error,
+		},
+		{
+			name:    "triple pipe is an error",
+			phrase:  "1.0 ||| 2.0",
+			wantErr: require.Error,
+		},
+		{
+			name:   "double pipe twice is two ors",
+			phrase: "1.0 |||| 2.0",
+			expected: [][]string{
+				{
+					"1.0",
+				},
+				{
+					"2.0",
 				},
 			},
 		},
