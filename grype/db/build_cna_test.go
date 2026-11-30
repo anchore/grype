@@ -102,7 +102,11 @@ func openBuilt(t *testing.T, dir string) v6.Reader {
 
 func captureWarnings(t *testing.T) func() string {
 	t.Helper()
-	logFile := filepath.Join(t.TempDir(), "log.txt")
+	// not t.TempDir: the logrus adapter never closes its file, and Windows cannot remove an open file
+	dir, err := os.MkdirTemp("", "cna-warnings")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	logFile := filepath.Join(dir, "log.txt")
 	l, err := logrusadapter.New(logrusadapter.Config{FileLocation: logFile, Level: logger.WarnLevel})
 	require.NoError(t, err)
 	log.Set(l)

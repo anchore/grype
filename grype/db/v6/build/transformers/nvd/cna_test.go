@@ -822,6 +822,11 @@ func TestCNARanges_rules(t *testing.T) {
 			items: []unmarshal.CVE5Version{item("0", "8D48642B", "")},
 		},
 		{
+			name:  "sha-256 commit hash upper bound",
+			purl:  "npm",
+			items: []unmarshal.CVE5Version{item("0", "8d48642b"+strings.Repeat("0123abcd", 7), "")},
+		},
+		{
 			name:  "lower bound equal to zero with no upper bound",
 			purl:  "npm",
 			items: []unmarshal.CVE5Version{item("0.0.0", "*", "")},

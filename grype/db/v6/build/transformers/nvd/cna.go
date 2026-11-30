@@ -89,7 +89,7 @@ func (p projection) cpeSource() []nvd.Configuration {
 
 // commitHashBound is a git commit hash, which orders against no release version. A run of digits only is more
 // likely a date or a version, so cnaBoundReason excludes the all-digits case.
-var commitHashBound = regexp.MustCompile(`(?i)^[0-9a-f]{7,40}$`)
+var commitHashBound = regexp.MustCompile(`(?i)^[0-9a-f]{7,64}$`)
 
 // boundCharacters are the characters a usable version bound is made of. The constraint parser reads others as syntax
 // ("//" starts a comment, quotes are stripped, "~ ^ !" are operators in lenient formats), and lenient formats accept
@@ -97,8 +97,9 @@ var commitHashBound = regexp.MustCompile(`(?i)^[0-9a-f]{7,40}$`)
 var boundCharacters = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]*$`)
 
 // cnaBoundReason is why a version bound from CNA data cannot be used, or empty when it can. Every bound on both the
-// package path and the CPE path goes through it, so neither path keeps a bound the other refuses. A whole "*" upper
-// bound and an "n/a" lower bound are read by the caller and never reach this check.
+// package path and the CPE path goes through it, so neither path keeps a bound the other refuses. On the package
+// path a whole "*" upper bound is read by the caller and never reaches this check; on the CPE path it is rejected
+// here as a non-version character. An "n/a" lower bound is a placeholder on both paths and never reaches it.
 func cnaBoundReason(v string) string {
 	switch {
 	case commitHashBound.MatchString(v) && strings.Trim(v, "0123456789") != "":

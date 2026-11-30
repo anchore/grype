@@ -52,7 +52,8 @@ func BuildFromFlatFileDir(t *testing.T, buildTime time.Time, outputDir, inputDir
 
 // BuildFromFlatFileDirWithConfig is BuildFromFlatFileDir with a function that edits the build config before the
 // build runs. A nil function leaves the config as BuildFromFlatFileDir builds it. A file include forces the build,
-// as the skip check applies only without one. A build error fails the test, so a test of a build that is expected to fail uses FlatFileBuildConfig and db.Build directly.
+// as the skip check applies only without one. A build error fails the test, so a test of a build that is expected
+// to fail uses FlatFileBuildConfig and db.Build directly.
 func BuildFromFlatFileDirWithConfig(t *testing.T, buildTime time.Time, outputDir, inputDir string, edit func(*db.BuildConfig), fileIncludes ...string) {
 	// skip the build when the output is older than the input or missing, unless a file include forces it
 	if len(fileIncludes) == 0 && lastModifiedRecursive(t, outputDir).Before(lastModifiedRecursive(t, inputDir)) {
