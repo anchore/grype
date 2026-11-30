@@ -1012,3 +1012,24 @@ func TestFilterCNAConfigurations_bounds(t *testing.T) {
 		})
 	}
 }
+
+func TestNewIndex_recordsWithoutACVEIDDoNotCountAsDecoded(t *testing.T) {
+	noID := cve5Envelope(t, "2026/cve-2026-00002", []byte(`{"cveMetadata": {"state": "PUBLISHED"}, "containers": {}}`))
+	renamed := cve5Envelope(t, "2026/cve-2026-00003", []byte(`{"metadata": {"cveId": "CVE-2026-00003"}, "containers": {}}`))
+
+	idx, err := NewIndex(openers(cve5Opener(t, "CVE-2026-85091"), noID, renamed))
+	require.NoError(t, err)
+	require.Equal(t, 3, idx.count)
+	require.Equal(t, 1, idx.decoded)
+
+	idx, err = NewIndex(openers(noID, renamed))
+	require.ErrorContains(t, err, "none of the 2 records decode under a supported schema")
+	require.Nil(t, idx)
+}
+
+func TestNewIndex_noKeptRecordIsAnError(t *testing.T) {
+	// CVE-2026-13500 decodes but names only a vendor and product, so nothing is kept
+	idx, err := NewIndex(openers(cve5Opener(t, "CVE-2026-13500")))
+	require.ErrorContains(t, err, "none of the 1 decoded records has CNA data")
+	require.Nil(t, idx)
+}

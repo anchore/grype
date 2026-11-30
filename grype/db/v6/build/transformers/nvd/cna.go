@@ -213,8 +213,8 @@ func cnaMatch(m nvd.CpeMatch) (nvd.CpeMatch, string) {
 // for concurrent use.
 type Index struct {
 	records map[string]projection
-	// count is the number of records read and decoded the number that decoded under a supported schema, whether or
-	// not they were kept
+	// count is the number of results read, and decoded the number of records with a CVE ID that decoded under a
+	// supported schema, whether or not they were kept
 	count   int
 	decoded int
 }
@@ -230,11 +230,12 @@ func cve5SchemaSupported(schemaURL string) bool {
 // NewIndex reads every record from the `cve5` provider's openers. It keeps a record when either container has
 // cpeApplicability or the selected affected list has an entry with a packageURL or collectionURL, since nothing
 // else is read later.
-// A record that fails to decode or declares an unsupported schema is skipped with a warning and still counts as
-// read, but not as decoded. It is an error when no record was read, or when none decoded, since a schema change that
-// breaks decoding would otherwise build a database with no CNA data.
+// A result that fails to decode, declares an unsupported schema or holds no CVE ID is skipped and counted, and the
+// counts are logged once. It is an error when no result was read, when no record decoded, or when no record was kept,
+// since a schema change that breaks decoding would otherwise build a database with no CNA data.
 func NewIndex(openers <-chan entry.Opener) (*Index, error) {
 	idx := &Index{records: make(map[string]projection)}
+	var undecodable, unsupported, noID int
 
 	for opener := range openers {
 		idx.count++
@@ -246,42 +247,54 @@ func NewIndex(openers <-chan entry.Opener) (*Index, error) {
 		envelope, err := unmarshal.Envelope(f)
 		_ = f.Close()
 		if err != nil {
-			log.WithFields("record", opener.String(), "error", err).Warn("unable to decode CVE 5 record (skipping)")
+			log.WithFields("record", opener.String(), "error", err).Debug("unable to decode CVE 5 record (skipping)")
+			undecodable++
 			continue
 		}
 		if !cve5SchemaSupported(envelope.Schema) {
-			log.WithFields("record", envelope.Identifier, "schema", envelope.Schema).Warn("unsupported CVE 5 record schema (skipping)")
+			log.WithFields("record", envelope.Identifier, "schema", envelope.Schema).Debug("unsupported CVE 5 record schema (skipping)")
+			unsupported++
 			continue
 		}
 
 		records, err := unmarshal.CVE5Entries(bytes.NewReader(envelope.Item))
 		if err != nil {
-			log.WithFields("record", envelope.Identifier, "error", err).Warn("unable to decode CVE 5 record (skipping)")
+			log.WithFields("record", envelope.Identifier, "error", err).Debug("unable to decode CVE 5 record (skipping)")
+			undecodable++
 			continue
 		}
-		idx.decoded++
 
 		for _, r := range records {
+			// unknown fields decode silently, so a renamed cveMetadata or containers key leaves an empty record
+			if r.IsEmpty() {
+				log.WithFields("record", envelope.Identifier).Debug("CVE 5 record has no CVE ID (skipping)")
+				noID++
+				continue
+			}
+			idx.decoded++
 			idx.add(r)
 		}
 	}
 
-	if idx.count == 0 {
-		return nil, fmt.Errorf("no records to read")
-	}
-	if idx.decoded == 0 {
-		return nil, fmt.Errorf("none of the %d records decode under a supported schema", idx.count)
+	if undecodable+unsupported+noID > 0 {
+		log.WithFields("undecodable", undecodable, "unsupported schema", unsupported, "no CVE ID", noID).Warn("skipped CVE 5 records")
 	}
 
-	log.WithFields("records", idx.count, "decoded", idx.decoded).Debug("read CVE 5 records for CNA reconciliation")
+	switch {
+	case idx.count == 0:
+		return nil, fmt.Errorf("no records to read")
+	case idx.decoded == 0:
+		return nil, fmt.Errorf("none of the %d records decode under a supported schema", idx.count)
+	case len(idx.records) == 0:
+		return nil, fmt.Errorf("none of the %d decoded records has CNA data", idx.decoded)
+	}
+
+	log.WithFields("records", idx.count, "decoded", idx.decoded, "kept", len(idx.records)).Debug("read CVE 5 records for CNA reconciliation")
 	return idx, nil
 }
 
 func (i *Index) add(r unmarshal.CVE5Record) {
 	key := strings.ToLower(r.CVEMetadata.CVEID)
-	if key == "" {
-		return
-	}
 
 	if _, exists := i.records[key]; exists {
 		log.WithFields("cve", r.CVEMetadata.CVEID).Warn("duplicate CVE 5 record (keeping the later one)")
