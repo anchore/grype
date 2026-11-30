@@ -86,13 +86,37 @@ func Test_NewDistroFromRelease(t *testing.T) {
 			},
 		},
 		{
-			name: "bogus distro type results in error",
+			name: "missing distro identifiers results in error",
 			release: linux.Release{
-				ID:        "bogosity",
 				VersionID: "8",
 			},
 			channels:  testFixChannels(),
 			expectErr: require.Error,
+		},
+		{
+			name: "unknown distro ID is preserved without version",
+			release: linux.Release{
+				ID:        "fake-distro",
+				VersionID: "",
+			},
+			channels: testFixChannels(),
+			expected: &Distro{
+				Type: Type("fake-distro"),
+			},
+		},
+		{
+			name: "unknown distro ID with version is preserved",
+			release: linux.Release{
+				ID:        "bogosity",
+				VersionID: "8",
+			},
+			channels: testFixChannels(),
+			expected: &Distro{
+				Type:    Type("bogosity"),
+				Version: "8",
+			},
+			major: "8",
+			minor: "",
 		},
 		{
 			// syft -o json debian:testing | jq .distro
@@ -1006,6 +1030,41 @@ func Test_NewFromRelease_supportEnd(t *testing.T) {
 			d, err := NewFromRelease(tt.release, testFixChannels())
 			require.NoError(t, err)
 			assert.Equal(t, tt.expected, d.SupportEnd)
+		})
+	}
+}
+
+func TestDistro_ID(t *testing.T) {
+	tests := []struct {
+		name string
+		d    Distro
+		want string
+	}{
+		{
+			name: "known mapped distro uses release ID",
+			d:    Distro{Type: RedHat},
+			want: "rhel",
+		},
+		{
+			name: "alias-only distro falls back to type string",
+			d:    Distro{Type: Windows},
+			want: "windows",
+		},
+		{
+			name: "unknown preserved distro returns original ID",
+			d:    Distro{Type: Type("fake-distro")},
+			want: "fake-distro",
+		},
+		{
+			name: "empty distro type returns empty ID",
+			d:    Distro{},
+			want: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.d.ID())
 		})
 	}
 }

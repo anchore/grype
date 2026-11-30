@@ -251,7 +251,10 @@ func (d Distro) String() string {
 }
 
 func (d Distro) ID() string {
-	return typeToIDMapping[d.Type]
+	if id, ok := typeToIDMapping[d.Type]; ok {
+		return id
+	}
+	return string(d.Type)
 }
 
 func (d Distro) VersionString() string {
