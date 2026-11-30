@@ -536,7 +536,7 @@ func getFix(cfg Config, vulnCPE cpe.Attributes, ra affectedCPERange, vulnID stri
 
 	// only include fix details if we have a date and kind that matches the inferred fix version
 	var detail *db.FixDetail
-	if ra.FixInfo != nil {
+	if ra.FixInfo != (nvd.FixInfo{}) {
 		if fixVersion == ra.FixInfo.Version {
 			detail = &db.FixDetail{
 				Available: &db.FixAvailability{

@@ -204,6 +204,31 @@ func TestTransformCVE5Only_fixDates(t *testing.T) {
 		})
 	})
 
+	t.Run("matches repeated across configurations give a dated CPE row each range once", func(t *testing.T) {
+		// the anchoreadp cpeApplicability lists the apache:activemq criteria with the same two bounds twice
+		const activemq = "cpe:2.3:a:apache:activemq:*:*:*:*:*:maven:*:*"
+		rec := loadCVE5WithFixDates(t, "CVE-2026-61487", nil, []observedFixDate{
+			{"criteria": activemq, "fixVersion": "5.19.9", "date": "2026-07-02", "kind": "first-observed"},
+			{"criteria": activemq, "fixVersion": "6.2.8", "date": "2026-07-03", "kind": "first-observed"},
+		})
+
+		entries := transformCVE5Only(cfg, project(rec), state)
+		require.Len(t, entries, 1)
+		var rows int
+		for _, r := range entries[0].Data.(transformers.RelatedEntries).Related {
+			h, ok := r.(db.AffectedCPEHandle)
+			if !ok || h.CPE.Vendor != "apache" || h.CPE.Product != "activemq" {
+				continue
+			}
+			rows++
+			require.ElementsMatch(t, []string{
+				"< 5.19.9: fix 5.19.9, 2026-07-02 first-observed",
+				">= 6.0.0, < 6.2.8: fix 6.2.8, 2026-07-03 first-observed",
+			}, rangeFixes(h.BlobValue))
+		}
+		require.Equal(t, 1, rows)
+	})
+
 	t.Run("an anchoreadp entry does not date a CNA CPE row", func(t *testing.T) {
 		// the anchoreadp container has affected[] but no cpeApplicability, so the CNA's supplies the CPE rows and only
 		// the CNA's own list may date them

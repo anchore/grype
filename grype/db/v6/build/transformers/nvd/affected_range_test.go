@@ -142,7 +142,6 @@ func Test_newAffectedRange(t *testing.T) {
 			expected: affectedCPERange{
 				VersionStartIncluding: "1.0",
 				VersionEndExcluding:   "2.0",
-				FixInfo:               nil,
 			},
 		},
 		{
@@ -159,7 +158,7 @@ func Test_newAffectedRange(t *testing.T) {
 			expected: affectedCPERange{
 				VersionStartIncluding: "1.0",
 				VersionEndExcluding:   "2.0",
-				FixInfo: &nvd.FixInfo{
+				FixInfo: nvd.FixInfo{
 					Version: "2.0",
 					Date:    "2023-06-15",
 					Kind:    "advisory",
