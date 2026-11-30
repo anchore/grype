@@ -858,3 +858,157 @@ func TestCNARanges_rules(t *testing.T) {
 		})
 	}
 }
+
+// cnaPurlTypes are the purl types of the cna-reconciliation spec's supported-ecosystems requirement.
+var cnaPurlTypes = []string{"maven", "pypi", "npm", "golang", "cargo", "gem", "composer", "nuget", "hex", "pub", "swift", "wordpress-plugin"}
+
+func cnaRangeSummary(purlType string, item unmarshal.CVE5Version) *wantRange {
+	r, _ := cnaRange(purlType, item)
+	if r == nil {
+		return nil
+	}
+	wr := wantRange{versionType: r.Version.Type, constraint: r.Version.Constraint}
+	if r.Fix != nil {
+		wr.fix = r.Fix.Version
+	}
+	return &wr
+}
+
+// the constraint parser skips "//" comments and strips quotes, and lenient formats read "~ ^ !" as operators and
+// accept any rune, so a bound outside the allowed characters is dropped in every ecosystem
+func TestCNARanges_boundCharacters(t *testing.T) {
+	item := func(v, lt, lte string, changes ...unmarshal.CVE5Change) unmarshal.CVE5Version {
+		return unmarshal.CVE5Version{Version: v, LessThan: lt, LessThanOrEqual: lte, Status: "affected", Changes: changes}
+	}
+	tests := []struct {
+		name string
+		item unmarshal.CVE5Version
+	}{
+		{"comment marker in a lower bound", item("1.0//", "2.0", "")},
+		{"comment marker in an upper bound", item("1.0", "2.0//", "")},
+		{"block comment in an upper bound", item("1.0", "2.0/*x*/", "")},
+		{"URL as a lower bound", item("https://github.com/x/y/releases/tag/1.0", "2.0", "")},
+		{"quoted zero lower bound with a star upper bound", item(`"0"`, "*", "")},
+		{"quoted lower bound", item(`"1.0"`, "2.0", "")},
+		{"quoted upper bound", item("1.0", `"2.0"`, "")},
+		{"caret lower bound", item("^1.0", "2.0", "")},
+		{"tilde lower bound", item("~1.0", "2.0", "")},
+		{"bang lower bound", item("!1.0", "2.0", "")},
+		{"zero-width space in an upper bound", item("1.0", "2.0\u200b", "")},
+		{"fullwidth semicolon in an upper bound", item("1.0", "2.0；9", "")},
+		{"fullwidth pipes in an upper bound", item("1.0", "2.0｜｜99", "")},
+		{"comment marker in a change", item("1.0", "2.0", "", unmarshal.CVE5Change{At: "3.0//", Status: "unaffected"})},
+	}
+	for _, purlType := range cnaPurlTypes {
+		for _, tt := range tests {
+			t.Run(purlType+" "+tt.name, func(t *testing.T) {
+				require.Nil(t, cnaRangeSummary(purlType, tt.item))
+			})
+		}
+	}
+
+	t.Run("allowed characters are kept", func(t *testing.T) {
+		require.Equal(t, &wantRange{"npm", ">= 1.0.0-rc.1+build.2, < 2.0.0", "2.0.0"}, cnaRangeSummary("npm", item("1.0.0-rc.1+build.2", "2.0.0", "")))
+	})
+}
+
+// a lower bound with no digit other than 0 is a placeholder for "from the beginning" in every ecosystem
+func TestCNARanges_placeholderLowerBounds(t *testing.T) {
+	lowers := []string{"0", "0.0.0", "n/a", "N/A", "0.0.0-0", "0-0", "0.0.0-alpha", "0.dev0", "v0", "V0", "v0.0.0", "0.0.0.0"}
+	for _, purlType := range cnaPurlTypes {
+		for _, lower := range lowers {
+			t.Run(purlType+" "+lower, func(t *testing.T) {
+				item := unmarshal.CVE5Version{Version: lower, Status: "affected"}
+
+				item.LessThan = "*"
+				require.Nil(t, cnaRangeSummary(purlType, item), "no bound on either side")
+
+				item.LessThan = ""
+				require.Nil(t, cnaRangeSummary(purlType, item), "no bound on either side")
+
+				item.LessThan = "2.0"
+				require.Equal(t, &wantRange{purlType, "< 2.0", "2.0"}, cnaRangeSummary(purlType, item))
+			})
+		}
+	}
+
+	t.Run("a v prefix on a real lower bound is kept", func(t *testing.T) {
+		item := unmarshal.CVE5Version{Version: "v1.0.0", LessThan: "v2.0.0", Status: "affected"}
+		require.Equal(t, &wantRange{"golang", ">= v1.0.0, < v2.0.0", "v2.0.0"}, cnaRangeSummary("golang", item))
+	})
+
+	t.Run("a pseudo-version that sorts below 0 is a real lower bound", func(t *testing.T) {
+		// CVE-2022-41721's golang entry
+		item := unmarshal.CVE5Version{Version: "0.0.0-20220524220425-1d687d428aca", LessThan: "0.1.1-0.20221104162952-702349b0e862", Status: "affected"}
+		require.Equal(t, &wantRange{"golang", ">= 0.0.0-20220524220425-1d687d428aca, < 0.1.1-0.20221104162952-702349b0e862", "0.1.1-0.20221104162952-702349b0e862"}, cnaRangeSummary("golang", item))
+	})
+}
+
+func TestFilterCNAConfigurations_bounds(t *testing.T) {
+	type bounds struct{ startIncl, startExcl, endIncl, endExcl string }
+	ptr := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	match := func(criteria string, b bounds) nvd.CpeMatch {
+		return nvd.CpeMatch{
+			Criteria:              criteria,
+			Vulnerable:            true,
+			VersionStartIncluding: ptr(b.startIncl),
+			VersionStartExcluding: ptr(b.startExcl),
+			VersionEndIncluding:   ptr(b.endIncl),
+			VersionEndExcluding:   ptr(b.endExcl),
+		}
+	}
+	const anyVersion = "cpe:2.3:a:acme:widget:*:*:*:*:*:*:*:*"
+
+	tests := []struct {
+		name     string
+		criteria string
+		in       bounds
+		want     *bounds // nil when the match is dropped
+	}{
+		{name: "real range is kept", in: bounds{startIncl: "1.0", endExcl: "2.0"}, want: &bounds{startIncl: "1.0", endExcl: "2.0"}},
+		{name: "start-only 0", in: bounds{startIncl: "0"}},
+		{name: "start-only 0.0.0", in: bounds{startIncl: "0.0.0"}},
+		{name: "start-only v0", in: bounds{startIncl: "v0"}},
+		{name: "start-only 0.0.0-0", in: bounds{startIncl: "0.0.0-0"}},
+		{name: "start-only 0.dev0", in: bounds{startIncl: "0.dev0"}},
+		{name: "start-only 0.0.0.0", in: bounds{startIncl: "0.0.0.0"}},
+		{name: "start-only exclusive 0", in: bounds{startExcl: "0"}},
+		{name: "start-only n/a", in: bounds{startIncl: "n/a"}},
+		{name: "placeholder start with an end bound", in: bounds{startIncl: "0", endExcl: "2.0"}, want: &bounds{endExcl: "2.0"}},
+		{name: "n/a start with an exclusive end bound", in: bounds{startIncl: "n/a", endExcl: "2.0"}, want: &bounds{endExcl: "2.0"}},
+		{name: "N/A start with an inclusive end bound", in: bounds{startIncl: "N/A", endIncl: "2.0"}, want: &bounds{endIncl: "2.0"}},
+		{name: "placeholder start on a CPE with a version", criteria: "cpe:2.3:a:acme:widget:1.2:*:*:*:*:*:*:*", in: bounds{startIncl: "0"}, want: &bounds{}},
+		{name: "comment marker in a start bound", in: bounds{startIncl: "1.0//", endExcl: "2.0"}},
+		{name: "URL as a start bound", in: bounds{startIncl: "https://github.com/x/y/releases/tag/1.0", endExcl: "2.0"}},
+		{name: "quoted zero start bound", in: bounds{startIncl: `"0"`}},
+		{name: "quoted start bound", in: bounds{startIncl: `"1.0"`, endExcl: "2.0"}},
+		{name: "caret start bound", in: bounds{startIncl: "^1.0", endExcl: "2.0"}},
+		{name: "tilde start bound", in: bounds{startIncl: "~1.0", endExcl: "2.0"}},
+		{name: "bang start bound", in: bounds{startIncl: "!1.0", endExcl: "2.0"}},
+		{name: "zero-width space in an end bound", in: bounds{startIncl: "1.0", endExcl: "2.0\u200b"}},
+		{name: "fullwidth semicolon in an end bound", in: bounds{startIncl: "1.0", endExcl: "2.0；9"}},
+		{name: "fullwidth pipes in an end bound", in: bounds{startIncl: "1.0", endExcl: "2.0｜｜99"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			criteria := tt.criteria
+			if criteria == "" {
+				criteria = anyVersion
+			}
+			cfgs := []nvd.Configuration{{Nodes: []nvd.Node{{CpeMatch: []nvd.CpeMatch{match(criteria, tt.in)}}}}}
+			got := filterCNAConfigurations("CVE-2026-00001", cfgs)
+			if tt.want == nil {
+				require.Empty(t, got)
+				return
+			}
+			require.Len(t, got, 1)
+			require.Len(t, got[0].Nodes, 1)
+			require.Equal(t, []nvd.CpeMatch{match(criteria, *tt.want)}, got[0].Nodes[0].CpeMatch)
+		})
+	}
+}

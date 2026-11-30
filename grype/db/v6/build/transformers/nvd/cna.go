@@ -91,28 +91,52 @@ func (p projection) cpeSource() []nvd.Configuration {
 // likely a date or a version, so cnaBoundReason excludes the all-digits case.
 var commitHashBound = regexp.MustCompile(`(?i)^[0-9a-f]{7,40}$`)
 
+// boundCharacters are the characters a usable version bound is made of. The constraint parser reads others as syntax
+// ("//" starts a comment, quotes are stripped, "~ ^ !" are operators in lenient formats), and lenient formats accept
+// any rune, so a bound outside this set could admit versions it does not state.
+var boundCharacters = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]*$`)
+
 // cnaBoundReason is why a version bound from CNA data cannot be used, or empty when it can. Every bound on both the
 // package path and the CPE path goes through it, so neither path keeps a bound the other refuses. A whole "*" upper
-// bound and a placeholder lower bound are read by the caller and never reach this check.
+// bound and an "n/a" lower bound are read by the caller and never reach this check.
 func cnaBoundReason(v string) string {
 	switch {
 	case commitHashBound.MatchString(v) && strings.Trim(v, "0123456789") != "":
 		return "version bound is a commit hash"
-	case strings.IndexFunc(v, unicode.IsSpace) >= 0 || strings.ContainsAny(v, "<>=,|*"):
-		return "version bound holds constraint syntax"
+	case !boundCharacters.MatchString(v):
+		return "version bound holds characters other than letters, digits and . _ + -"
 	case strings.IndexFunc(v, unicode.IsDigit) < 0:
-		// free text such as "unspecified" or "N/A" names no version
+		// free text such as "unspecified" names no version
 		return "version bound is free text"
 	}
 	return ""
 }
 
-// filterCNAConfigurations drops each vulnerable match that cnaMatchDropReason rejects, then each configuration
-// that lost a match and has no vulnerable match left. Configurations the filter does not touch are kept as is.
+// cnaLowerBound reports whether a lower bound is a placeholder for "from the beginning", or why it cannot be used.
+// "n/a" is a placeholder, and so is a usable bound with no digit other than 0, such as "0.0.0", "v0", "0-0" or
+// "0.dev0", or one that compares equal to 0 in the format. The digit rule does not depend on the format, since maven
+// and the fuzzy comparison order some zero forms above 0. A bound that sorts below 0 with a nonzero digit, such as a
+// Go pseudo-version "0.0.0-20220524220425-1d687d428aca", is a real lower bound.
+func cnaLowerBound(lower string, format version.Format) (bool, string) {
+	if strings.EqualFold(lower, "n/a") {
+		return true, ""
+	}
+	if reason := cnaBoundReason(lower); reason != "" {
+		return false, reason
+	}
+	if strings.IndexFunc(lower, func(r rune) bool { return r >= '1' && r <= '9' }) < 0 {
+		return true, ""
+	}
+	cmp, err := version.New(lower, format).Compare(version.New("0", format))
+	return err == nil && cmp == 0, ""
+}
+
+// filterCNAConfigurations drops each vulnerable match that cnaMatch rejects, then each configuration that lost a
+// match and has no vulnerable match left. Configurations the filter does not touch are kept as is.
 func filterCNAConfigurations(cve string, cfgs []nvd.Configuration) []nvd.Configuration {
 	var out []nvd.Configuration
 	for _, cfg := range cfgs {
-		dropped := false
+		changed := false
 		kept := cfg
 		kept.Nodes = nil
 		hasVulnerable := false
@@ -120,20 +144,22 @@ func filterCNAConfigurations(cve string, cfgs []nvd.Configuration) []nvd.Configu
 			n := node
 			n.CpeMatch = nil
 			for _, m := range node.CpeMatch {
-				if reason := cnaMatchDropReason(m); reason != "" {
+				km, reason := cnaMatch(m)
+				if reason != "" {
 					log.WithFields("cve", cve, "criteria", m.Criteria, "reason", reason).Debug("skipping CNA CPE match")
-					dropped = true
+					changed = true
 					continue
 				}
-				hasVulnerable = hasVulnerable || m.Vulnerable
-				n.CpeMatch = append(n.CpeMatch, m)
+				changed = changed || km != m
+				hasVulnerable = hasVulnerable || km.Vulnerable
+				n.CpeMatch = append(n.CpeMatch, km)
 			}
 			if len(n.CpeMatch) > 0 {
 				kept.Nodes = append(kept.Nodes, n)
 			}
 		}
 		switch {
-		case !dropped:
+		case !changed:
 			out = append(out, cfg)
 		case hasVulnerable:
 			out = append(out, kept)
@@ -142,31 +168,44 @@ func filterCNAConfigurations(cve string, cfgs []nvd.Configuration) []nvd.Configu
 	return out
 }
 
-// cnaMatchDropReason is why a vulnerable match cannot supply a CPE row, or empty when it can.
-func cnaMatchDropReason(m nvd.CpeMatch) string {
+// cnaMatch returns a vulnerable match with a placeholder start bound removed, or why the match cannot supply a CPE
+// row. The placeholder rule is the package path's (cnaLowerBound), in the format of the CPE's target software.
+func cnaMatch(m nvd.CpeMatch) (nvd.CpeMatch, string) {
 	if !m.Vulnerable {
-		return ""
+		return m, ""
 	}
 
-	bounds := []*string{m.VersionStartIncluding, m.VersionStartExcluding, m.VersionEndIncluding, m.VersionEndExcluding}
+	// the parsed attributes hold the any-version wildcard "*" as an empty version
+	attrs, attrsErr := cpe.NewAttributes(m.Criteria)
+	format := version.ParseFormat(getVersionFormat(attrs, nil))
+	for _, start := range []**string{&m.VersionStartIncluding, &m.VersionStartExcluding} {
+		if *start == nil || **start == "" {
+			continue
+		}
+		placeholder, reason := cnaLowerBound(**start, format)
+		if reason != "" {
+			return m, reason
+		}
+		if placeholder {
+			*start = nil
+		}
+	}
+
 	hasBound := false
-	for _, b := range bounds {
+	for _, b := range []*string{m.VersionStartIncluding, m.VersionStartExcluding, m.VersionEndIncluding, m.VersionEndExcluding} {
 		if b == nil || *b == "" {
 			continue
 		}
 		hasBound = true
 		if reason := cnaBoundReason(*b); reason != "" {
-			return reason
+			return m, reason
 		}
 	}
 
-	if !hasBound {
-		// the parsed attributes hold the any-version wildcard "*" as an empty version
-		if attrs, err := cpe.NewAttributes(m.Criteria); err == nil && (attrs.Version == "" || attrs.Version == "-") {
-			return "no version range"
-		}
+	if !hasBound && attrsErr == nil && (attrs.Version == "" || attrs.Version == "-") {
+		return m, "no version range"
 	}
-	return ""
+	return m, ""
 }
 
 // Index holds the CNA data of CVE 5 records, keyed by lowercased CVE ID, for the NVD transformer to look up. One
@@ -533,18 +572,4 @@ func cnaChangeInsideRange(changes []unmarshal.CVE5Change, bound string, inclusiv
 		}
 	}
 	return ""
-}
-
-// cnaLowerBound reports whether a lower bound is a placeholder for "from the beginning", or why it cannot be used.
-// "0" and "n/a" are placeholders, and so is any usable bound that compares equal to 0 in the format, such as
-// "0.0.0", so that it maps the way "0" does.
-func cnaLowerBound(lower string, format version.Format) (bool, string) {
-	if lower == "0" || strings.EqualFold(lower, "n/a") {
-		return true, ""
-	}
-	if reason := cnaBoundReason(lower); reason != "" {
-		return false, reason
-	}
-	cmp, err := version.New(lower, format).Compare(version.New("0", format))
-	return err == nil && cmp == 0, ""
 }
