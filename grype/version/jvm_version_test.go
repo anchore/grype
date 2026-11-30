@@ -59,6 +59,8 @@ func TestJVMVersion_Constraint(t *testing.T) {
 		{version: "1.8.0_131", constraint: "> 1.8.0_131-ea", satisfied: true},
 		{version: "9.0.0-ea", constraint: "< 9.0.0", satisfied: true},
 		{version: "9.0.0-ea", constraint: "> 1.8.0_131", satisfied: true},
+		{version: "21.0.13-beta+1-ea", constraint: "< 21.0.13", satisfied: true},
+		{version: "21.0.13", constraint: "> 21.0.13-beta+1-ea", satisfied: true},
 
 		// shorthand "u" update versions
 		{version: "6u141", constraint: "< 6u142", satisfied: true},
@@ -125,6 +127,7 @@ func TestJVMVersion_Compare(t *testing.T) {
 		{"1.8.0_13-ea-b002", "8.0.13-ea+b2", 0},
 		{"1.8.0_13-ea-b002", "8.0.13+b2", -1},
 		{"1.8.0_13-b002", "8.0.13-ea+b2", 1},
+		{"21.0.13-beta+1-ea", "21.0.13", -1},
 
 		// pre 1.8 (when the jep 223 was introduced)
 		{"1.7.0", "7.0.0", 0}, // there is no v7 of the JVM, but we want to honor this comparison since it may be someone mistakenly using the wrong version format
@@ -215,6 +218,11 @@ func TestJVMVersion_ConvertNonCompliantSemver(t *testing.T) {
 			name:     "version with patch and prerelease",
 			input:    "8.0.0-rc1",
 			expected: "8.0.0-rc1",
+		},
+		{
+			name:     "beta prerelease with build metadata",
+			input:    "21.0.13-beta+1-ea",
+			expected: "21.0.13-beta+1-ea",
 		},
 		{
 			name:     "invalid update format, no update keyword",
