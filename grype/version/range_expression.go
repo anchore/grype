@@ -128,6 +128,9 @@ func scanExpression(phrase string) ([][]string, error) {
 	}
 
 	scnr.Init(strings.NewReader(phrase))
+	// the default GoTokens mode skips "//" and "/* */" comments, which silently drops the rest of a constraint
+	// (e.g. ">= 1.0//, < 2.0" becomes ">=1.0"). With comment scanning off, '/' is an ordinary character.
+	scnr.Mode = scanner.GoTokens &^ (scanner.ScanComments | scanner.SkipComments)
 
 	scnr.Error = func(*scanner.Scanner, string) {
 		// scanner has the ability to invoke a callback upon tokenization errors. By default, if no handler is provided
