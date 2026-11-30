@@ -378,6 +378,24 @@ var cnaRegistryHosts = map[string][]string{
 	"wordpress-plugin":      {"wordpress.org/plugins"},
 }
 
+// withCNAPackages appends the CNA package handles to the ones the CPE package lookup made, dropping a lookup handle
+// for any package the CNA also names. The CNA states the package's ranges itself, so a second row from the CPE could
+// only repeat or widen them.
+func withCNAPackages(lookup []db.AffectedPackageHandle, p projection) []db.AffectedPackageHandle {
+	cna := cnaPackageHandles(p)
+	named := make(map[string]bool, len(cna))
+	for _, h := range cna {
+		named[h.Package.Ecosystem+"/"+h.Package.Name] = true
+	}
+	var out []db.AffectedPackageHandle
+	for _, h := range lookup {
+		if !named[h.Package.Ecosystem+"/"+h.Package.Name] {
+			out = append(out, h)
+		}
+	}
+	return append(out, cna...)
+}
+
 // cnaPackageHandles returns one affected package handle for each affected[] entry that names a package in a
 // supported ecosystem and has at least one range that is no broader than the entry states. An entry that cannot be
 // used is skipped with a debug log, never an error.

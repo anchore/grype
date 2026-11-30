@@ -137,7 +137,7 @@ func transformCVE5Only(cfg Config, p projection, nvdState provider.State) []data
 
 	id := p.id
 	cpeHandles, packageHandles := affectedFromConfigurations(cfg, id, p.cpeSource())
-	packageHandles = append(packageHandles, cnaPackageHandles(p)...)
+	packageHandles = withCNAPackages(packageHandles, p)
 	if len(cpeHandles) == 0 && len(packageHandles) == 0 {
 		return nil
 	}
@@ -276,7 +276,7 @@ func getAffected(cfg Config, vulnerability unmarshal.NVDVulnerability, cna *proj
 
 	cpeHandles, packageHandles := affectedFromConfigurations(cfg, vulnerability.ID, configurations)
 	if cna != nil {
-		packageHandles = append(packageHandles, cnaPackageHandles(*cna)...)
+		packageHandles = withCNAPackages(packageHandles, *cna)
 	}
 	return cpeHandles, packageHandles
 }
