@@ -153,19 +153,19 @@ func scanExpression(phrase string) ([][]string, error) {
 	tokenRune := scnr.Scan()
 	for tokenRune != scanner.EOF {
 		currentToken := scnr.TokenText()
-		switch {
-		case currentToken == ",":
+		switch currentToken {
+		case ",":
 			captureVersionOperatorPair()
-		case currentToken == "|":
+		case "|":
 			// only an adjacent "||" is an OR. A lone "|" (including "| |" and the odd one out in "|||") is an
 			// error rather than being dropped, which would silently merge the versions on either side.
 			if scnr.Peek() != '|' {
-				return nil, fmt.Errorf("unexpected single '|' at offset %d (use '||' for OR)", scnr.Position.Offset)
+				return nil, fmt.Errorf("unexpected single '|' at offset %d (use '||' for OR)", scnr.Offset)
 			}
 			scnr.Scan()
 			captureVersionOperatorPair()
 			captureAndGroup()
-		case currentToken == "(" || currentToken == ")":
+		case "(", ")":
 			return nil, fmt.Errorf("parenthetical expressions are not supported yet")
 		default:
 			buf.Write([]byte(currentToken))
