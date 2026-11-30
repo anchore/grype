@@ -18,7 +18,8 @@ type affectedCPERange struct {
 	VersionStartExcluding string
 	VersionEndIncluding   string
 	VersionEndExcluding   string
-	FixInfo               *nvd.FixInfo
+	// a value, not a pointer, so matches with the same bounds and fix compare equal as set keys. Zero means none.
+	FixInfo nvd.FixInfo
 }
 
 func newAffectedRanges(rs ...affectedCPERange) affectedRangeSet {
@@ -28,13 +29,16 @@ func newAffectedRanges(rs ...affectedCPERange) affectedRangeSet {
 }
 
 func newAffectedRange(match nvd.CpeMatch) affectedCPERange {
-	return affectedCPERange{
+	r := affectedCPERange{
 		VersionStartIncluding: nonEmptyValue(match.VersionStartIncluding),
 		VersionStartExcluding: nonEmptyValue(match.VersionStartExcluding),
 		VersionEndIncluding:   nonEmptyValue(match.VersionEndIncluding),
 		VersionEndExcluding:   nonEmptyValue(match.VersionEndExcluding),
-		FixInfo:               match.Fix,
 	}
+	if match.Fix != nil {
+		r.FixInfo = *match.Fix
+	}
+	return r
 }
 
 func (s affectedRangeSet) addRanges(rs ...affectedCPERange) {
