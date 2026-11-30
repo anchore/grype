@@ -50,7 +50,7 @@ const (
 	maxCVE5Lag = 48 * time.Hour
 )
 
-func Build(cfg BuildConfig) error {
+func Build(cfg BuildConfig) (err error) {
 	log.WithFields(
 		"schema", cfg.SchemaVersion,
 		"build-directory", cfg.Directory,
@@ -80,6 +80,7 @@ func Build(cfg BuildConfig) error {
 	if err != nil {
 		return err
 	}
+	defer abortOnError(writer, &err)
 
 	var openers []providerResults
 	for _, sd := range cfg.States {
@@ -119,6 +120,13 @@ func Build(cfg BuildConfig) error {
 	}
 
 	return nil
+}
+
+// abortOnError releases a failed build's database file without finalizing it. Windows cannot remove an open file.
+func abortOnError(w data.Writer, err *error) {
+	if a, ok := w.(interface{ Abort() error }); ok && *err != nil {
+		_ = a.Abort()
+	}
 }
 
 type providerResults struct {

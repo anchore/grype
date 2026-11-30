@@ -551,3 +551,13 @@ func TestNVDPackageMerge_swiftGHSA(t *testing.T) {
 	require.Len(t, out, 1)
 	assert.Empty(t, packageNames(out[0]), "the GHSA covers the CNA's Swift package")
 }
+
+// a failed Close still closes the store, since Windows cannot remove a database file that is left open
+func TestNVDPackageMerge_failedCloseClosesStore(t *testing.T) {
+	w, err := NewWriter(t.TempDir(), provider.States{}, true, 0, WithNVDPackageMerge())
+	require.NoError(t, err)
+	require.NoError(t, w.Write(dataEntries(transformResult(t, cnaProcessors(t, bcNVD), "nvd", bcNVD))...))
+
+	require.ErrorContains(t, w.Close(), "missing fix date")
+	require.ErrorContains(t, w.(*writer).store.SetDBMetadata(), "database is closed")
+}

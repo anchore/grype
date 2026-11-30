@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/anchore/go-logger"
 	"github.com/anchore/grype/grype/db/data"
 	"github.com/anchore/grype/grype/db/provider"
@@ -511,7 +513,13 @@ func (w *writer) flushChildBatchLocked() error {
 	return nil
 }
 
-func (w *writer) Close() error {
+func (w *writer) Close() (err error) {
+	defer func() {
+		if err != nil {
+			_ = w.Abort()
+		}
+	}()
+
 	// reconcile and write held nvd entries, which have seen every other provider's packages by now
 	if w.nvdMerge != nil {
 		for _, entry := range w.nvdMerge.reconcile() {
@@ -547,6 +555,20 @@ func (w *writer) Close() error {
 	).Info("database created")
 
 	return nil
+}
+
+// Abort closes the database connection without finalizing the database, for a build that failed part way. Without
+// it the file stays open, and Windows cannot remove an open file.
+func (w *writer) Abort() error {
+	s, ok := w.store.(interface{ GetDB() *gorm.DB })
+	if !ok {
+		return nil
+	}
+	d, err := s.GetDB().DB()
+	if err != nil {
+		return err
+	}
+	return d.Close()
 }
 
 func filterUnknownSeverities(sevs []db.Severity) []db.Severity {
