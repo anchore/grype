@@ -31,16 +31,17 @@ import (
 const cnaResults = "testdata/cna"
 
 const (
-	bcNVD     = "CVE-2026-8763"
-	bcGHSA    = "GHSA-9pwp-9qqc-pr26"
-	goNVD     = "CVE-2026-73605"
-	goGHSA    = "GHSA-hf8h-97gm-4x2p"
-	goVulnDB  = "GO-2026-6626"
-	goModule  = "github.com/siyuan-note/siyuan/kernel"
-	bcJdk18on = "org.bouncycastle:bcprov-jdk18on"
-	bcLts8on  = "org.bouncycastle:bcprov-lts8on"
-	bcFips    = "org.bouncycastle:bc-fips"
-	bcJdk15   = "org.bouncycastle:bcprov-jdk15to18"
+	bcNVD            = "CVE-2026-8763"
+	bcEnrichedRecord = "https://github.com/anchore/dataset-security-cve5-enriched/blob/main/data/2026/8/CVE-2026-8763.json"
+	bcGHSA           = "GHSA-9pwp-9qqc-pr26"
+	goNVD            = "CVE-2026-73605"
+	goGHSA           = "GHSA-hf8h-97gm-4x2p"
+	goVulnDB         = "GO-2026-6626"
+	goModule         = "github.com/siyuan-note/siyuan/kernel"
+	bcJdk18on        = "org.bouncycastle:bcprov-jdk18on"
+	bcLts8on         = "org.bouncycastle:bcprov-lts8on"
+	bcFips           = "org.bouncycastle:bc-fips"
+	bcJdk15          = "org.bouncycastle:bcprov-jdk15to18"
 )
 
 type bytesOpener struct {
@@ -218,15 +219,17 @@ func TestNVDPackageMerge_realRecords(t *testing.T) {
 	require.NotNil(t, out[0].VulnerabilityHandle, "the vulnerability is kept")
 	assert.Equal(t, bcNVD, out[0].VulnerabilityHandle.Name)
 
-	// the drops are recorded on the vulnerability, one modification for the GHSA that displaced them
+	// the drops are recorded on the vulnerability, one modification for the GHSA that displaced them, after the one
+	// recording the anchoreadp rows
 	mods := out[0].VulnerabilityHandle.BlobValue.Modifications
-	require.Len(t, mods, 1)
-	assert.Equal(t, "https://github.com/advisories/"+bcGHSA, mods[0].URL)
+	require.Len(t, mods, 2)
+	assert.Equal(t, bcEnrichedRecord, mods[0].URL)
+	assert.Equal(t, "https://github.com/advisories/"+bcGHSA, mods[1].URL)
 	assert.ElementsMatch(t, []string{
 		"dropped java-archive:" + bcFips + ": covered by " + bcGHSA,
 		"dropped java-archive:" + bcJdk18on + ": covered by " + bcGHSA,
 		"dropped java-archive:" + bcLts8on + ": covered by " + bcGHSA,
-	}, mods[0].Changes)
+	}, mods[1].Changes)
 }
 
 // each case makes one declared edit to the real GHSA entry
@@ -299,7 +302,11 @@ func TestNVDPackageMerge_edits(t *testing.T) {
 			assert.Equal(t, tt.wantPackages, packageNames(out[0]))
 			assert.Equal(t, cpeCount(nvdEntry), cpeCount(out[0]), "CPE handles are kept")
 
+			// the first modification records the anchoreadp rows, and any after it the merge's drops
 			mods := out[0].VulnerabilityHandle.BlobValue.Modifications
+			require.NotEmpty(t, mods)
+			assert.Equal(t, bcEnrichedRecord, mods[0].URL)
+			mods = mods[1:]
 			if len(tt.wantDropped) == 0 {
 				assert.Empty(t, mods)
 				return

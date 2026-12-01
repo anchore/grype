@@ -176,9 +176,10 @@ func TestBuild_reconcileCNAEndToEnd(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotEmpty(t, cpes, "the CVE's CPE rows are kept")
 
-		// the drops are recorded on the CVE
-		require.Len(t, vulns[0].BlobValue.Modifications, 1)
-		mod := vulns[0].BlobValue.Modifications[0]
+		// the drops are recorded on the CVE, after the anchoreadp rows they drop
+		require.Len(t, vulns[0].BlobValue.Modifications, 2)
+		assert.Equal(t, "https://github.com/anchore/dataset-security-cve5-enriched/blob/main/data/2026/8/CVE-2026-8763.json", vulns[0].BlobValue.Modifications[0].URL)
+		mod := vulns[0].BlobValue.Modifications[1]
 		assert.Equal(t, "https://github.com/advisories/"+ghsaBouncy, mod.URL)
 		require.Len(t, mod.Changes, 3)
 		for _, name := range []string{"org.bouncycastle:bc-fips", jdk18on, "org.bouncycastle:bcprov-lts8on"} {

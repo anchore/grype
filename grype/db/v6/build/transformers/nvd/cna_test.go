@@ -1068,7 +1068,7 @@ func TestWithCNAPackages_keepsEarlierFixDates(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := withCNAPackages([]db.AffectedPackageHandle{tt.lookup}, []db.AffectedPackageHandle{tt.cna})
+			got, _ := withCNAPackages([]db.AffectedPackageHandle{tt.lookup}, []db.AffectedPackageHandle{tt.cna}, cnaContainer)
 			cna := got[len(got)-1]
 			require.Equal(t, "< 0.25.0", cna.BlobValue.Ranges[0].Version.Constraint, "the CNA row is last")
 			fix := cna.BlobValue.Ranges[0].Fix
@@ -1092,9 +1092,10 @@ func TestWithCNAPackages_datesEveryCNAHandleForThePackage(t *testing.T) {
 		}
 	}
 
-	got := withCNAPackages(
+	got, _ := withCNAPackages(
 		[]db.AffectedPackageHandle{handle("2025-09-04")},
 		[]db.AffectedPackageHandle{handle("2026-11-30"), handle("2026-11-30")},
+		anchoreADPContainer,
 	)
 	require.Len(t, got, 2)
 	for _, h := range got {
@@ -1114,20 +1115,27 @@ func TestWithCNAPackages_keepsLookupRowWithOtherRanges(t *testing.T) {
 		}
 	}
 
+	const (
+		added   = "added package java-archive:com.atlassian.confluence:confluence from cna affected[]"
+		dropped = "dropped CPE lookup package java-archive:com.atlassian.confluence:confluence: cna affected[] states the same ranges"
+	)
+
 	tests := []struct {
-		name       string
-		lookup     db.AffectedPackageHandle
-		cna        []db.AffectedPackageHandle
-		wantLookup bool
+		name        string
+		lookup      db.AffectedPackageHandle
+		cna         []db.AffectedPackageHandle
+		wantLookup  bool
+		wantChanges []string
 	}{
-		{name: "same ranges drop the lookup row", lookup: handle("< 3.13.2"), cna: []db.AffectedPackageHandle{handle("< 3.13.2")}, wantLookup: false},
-		{name: "ranges stated across CNA rows drop the lookup row", lookup: handle("= 8.7.1", "= 8.7.2"), cna: []db.AffectedPackageHandle{handle("= 8.7.1"), handle("= 8.7.2", "= 8.8.0")}, wantLookup: false},
+		{name: "same ranges drop the lookup row", lookup: handle("< 3.13.2"), cna: []db.AffectedPackageHandle{handle("< 3.13.2")}, wantLookup: false, wantChanges: []string{added, dropped}},
+		{name: "ranges stated across CNA rows drop the lookup row", lookup: handle("= 8.7.1", "= 8.7.2"), cna: []db.AffectedPackageHandle{handle("= 8.7.1"), handle("= 8.7.2", "= 8.8.0")}, wantLookup: false, wantChanges: []string{added, dropped}},
 		// CVE-2024-21683: NVD lists 7.20.x, which the CNA's ranges leave out
-		{name: "a range the CNA does not state keeps the lookup row", lookup: handle(">= 7.20.0, <= 7.20.3", ">= 8.0.0, <= 8.0.4"), cna: []db.AffectedPackageHandle{handle(">= 5.2, < 7.19.22", ">= 8, < 8.5.9")}, wantLookup: true},
+		{name: "a range the CNA does not state keeps the lookup row", lookup: handle(">= 7.20.0, <= 7.20.3", ">= 8.0.0, <= 8.0.4"), cna: []db.AffectedPackageHandle{handle(">= 5.2, < 7.19.22", ">= 8, < 8.5.9")}, wantLookup: true, wantChanges: []string{added + ` with ranges ">= 5.2, < 7.19.22", ">= 8, < 8.5.9"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := withCNAPackages([]db.AffectedPackageHandle{tt.lookup}, tt.cna)
+			got, changes := withCNAPackages([]db.AffectedPackageHandle{tt.lookup}, tt.cna, cnaContainer)
+			require.Equal(t, tt.wantChanges, changes)
 			if tt.wantLookup {
 				require.Len(t, got, len(tt.cna)+1)
 				require.Same(t, tt.lookup.BlobValue, got[0].BlobValue)

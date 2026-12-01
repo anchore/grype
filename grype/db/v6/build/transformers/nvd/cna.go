@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -33,6 +34,12 @@ func cpeApplicabilityUsable(assigner string) bool {
 	return !slices.Contains(excludedCPEAssigners, assigner)
 }
 
+// the CVE 5 containers that rows come from, named in the modifications recorded on the NVD record
+const (
+	cnaContainer        = "cna"
+	anchoreADPContainer = "anchoreadp"
+)
+
 // projection is the part of a CVE 5 record that reconciliation reads. affected is the `anchoreadp` container's
 // list when the record has one and the CNA's otherwise, and the two lists are never merged. Both
 // cpeApplicability values are kept because their precedence depends on the NVD record (see cpeSource).
@@ -46,6 +53,8 @@ type projection struct {
 	references    []unmarshal.CVE5Reference
 
 	affected []unmarshal.CVE5Affected
+	// affectedFrom is the container affected was read from
+	affectedFrom string
 
 	cnaCPE []nvd.Configuration
 	adpCPE []nvd.Configuration
@@ -62,15 +71,60 @@ func project(r unmarshal.CVE5Record) projection {
 		descriptions:  cna.Descriptions,
 		references:    cna.References,
 		affected:      cna.Affected,
+		affectedFrom:  cnaContainer,
 		cnaCPE:        cna.CPEApplicability,
 	}
 	if adp := r.AnchoreADP(); adp != nil {
 		p.adpCPE = adp.CPEApplicability
 		if len(adp.Affected) > 0 {
 			p.affected = adp.Affected
+			p.affectedFrom = anchoreADPContainer
 		}
 	}
 	return p
+}
+
+// cpeContainer is the container cpeSource reads.
+func (p projection) cpeContainer() string {
+	if len(p.adpCPE) > 0 {
+		return anchoreADPContainer
+	}
+	return cnaContainer
+}
+
+// modifications returns one modification for each container with changes, the CNA's first, linking the record that
+// container's data came from: the cve.org record for the CNA, and the enriched dataset's file for `anchoreadp`.
+func (p projection) modifications(changes map[string][]string) []db.Modification {
+	var mods []db.Modification
+	for _, c := range []string{cnaContainer, anchoreADPContainer} {
+		if len(changes[c]) == 0 {
+			continue
+		}
+		url := cveRecordURL(p.id)
+		if c == anchoreADPContainer {
+			url = enrichedRecordURL(p.id)
+		}
+		mods = append(mods, db.Modification{URL: url, Changes: changes[c]})
+	}
+	return mods
+}
+
+func cveRecordURL(id string) string {
+	return "https://www.cve.org/CVERecord?id=" + id
+}
+
+// enrichedRecordURL is the file the enriched dataset publishes a CVE's record in, under data/<year>/<sequence / 1000>/.
+// An ID it cannot read gets the cve.org record instead.
+func enrichedRecordURL(id string) string {
+	parts := strings.Split(id, "-")
+	if len(parts) != 3 {
+		return cveRecordURL(id)
+	}
+	seq, err := strconv.Atoi(parts[2])
+	if err != nil {
+		return cveRecordURL(id)
+	}
+	return fmt.Sprintf("https://github.com/anchore/dataset-security-cve5-enriched/blob/main/data/%s/%d/%s.json", parts[1], seq/1000, id)
 }
 
 // cpeSource returns the cpeApplicability that supplies CPE rows when the NVD record has no configurations: the
@@ -383,24 +437,60 @@ var cnaRegistryHosts = map[string][]string{
 // only when every one of its ranges is also a range the CNA states for the same package. A lookup handle with any
 // other range is kept beside the CNA's, so NVD's analysed ranges still match where the CNA's are narrower or differ.
 // The CNA rows take the lookup row's fix dates where they are earlier, see keepEarlierFixDates.
-func withCNAPackages(lookup, cna []db.AffectedPackageHandle) []db.AffectedPackageHandle {
+// It also returns a line for each package added and each lookup row dropped, naming container as the source. The
+// added line carries the CNA ranges when a lookup row for the package is kept, so the two rows can be told apart.
+func withCNAPackages(lookup, cna []db.AffectedPackageHandle, container string) ([]db.AffectedPackageHandle, []string) {
 	// the CNA can name a package in more than one entry, each giving its own handle
 	named := make(map[string][]*db.PackageBlob, len(cna))
 	for _, h := range cna {
-		key := h.Package.Ecosystem + "/" + h.Package.Name
+		key := packageLabel(h)
 		named[key] = append(named[key], h.BlobValue)
 	}
 	var out []db.AffectedPackageHandle
+	var dropped []string
+	keptLookup := make(map[string]bool)
 	for _, h := range lookup {
-		blobs, ok := named[h.Package.Ecosystem+"/"+h.Package.Name]
+		key := packageLabel(h)
+		blobs, ok := named[key]
 		for _, blob := range blobs {
 			keepEarlierFixDates(blob, h.BlobValue)
 		}
-		if !ok || !rangesStated(h.BlobValue, blobs) {
-			out = append(out, h)
+		if ok && rangesStated(h.BlobValue, blobs) {
+			dropped = append(dropped, fmt.Sprintf("dropped CPE lookup package %s: %s affected[] states the same ranges", key, container))
+			continue
+		}
+		keptLookup[key] = true
+		out = append(out, h)
+	}
+
+	// a package the CNA names twice, or two lookup rows for one package, would repeat a line
+	var changes []string
+	add := func(line string) {
+		if !slices.Contains(changes, line) {
+			changes = append(changes, line)
 		}
 	}
-	return append(out, cna...)
+	for _, h := range cna {
+		key := packageLabel(h)
+		line := fmt.Sprintf("added package %s from %s affected[]", key, container)
+		if keptLookup[key] && h.BlobValue != nil {
+			var ranges []string
+			for _, r := range h.BlobValue.Ranges {
+				ranges = append(ranges, strconv.Quote(r.Version.Constraint))
+			}
+			line += " with ranges " + strings.Join(ranges, ", ")
+		}
+		add(line)
+	}
+	for _, line := range dropped {
+		add(line)
+	}
+	return append(out, cna...), changes
+}
+
+// packageLabel names a handle's package as <ecosystem>:<name>, as the modification lines do.
+func packageLabel(h db.AffectedPackageHandle) string {
+	return h.Package.Ecosystem + ":" + h.Package.Name
 }
 
 // rangesStated reports whether every range constraint in lookup is also a constraint in one of the CNA blobs. The

@@ -3206,6 +3206,75 @@ func TestTransform_withCNAIndex(t *testing.T) {
 	}
 }
 
+// each container that changed the NVD record gets one modification linking the record its data came from
+func TestTransform_withCNAIndexRecordsModifications(t *testing.T) {
+	const cveRecord = "https://www.cve.org/CVERecord?id="
+	const enriched = "https://github.com/anchore/dataset-security-cve5-enriched/blob/main/data/"
+
+	tests := []struct {
+		name string
+		cve  string
+		want []db.Modification
+	}{
+		{
+			name: "a CNA package row",
+			cve:  "CVE-2026-53835",
+			want: []db.Modification{{
+				URL:     cveRecord + "CVE-2026-53835",
+				Changes: []string{"added package npm:openclaw from cna affected[]"},
+			}},
+		},
+		{
+			name: "anchoreadp package rows",
+			cve:  "CVE-2026-61487",
+			want: []db.Modification{{
+				URL: enriched + "2026/61/CVE-2026-61487.json",
+				Changes: []string{
+					// in the order of the affected[] entries
+					"added package java-archive:org.apache.activemq:activemq-broker from anchoreadp affected[]",
+					"added package java-archive:org.apache.activemq:activemq-all from anchoreadp affected[]",
+					"added package java-archive:org.apache.activemq:apache-activemq from anchoreadp affected[]",
+				},
+			}},
+		},
+		{
+			name: "CNA CPE rows",
+			cve:  "CVE-2026-85091",
+			want: []db.Modification{{
+				URL:     cveRecord + "CVE-2026-85091",
+				Changes: []string{"added CPE rows from cna cpeApplicability: the NVD record has no configurations"},
+			}},
+		},
+		{
+			name: "anchoreadp CPE and package rows",
+			cve:  "CVE-2026-92789",
+			want: []db.Modification{{
+				URL: enriched + "2026/92/CVE-2026-92789.json",
+				Changes: []string{
+					"added CPE rows from anchoreadp cpeApplicability: the NVD record has no configurations",
+					"added package java-archive:org.graylog2:graylog2-server from anchoreadp affected[]",
+				},
+			}},
+		},
+		{
+			name: "a CVE 5 record that adds no row",
+			cve:  "CVE-2026-34967",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := defaultConfig()
+			cfg.CNA = newTestIndex(t, tt.cve)
+			vulns := loadFixture(t, "testdata/cna/nvd/"+tt.cve+".json")
+			require.Len(t, vulns, 1)
+			entries, err := Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+			require.NoError(t, err)
+			vuln, _, _ := affectedRows(t, entries)
+			require.Equal(t, tt.want, vuln.BlobValue.Modifications)
+		})
+	}
+}
+
 func TestTransform_withCNAIndexConsumesRecord(t *testing.T) {
 	cfg := defaultConfig()
 	cfg.CNA = newTestIndex(t, "CVE-2026-85091", "CVE-2026-59650")
@@ -3286,6 +3355,10 @@ func TestTransformCVE5Only(t *testing.T) {
 		require.Equal(t, []string{"bcorg"}, vuln.BlobValue.Assigners)
 		require.Contains(t, vuln.BlobValue.Description, "Bouncy Castle for Java before 1.85")
 		require.NotEmpty(t, vuln.BlobValue.References)
+		require.Equal(t, []db.Modification{{
+			URL:     "https://www.cve.org/CVERecord?id=CVE-2026-59650",
+			Changes: []string{"built from the CVE record: NVD has no record of this CVE"},
+		}}, vuln.BlobValue.Modifications)
 
 		require.Empty(t, cpes, "this record has no cpeApplicability")
 		require.Equal(t, []string{
