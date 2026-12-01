@@ -1069,9 +1069,9 @@ func TestWithCNAPackages_keepsEarlierFixDates(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := withCNAPackages([]db.AffectedPackageHandle{tt.lookup}, []db.AffectedPackageHandle{tt.cna})
-			require.Len(t, got, 1)
-			fix := got[0].BlobValue.Ranges[0].Fix
-			require.Equal(t, "< 0.25.0", got[0].BlobValue.Ranges[0].Version.Constraint, "the CNA row is the one kept")
+			cna := got[len(got)-1]
+			require.Equal(t, "< 0.25.0", cna.BlobValue.Ranges[0].Version.Constraint, "the CNA row is last")
+			fix := cna.BlobValue.Ranges[0].Fix
 			require.NotNil(t, fix.Detail)
 			require.Equal(t, tt.wantDate, fix.Detail.Available.Date.Format("2006-01-02"))
 		})
@@ -1099,5 +1099,41 @@ func TestWithCNAPackages_datesEveryCNAHandleForThePackage(t *testing.T) {
 	require.Len(t, got, 2)
 	for _, h := range got {
 		require.Equal(t, "2025-09-04", h.BlobValue.Ranges[0].Fix.Detail.Available.Date.Format("2006-01-02"))
+	}
+}
+
+func TestWithCNAPackages_keepsLookupRowWithOtherRanges(t *testing.T) {
+	handle := func(constraints ...string) db.AffectedPackageHandle {
+		var ranges []db.Range
+		for _, c := range constraints {
+			ranges = append(ranges, db.Range{Version: db.Version{Constraint: c}})
+		}
+		return db.AffectedPackageHandle{
+			Package:   &db.Package{Ecosystem: "java-archive", Name: "com.atlassian.confluence:confluence"},
+			BlobValue: &db.PackageBlob{Ranges: ranges},
+		}
+	}
+
+	tests := []struct {
+		name       string
+		lookup     db.AffectedPackageHandle
+		cna        []db.AffectedPackageHandle
+		wantLookup bool
+	}{
+		{name: "same ranges drop the lookup row", lookup: handle("< 3.13.2"), cna: []db.AffectedPackageHandle{handle("< 3.13.2")}, wantLookup: false},
+		{name: "ranges stated across CNA rows drop the lookup row", lookup: handle("= 8.7.1", "= 8.7.2"), cna: []db.AffectedPackageHandle{handle("= 8.7.1"), handle("= 8.7.2", "= 8.8.0")}, wantLookup: false},
+		// CVE-2024-21683: NVD lists 7.20.x, which the CNA's ranges leave out
+		{name: "a range the CNA does not state keeps the lookup row", lookup: handle(">= 7.20.0, <= 7.20.3", ">= 8.0.0, <= 8.0.4"), cna: []db.AffectedPackageHandle{handle(">= 5.2, < 7.19.22", ">= 8, < 8.5.9")}, wantLookup: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := withCNAPackages([]db.AffectedPackageHandle{tt.lookup}, tt.cna)
+			if tt.wantLookup {
+				require.Len(t, got, len(tt.cna)+1)
+				require.Same(t, tt.lookup.BlobValue, got[0].BlobValue)
+				return
+			}
+			require.Len(t, got, len(tt.cna))
+		})
 	}
 }

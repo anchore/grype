@@ -380,8 +380,9 @@ var cnaRegistryHosts = map[string][]string{
 }
 
 // withCNAPackages appends the CNA package handles to the ones the CPE package lookup made, dropping a lookup handle
-// for any package the CNA also names. The CNA states the package's ranges itself, so a second row from the CPE could
-// only repeat or widen them. The dropped row's fix dates are kept where they are earlier, see keepEarlierFixDates.
+// only when every one of its ranges is also a range the CNA states for the same package. A lookup handle with any
+// other range is kept beside the CNA's, so NVD's analysed ranges still match where the CNA's are narrower or differ.
+// The CNA rows take the lookup row's fix dates where they are earlier, see keepEarlierFixDates.
 func withCNAPackages(lookup, cna []db.AffectedPackageHandle) []db.AffectedPackageHandle {
 	// the CNA can name a package in more than one entry, each giving its own handle
 	named := make(map[string][]*db.PackageBlob, len(cna))
@@ -392,15 +393,37 @@ func withCNAPackages(lookup, cna []db.AffectedPackageHandle) []db.AffectedPackag
 	var out []db.AffectedPackageHandle
 	for _, h := range lookup {
 		blobs, ok := named[h.Package.Ecosystem+"/"+h.Package.Name]
-		if !ok {
-			out = append(out, h)
-			continue
-		}
 		for _, blob := range blobs {
 			keepEarlierFixDates(blob, h.BlobValue)
 		}
+		if !ok || !rangesStated(h.BlobValue, blobs) {
+			out = append(out, h)
+		}
 	}
 	return append(out, cna...)
+}
+
+// rangesStated reports whether every range constraint in lookup is also a constraint in one of the CNA blobs. The
+// comparison is by constraint text, so a lookup range the CNA states in other words is kept as a duplicate row.
+func rangesStated(lookup *db.PackageBlob, cna []*db.PackageBlob) bool {
+	if lookup == nil {
+		return true
+	}
+	stated := make(map[string]bool)
+	for _, b := range cna {
+		if b == nil {
+			continue
+		}
+		for _, r := range b.Ranges {
+			stated[r.Version.Constraint] = true
+		}
+	}
+	for _, r := range lookup.Ranges {
+		if !stated[r.Version.Constraint] {
+			return false
+		}
+	}
+	return true
 }
 
 // keepEarlierFixDates gives each fixed range in cna the fix availability of the range in lookup with the same fix
