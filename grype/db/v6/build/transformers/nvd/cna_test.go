@@ -1077,3 +1077,27 @@ func TestWithCNAPackages_keepsEarlierFixDates(t *testing.T) {
 		})
 	}
 }
+
+func TestWithCNAPackages_datesEveryCNAHandleForThePackage(t *testing.T) {
+	// CVE-2019-15002: the anchoreadp entries for Jira Server and Jira Data Center both name jira-core
+	handle := func(date string) db.AffectedPackageHandle {
+		return db.AffectedPackageHandle{
+			Package: &db.Package{Ecosystem: "java-archive", Name: "com.atlassian.jira:jira-core"},
+			BlobValue: &db.PackageBlob{Ranges: []db.Range{{
+				Version: db.Version{Constraint: ">= 7.6.4, < 8.1.0"},
+				Fix: &db.Fix{Version: "8.1.0", State: db.FixedStatus, Detail: &db.FixDetail{
+					Available: &db.FixAvailability{Date: internal.ParseTime(date), Kind: "first-observed"},
+				}},
+			}}},
+		}
+	}
+
+	got := withCNAPackages(
+		[]db.AffectedPackageHandle{handle("2025-09-04")},
+		[]db.AffectedPackageHandle{handle("2026-11-30"), handle("2026-11-30")},
+	)
+	require.Len(t, got, 2)
+	for _, h := range got {
+		require.Equal(t, "2025-09-04", h.BlobValue.Ranges[0].Fix.Detail.Available.Date.Format("2006-01-02"))
+	}
+}

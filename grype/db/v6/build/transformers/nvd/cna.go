@@ -383,18 +383,22 @@ var cnaRegistryHosts = map[string][]string{
 // for any package the CNA also names. The CNA states the package's ranges itself, so a second row from the CPE could
 // only repeat or widen them. The dropped row's fix dates are kept where they are earlier, see keepEarlierFixDates.
 func withCNAPackages(lookup, cna []db.AffectedPackageHandle) []db.AffectedPackageHandle {
-	named := make(map[string]*db.PackageBlob, len(cna))
+	// the CNA can name a package in more than one entry, each giving its own handle
+	named := make(map[string][]*db.PackageBlob, len(cna))
 	for _, h := range cna {
-		named[h.Package.Ecosystem+"/"+h.Package.Name] = h.BlobValue
+		key := h.Package.Ecosystem + "/" + h.Package.Name
+		named[key] = append(named[key], h.BlobValue)
 	}
 	var out []db.AffectedPackageHandle
 	for _, h := range lookup {
-		blob, ok := named[h.Package.Ecosystem+"/"+h.Package.Name]
+		blobs, ok := named[h.Package.Ecosystem+"/"+h.Package.Name]
 		if !ok {
 			out = append(out, h)
 			continue
 		}
-		keepEarlierFixDates(blob, h.BlobValue)
+		for _, blob := range blobs {
+			keepEarlierFixDates(blob, h.BlobValue)
+		}
 	}
 	return append(out, cna...)
 }
