@@ -381,20 +381,56 @@ var cnaRegistryHosts = map[string][]string{
 
 // withCNAPackages appends the CNA package handles to the ones the CPE package lookup made, dropping a lookup handle
 // for any package the CNA also names. The CNA states the package's ranges itself, so a second row from the CPE could
-// only repeat or widen them.
-func withCNAPackages(lookup []db.AffectedPackageHandle, p projection) []db.AffectedPackageHandle {
-	cna := cnaPackageHandles(p)
-	named := make(map[string]bool, len(cna))
+// only repeat or widen them. The dropped row's fix dates are kept where they are earlier, see keepEarlierFixDates.
+func withCNAPackages(lookup, cna []db.AffectedPackageHandle) []db.AffectedPackageHandle {
+	named := make(map[string]*db.PackageBlob, len(cna))
 	for _, h := range cna {
-		named[h.Package.Ecosystem+"/"+h.Package.Name] = true
+		named[h.Package.Ecosystem+"/"+h.Package.Name] = h.BlobValue
 	}
 	var out []db.AffectedPackageHandle
 	for _, h := range lookup {
-		if !named[h.Package.Ecosystem+"/"+h.Package.Name] {
+		blob, ok := named[h.Package.Ecosystem+"/"+h.Package.Name]
+		if !ok {
 			out = append(out, h)
+			continue
 		}
+		keepEarlierFixDates(blob, h.BlobValue)
 	}
 	return append(out, cna...)
+}
+
+// keepEarlierFixDates gives each fixed range in cna the fix availability of the range in lookup with the same fix
+// version when that one is earlier, where no date counts as the latest. A lookup row's date was first observed by the
+// nvd provider, whose history is older than the cve5 provider's, so the same fix can carry an earlier date there.
+func keepEarlierFixDates(cna, lookup *db.PackageBlob) {
+	if cna == nil || lookup == nil {
+		return
+	}
+	for _, c := range cna.Ranges {
+		if c.Fix == nil {
+			continue
+		}
+		for _, l := range lookup.Ranges {
+			if l.Fix == nil || l.Fix.Version != c.Fix.Version || !availableBefore(l.Fix.Detail, c.Fix.Detail) {
+				continue
+			}
+			if c.Fix.Detail == nil {
+				c.Fix.Detail = &db.FixDetail{}
+			}
+			c.Fix.Detail.Available = l.Fix.Detail.Available
+		}
+	}
+}
+
+// availableBefore reports whether a has a fix date and b has none or a later one.
+func availableBefore(a, b *db.FixDetail) bool {
+	if a == nil || a.Available == nil || a.Available.Date == nil {
+		return false
+	}
+	if b == nil || b.Available == nil || b.Available.Date == nil {
+		return true
+	}
+	return a.Available.Date.Before(*b.Available.Date)
 }
 
 // cnaPackageHandles returns one affected package handle for each affected[] entry that names a package in a

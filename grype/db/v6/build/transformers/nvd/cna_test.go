@@ -15,6 +15,7 @@ import (
 	"github.com/anchore/grype/grype/db/internal/provider/unmarshal/nvd"
 	"github.com/anchore/grype/grype/db/provider/entry"
 	db "github.com/anchore/grype/grype/db/v6"
+	"github.com/anchore/grype/grype/db/v6/build/transformers/internal"
 	"github.com/anchore/grype/grype/version"
 )
 
@@ -1037,4 +1038,42 @@ func TestNewIndex_noKeptRecordIsAnError(t *testing.T) {
 	idx, err := NewIndex(openers(cve5Opener(t, "CVE-2026-13500")))
 	require.ErrorContains(t, err, "none of the 1 decoded records has CNA data")
 	require.Nil(t, idx)
+}
+
+func TestWithCNAPackages_keepsEarlierFixDates(t *testing.T) {
+	// CVE-2026-66055: the lookup row for ApacheThrift was dated 2026-10-08 by the nvd provider, and the CNA row for
+	// the same fix by cve5's first run on 2026-11-30
+	handle := func(fixVersion, date string) db.AffectedPackageHandle {
+		fix := &db.Fix{Version: fixVersion, State: db.FixedStatus}
+		if date != "" {
+			fix.Detail = &db.FixDetail{Available: &db.FixAvailability{Date: internal.ParseTime(date), Kind: "first-observed"}}
+		}
+		return db.AffectedPackageHandle{
+			Package:   &db.Package{Ecosystem: "dotnet", Name: "apachethrift"},
+			BlobValue: &db.PackageBlob{Ranges: []db.Range{{Version: db.Version{Constraint: "< " + fixVersion}, Fix: fix}}},
+		}
+	}
+
+	tests := []struct {
+		name     string
+		lookup   db.AffectedPackageHandle
+		cna      db.AffectedPackageHandle
+		wantDate string
+	}{
+		{name: "earlier lookup date wins", lookup: handle("0.25.0", "2026-10-08"), cna: handle("0.25.0", "2026-11-30"), wantDate: "2026-10-08"},
+		{name: "lookup date fills an undated CNA fix", lookup: handle("0.25.0", "2026-10-08"), cna: handle("0.25.0", ""), wantDate: "2026-10-08"},
+		{name: "earlier CNA date is kept", lookup: handle("0.25.0", "2026-11-30"), cna: handle("0.25.0", "2026-10-08"), wantDate: "2026-10-08"},
+		{name: "undated lookup fix changes nothing", lookup: handle("0.25.0", ""), cna: handle("0.25.0", "2026-11-30"), wantDate: "2026-11-30"},
+		{name: "another fix version is not carried", lookup: handle("0.24.0", "2026-10-08"), cna: handle("0.25.0", "2026-11-30"), wantDate: "2026-11-30"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := withCNAPackages([]db.AffectedPackageHandle{tt.lookup}, []db.AffectedPackageHandle{tt.cna})
+			require.Len(t, got, 1)
+			fix := got[0].BlobValue.Ranges[0].Fix
+			require.Equal(t, "< 0.25.0", got[0].BlobValue.Ranges[0].Version.Constraint, "the CNA row is the one kept")
+			require.NotNil(t, fix.Detail)
+			require.Equal(t, tt.wantDate, fix.Detail.Available.Date.Format("2006-01-02"))
+		})
+	}
 }
