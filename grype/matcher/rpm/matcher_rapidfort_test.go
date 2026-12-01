@@ -93,18 +93,14 @@ func TestRapidFortRedHat_Matching(t *testing.T) {
 			},
 		},
 		{
-			name:        "source-rpm indirection reaches the native fix",
+			// the feed keys rpm data by binary package, so curl's records are not curl-minimal's
+			name:        "source-rpm indirection does not reach a sibling binary's records",
 			pkgName:     "curl-minimal",
 			pkgVersion:  "0:7.76.1-14.el9",
 			upstream:    "curl",
 			upstreamVer: "7.76.1-14.el9",
 			d:           rfDistro,
-			expectCVE:   "CVE-2023-38546",
-			expectType:  match.ExactIndirectMatch,
-			expectState: vulnerability.FixStateFixed,
-			expect: []streamFinding{
-				{namespace: "rapidfort:distro:rapidfort-redhat:9", fixes: []string{"0:7.76.1-19.el9_2"}},
-			},
+			expectNone:  true,
 		},
 		{
 			name:       "plain redhat distro never sees rapidfort rows",
@@ -166,6 +162,17 @@ func TestRapidFortRedHat_UnpublishedReleaseFallsBackToBaseDistro(t *testing.T) {
 
 		t.Run("an unpublished release finds the base distro CVE", func(t *testing.T) {
 			p := dbtest.NewPackage("curl", "0:7.61.1-22.el8", syftPkg.RpmPkg).WithDistro(distro.New(distro.RapidFortRedHat, "8", "", "redhat")).Build()
+
+			db.Match(t, matcher, p).SkipCompleteness().ContainsVulnerabilities("CVE-2023-38546")
+		})
+
+		// the base distro's data is keyed by source package, so the RapidFort rules that drop upstream
+		// searches must not apply to it
+		t.Run("an unpublished release finds the base distro CVE through the source rpm", func(t *testing.T) {
+			p := dbtest.NewPackage("curl-minimal", "0:7.61.1-22.el8", syftPkg.RpmPkg).
+				WithDistro(distro.New(distro.RapidFortRedHat, "8", "", "redhat")).
+				WithUpstream("curl", "7.61.1-22.el8").
+				Build()
 
 			db.Match(t, matcher, p).SkipCompleteness().ContainsVulnerabilities("CVE-2023-38546")
 		})

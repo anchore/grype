@@ -8,8 +8,8 @@ import (
 
 var _ vulnerability.Criteria = (*RuleCriteria)(nil)
 
-// RuleCriteria marks a search a search rule added, without constraining results. Priority ranks the
-// records the search finds against those of other searches for the same package.
+// RuleCriteria marks a search added by a search rule. Priority influences the
+// records priority when determining vulnerable status with conflicting records.
 type RuleCriteria struct {
 	Priority int
 }

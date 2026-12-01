@@ -231,25 +231,10 @@ func (s Set) Filter(criteria ...vulnerability.Criteria) Set {
 	out := Set{}
 	for id, results := range s {
 		var filteredResults []Result
-
 		for _, result := range results {
-			vulns, details, err := filterVulns(result.Vulnerabilities, result.Details, criteria)
-			if err != nil {
-				log.WithFields("vulnerability", result.ID, "error", err).Debug("failed to filter vulns")
-				// if there was an error filtering vulnerabilities, keep them all
-				vulns = result.Vulnerabilities
+			if filtered, ok := result.Filter(criteria...); ok {
+				filteredResults = append(filteredResults, filtered)
 			}
-			if len(vulns) == 0 {
-				continue
-			}
-
-			filteredResults = append(filteredResults, Result{
-				ID:              result.ID,
-				Vulnerabilities: vulns,
-				Details:         details,
-				Package:         result.Package,
-				Rank:            result.Rank,
-			})
 		}
 
 		if len(filteredResults) > 0 {
@@ -261,10 +246,27 @@ func (s Set) Filter(criteria ...vulnerability.Criteria) Set {
 	return out
 }
 
+// Filter returns r with only the vulnerabilities matching every criterion, and false when none do.
+func (r Result) Filter(criteria ...vulnerability.Criteria) (Result, bool) {
+	vulns, details, err := filterVulns(r.Vulnerabilities, r.Details, criteria)
+	if err != nil {
+		log.WithFields("vulnerability", r.ID, "error", err).Debug("failed to filter vulns")
+		// if there was an error filtering vulnerabilities, keep them all
+		vulns = r.Vulnerabilities
+	}
+	if len(vulns) == 0 {
+		return Result{}, false
+	}
+	r.Vulnerabilities = vulns
+	r.Details = details
+	return r, true
+}
+
 func filterVulns(vulnerabilities []vulnerability.Vulnerability, details match.Details, criteria []vulnerability.Criteria) ([]vulnerability.Vulnerability, match.Details, error) {
-	var out []vulnerability.Vulnerability
+	var out []vulnerability.Vulnerability // copied from vulnerabilities on the first drop
+	dropped := false
 nextVulnerability:
-	for _, v := range vulnerabilities {
+	for i, v := range vulnerabilities {
 		for _, c := range criteria {
 			matches, dropReason, err := c.MatchesVulnerability(v)
 			if err != nil {
@@ -272,6 +274,10 @@ nextVulnerability:
 			}
 			if !matches {
 				vulnerability.LogDropped(v.ID, "filterVulns", dropReason, c)
+				if !dropped {
+					dropped = true
+					out = append(make([]vulnerability.Vulnerability, 0, len(vulnerabilities)-1), vulnerabilities[:i]...)
+				}
 				continue nextVulnerability
 			}
 
@@ -280,7 +286,12 @@ nextVulnerability:
 				details = patchDetailVersion(details, versionCriteria.Version.Raw)
 			}
 		}
-		out = append(out, v)
+		if dropped {
+			out = append(out, v)
+		}
+	}
+	if !dropped {
+		return vulnerabilities[:len(vulnerabilities):len(vulnerabilities)], details, nil
 	}
 	return out, details, nil
 }

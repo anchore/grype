@@ -15,12 +15,12 @@ import (
 // rapidfort-alpine data carries disclosures and fixes, so a search rule redirects the apk matcher's CPE
 // search to rapidfort-alpine rows in place of NVD's (see v6.KnownSearchRules). The fixture carries:
 //
-//	CVE-2024-2398 / curl: rapidfort-alpine:3.18 fix (8.7.1-r0) and an NVD CPE entry (< 8.7.0)
+//	CVE-2024-2398 / curl: rapidfort-alpine:3.23 fix (8.7.1-r0) and an NVD CPE entry (< 8.7.0)
 //	CVE-2024-2466 / curl: NVD CPE entry only (>= 8.5.0, < 8.8.0)
 //
 // On rapidfort-alpine only CVE-2024-2398 surfaces; on plain alpine both do via the CPE search.
 func TestRapidFortAlpine_Matching(t *testing.T) {
-	rfDistro := distro.New(distro.RapidFortAlpine, "3.18", "")
+	rfDistro := distro.New(distro.RapidFortAlpine, "3.23", "")
 
 	dbtest.DBs(t, "rapidfort-alpine").Run(func(t *testing.T, db *dbtest.DB) {
 		matcher := Matcher{}

@@ -253,7 +253,10 @@ func filterByVersion(s result.Set, v *version.Version, criteria func(*version.Ve
 	for id, results := range s {
 		var row []result.Result
 		for _, r := range results {
-			row = append(row, filterOne(id, r, criteria(searchedVersion(r, v)))...)
+			// filterVulns logs each dropped vulnerability
+			if filtered, ok := r.Filter(criteria(searchedVersion(r, v))); ok {
+				row = append(row, filtered)
+			}
 		}
 		if len(row) > 0 {
 			out[id] = row
@@ -279,8 +282,4 @@ func searchedVersion(r result.Result, v *version.Version) *version.Version {
 		return version.NewWithConfig(raw, v.Format, v.Config)
 	}
 	return version.New(raw, pkg.VersionFormat(*r.Package))
-}
-
-func filterOne(id string, r result.Result, criteria vulnerability.Criteria) []result.Result {
-	return result.Set{id: {r}}.Filter(criteria)[id]
 }

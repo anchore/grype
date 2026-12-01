@@ -712,9 +712,10 @@ func (os *OperatingSystemSpecifierOverride) BeforeCreate(_ *gorm.DB) (err error)
 // package name, distro name, ecosystem, CPE vendor or CPE product; rules are indexed in memory by those
 // five.
 //
-// Replacements are templates: `${name}` references a named group of any match pattern or the matched
+// Replacements are templates: `${name}` references a named group of any match pattern, or the search's
 // value of a Match* field the rule has (`${distro_name}`, `${distro_version}`, `${ecosystem}`,
-// `${package_name}`, `${package_version}`, `${cpe_vendor}`, `${cpe_product}`).
+// `${package_name}`, `${package_version}`, `${cpe_vendor}`, `${cpe_product}`); of a field with several
+// values, the first (an OS release's version before its label), so capture another with a named group.
 // Positional references (`$1`) are not supported.
 //
 // Every matching rule applies; the records its search finds are ranked by its Priority. The matched
@@ -757,14 +758,10 @@ type SearchRule struct {
 
 	ExcludeCPEProduct string `gorm:"column:exclude_cpe_product"`
 
-	// MatchArchitecture limits the rule to searches by an architecture it matches (see
-	// architecture.Matches), e.g. "src" for the searches of a package's upstream (source) packages. It is
-	// not a pattern. A search by no architecture matches any.
+	// MatchArchitecture limits the rule to searches by this architecture (see architecture.Matches) empty string matches all
 	MatchArchitecture string `gorm:"column:match_architecture"`
 
-	// ExcludeArchitecture limits the rule to searches by an architecture it does not match (see
-	// architecture.Matches), e.g. "src" for the searches of the package itself. It is not a pattern. A
-	// search by no architecture matches any, so it is excluded.
+	// ExcludeArchitecture excludes searches by this architecture (see architecture.Matches), only when both are specified
 	ExcludeArchitecture string `gorm:"column:exclude_architecture"`
 
 	// ReplacementChannel is the channel of the searched OS to search, and requires an exact

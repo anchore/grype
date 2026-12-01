@@ -11,9 +11,7 @@ import (
 	"sync"
 
 	"github.com/anchore/grype/grype/distro"
-	"github.com/anchore/grype/grype/internal/architecture"
 	"github.com/anchore/grype/grype/pkg"
-	"github.com/anchore/grype/grype/search"
 	"github.com/anchore/grype/grype/vulnerability"
 )
 
@@ -104,81 +102,99 @@ func (o SearchRule) hasPackageSearchReplacement() bool {
 		o.ReplacementDistroLabelVersion != nil || o.ReplacementPackageName != "" || o.ReplacementEcosystem != ""
 }
 
-// searchSubject is what one search states about the package it searches for.
-type searchSubject struct {
-	name      string
-	version   string
-	ecosystem string
-	distro    *distro.Distro
-
-	// of the searched CPE; empty for a search by no CPE
-	cpeVendor, cpeProduct string
-
-	// the searched architecture (e.g. "src" for one of the package's upstream packages); empty for none
-	arch string
-}
-
-// matchType is which of the search's values a Match*/Exclude* column matches. A match captures the
-// matched value under its name (e.g. ${package_name}), which no pattern may define a group of.
-type matchType string
+// nodeType is the Match*/Exclude* column a node of the index tests, and so which of the search's values
+// it reads (see ruleNode). A match captures the matched value under its name (e.g. ${package_name}),
+// which no pattern may define a group of.
+type nodeType string
 
 const (
-	distroName     matchType = "distro_name"
-	distroVersion  matchType = "distro_version"
-	distroChannel  matchType = "distro_channel"
-	ecosystem      matchType = "ecosystem"
-	packageName    matchType = "package_name"
-	packageVersion matchType = "package_version"
-	cpeVendor      matchType = "cpe_vendor"
-	cpeProduct     matchType = "cpe_product"
+	distroName            nodeType = "distro_name"
+	distroVersion         nodeType = "distro_version"
+	distroChannel         nodeType = "distro_channel"
+	ecosystem             nodeType = "ecosystem"
+	packageName           nodeType = "package_name"
+	excludePackageName    nodeType = "exclude_package_name"
+	packageVersion        nodeType = "package_version"
+	excludePackageVersion nodeType = "exclude_package_version"
+	cpeVendor             nodeType = "cpe_vendor"
+	excludeCPEVendor      nodeType = "exclude_cpe_vendor"
+	cpeProduct            nodeType = "cpe_product"
+	excludeCPEProduct     nodeType = "exclude_cpe_product"
+	arch                  nodeType = "architecture"
+	excludeArch           nodeType = "exclude_architecture"
 )
 
-// values are the search's values to try, in order: the first n of values, none when the search does
-// not state them or t is no match type.
-func (t matchType) values(s searchSubject) (values [2]string, n int) {
+// isExclude is true for the match type of an Exclude* column, which a search passes by not matching.
+func (t nodeType) isExclude() bool {
 	switch t {
-	case distroName:
-		values[0] = distroNameOf(s.distro)
-	case distroVersion:
-		// the release version, then the version label, as OSSpecifier.matchesVersionPattern does
-		if s.distro != nil {
-			values[0], values[1] = s.distro.Version, s.distro.LabelVersion()
-		}
-	case distroChannel:
-		// an OS is searched with at most a channel or two (e.g. "eus")
-		if s.distro != nil {
-			copy(values[:], s.distro.Channels)
+	case excludePackageName, excludePackageVersion, excludeCPEVendor, excludeCPEProduct, excludeArch:
+		return true
+	}
+	return false
+}
+
+// values calls fn with each of the search's values of t in order, none empty or repeated (ignoring
+// case); with none when the search does not state them (see searchParts). The OS values are those of
+// its OS release (see searchParts.distro): its name, its release version then version label (as
+// OSSpecifier.matchesVersionPattern tries them), or its channels.
+func (sp *searchParts) values(t nodeType, fn func(value string)) {
+	switch t {
+	case distroName, distroVersion, distroChannel:
+		if sp.distro != nil {
+			distroValues(t, sp.distro, fn)
 		}
 	case ecosystem:
-		values[0] = s.ecosystem
-	case packageName:
-		values[0] = s.name
-	case packageVersion:
-		values[0] = s.version
-	case cpeVendor:
-		values[0] = s.cpeVendor
-	case cpeProduct:
-		values[0] = s.cpeProduct
+		nonEmpty(sp.ecosystem, fn)
+	case packageName, excludePackageName:
+		nonEmpty(sp.name, fn)
+	case packageVersion, excludePackageVersion:
+		nonEmpty(sp.version, fn)
+	case cpeVendor, excludeCPEVendor:
+		nonEmpty(sp.cpeVendor, fn)
+	case cpeProduct, excludeCPEProduct:
+		nonEmpty(sp.cpeProduct, fn)
+	case arch, excludeArch:
+		nonEmpty(sp.arch, fn)
 	}
-	for _, v := range values {
-		if v != "" {
-			values[n] = v
-			n++
+}
+
+func nonEmpty(v string, fn func(value string)) {
+	if v != "" {
+		fn(v)
+	}
+}
+
+func distroValues(t nodeType, d *distro.Distro, fn func(value string)) {
+	switch t {
+	case distroName:
+		nonEmpty(d.Name(), fn)
+	case distroVersion:
+		nonEmpty(d.Version, fn)
+		if label := d.LabelVersion(); !strings.EqualFold(label, d.Version) {
+			nonEmpty(label, fn)
+		}
+	case distroChannel:
+		for i, c := range d.Channels {
+			if !slices.ContainsFunc(d.Channels[:i], func(earlier string) bool { return strings.EqualFold(earlier, c) }) {
+				nonEmpty(c, fn)
+			}
 		}
 	}
-	return values, n
 }
 
-// firstValue is the value a reference to t resolves to when no pattern captured it.
-func (t matchType) firstValue(s searchSubject) string {
-	values, n := t.values(s)
-	if n == 0 {
-		return ""
-	}
-	return values[0]
+// firstValue is the search's first value of t (see values); empty for none.
+func (sp *searchParts) firstValue(t nodeType) string {
+	var first string
+	sp.values(t, func(v string) {
+		if first == "" {
+			first = v
+		}
+	})
+	return first
 }
 
-func (t matchType) isValid() bool {
+// isValid is true for a field a replacement may reference.
+func (t nodeType) isValid() bool {
 	switch t {
 	case distroName, distroVersion, distroChannel, ecosystem, packageName, packageVersion, cpeVendor, cpeProduct:
 		return true
@@ -186,83 +202,17 @@ func (t matchType) isValid() bool {
 	return false
 }
 
-// indexKeys are the exact values a rule is indexed by, lowercased; "" is a field it has no exact value
-// for.
-type indexKeys struct {
-	packageName, distroName, ecosystem, cpeVendor, cpeProduct string
-}
-
-func distroNameOf(d *distro.Distro) string {
-	if d == nil {
-		return ""
-	}
-	return d.Name()
-}
-
-// searchMatch is a rule reached by a search: what the rule replaces, with the templates to expand.
-type searchMatch struct {
-	row    SearchRule
-	order  int                    // read order, which decides search order
-	byRule vulnerability.Criteria // marks the searches the rule adds
-
-	// the architecture alias table the rule's architectures are compared through; nil for the defaults
-	archAliases map[string]string
-
-	channel            template
-	distroName         template
-	distroVersion      template
-	distroLabelVersion template
-	packageName        template
-	ecosystem          template
-	cpeVendor          template
-	cpeProduct         template
-}
-
-// appliesTo is false for a rule limited to searches by other architectures than s's (see
-// SearchRule.MatchArchitecture and SearchRule.ExcludeArchitecture).
-func (m *searchMatch) appliesTo(s searchSubject) bool {
-	if a := m.row.MatchArchitecture; a != "" && !architecture.Matches(s.arch, a, m.archAliases) {
-		return false
-	}
-	if a := m.row.ExcludeArchitecture; a != "" && architecture.Matches(s.arch, a, m.archAliases) {
-		return false
-	}
-	return true
-}
-
-// compiledRule is a rule as it is filed: under its exact values, then down a chain of its remaining
-// patterns, ending at its match.
-type compiledRule struct {
-	keys     indexKeys
-	patterns []*regexMatch
-	match    *searchMatch
-}
-
-func compileSearchRule(row SearchRule) (*compiledRule, error) {
-	r := &compiledRule{match: &searchMatch{row: row, byRule: search.ByRule(row.Priority)}}
+// compileSearchRule returns the path of nodes the rule is placed along, the last holding it (see
+// newSearchIndex): its exact values in this order, then its architectures, then its patterns, excludes
+// last. Cheap tests come first, so a search failing one skips the patterns below it, and rules differing
+// only by an exclude share the nodes before it.
+func compileSearchRule(row SearchRule) ([]*ruleNode, error) {
 	// the names a replacement may reference: matched fields and the named groups of match patterns
 	names := map[string]struct{}{}
 
-	for _, p := range []struct {
-		matchType
-		pattern string
-		negate  bool
-		key     *string // where an exact value is indexed; nil when it is not
-	}{
-		{distroName, row.MatchDistroName, false, &r.keys.distroName},
-		{distroVersion, row.MatchDistroVersion, false, nil},
-		{distroChannel, row.MatchDistroChannel, false, nil},
-		{ecosystem, row.MatchEcosystem, false, &r.keys.ecosystem},
-		{packageName, row.MatchPackageName, false, &r.keys.packageName},
-		{packageVersion, row.MatchPackageVersion, false, nil},
-		{cpeVendor, row.MatchCPEVendor, false, &r.keys.cpeVendor},
-		{cpeProduct, row.MatchCPEProduct, false, &r.keys.cpeProduct},
-		// excludes last, so rules differing only by one share the patterns before it
-		{packageName, row.ExcludePackageName, true, nil},
-		{packageVersion, row.ExcludePackageVersion, true, nil},
-		{cpeVendor, row.ExcludeCPEVendor, true, nil},
-		{cpeProduct, row.ExcludeCPEProduct, true, nil},
-	} {
+	var path, patterns []*ruleNode
+	var exact []nodeType
+	for _, p := range row.columns() {
 		if p.pattern == "" {
 			continue
 		}
@@ -270,62 +220,96 @@ func compileSearchRule(row SearchRule) (*compiledRule, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !p.negate {
-			names[string(p.matchType)] = struct{}{}
+		if !p.isExclude() {
+			names[string(p.nodeType)] = struct{}{}
 			if err := addGroupNames(names, re); err != nil {
 				return nil, err
 			}
+			if literal != "" {
+				// a lookup of the one value
+				exact = append(exact, p.nodeType)
+				path = append(path, &ruleNode{nodeType: p.nodeType, value: map[string]*ruleNode{strings.ToLower(literal): {}}})
+				continue
+			}
 		}
-		if literal != "" && p.key != nil {
-			*p.key = strings.ToLower(literal)
-			continue
-		}
-		groups := slices.ContainsFunc(re.SubexpNames(), func(n string) bool { return n != "" })
-		r.patterns = append(r.patterns, &regexMatch{matchType: p.matchType, negate: p.negate, regex: re, groups: groups})
+		patterns = append(patterns, &ruleNode{nodeType: p.nodeType, value: re})
 	}
+	if row.MatchArchitecture != "" {
+		path = append(path, &ruleNode{nodeType: arch, value: row.MatchArchitecture})
+	}
+	if row.ExcludeArchitecture != "" {
+		path = append(path, &ruleNode{nodeType: excludeArch, value: row.ExcludeArchitecture})
+	}
+	path = append(path, patterns...)
 
-	if err := validateSearchRule(row, r.keys); err != nil {
+	if err := validateSearchRule(row, exact); err != nil {
 		return nil, err
 	}
-	if err := r.match.compileReplacements(names); err != nil {
+	if err := validateTemplates(row, names); err != nil {
 		return nil, err
 	}
-	return r, nil
+	return path, nil
 }
 
-// compileReplacements parses the rule's replacement templates, which may reference names.
-func (m *searchMatch) compileReplacements(names map[string]struct{}) error {
-	row := m.row
+// column is one of a rule's Match*/Exclude* patterns but the architecture ones, with the node type that
+// tests it.
+type column struct {
+	nodeType
+	pattern string
+}
+
+// columns are the rule's Match* patterns, in the order its exact values are looked up (see
+// compileSearchRule), then its Exclude* patterns.
+func (o *SearchRule) columns() [12]column {
+	return [12]column{
+		{packageName, o.MatchPackageName},
+		{distroName, o.MatchDistroName},
+		{ecosystem, o.MatchEcosystem},
+		{cpeVendor, o.MatchCPEVendor},
+		{cpeProduct, o.MatchCPEProduct},
+		{distroVersion, o.MatchDistroVersion},
+		{distroChannel, o.MatchDistroChannel},
+		{packageVersion, o.MatchPackageVersion},
+		{excludePackageName, o.ExcludePackageName},
+		{excludePackageVersion, o.ExcludePackageVersion},
+		{excludeCPEVendor, o.ExcludeCPEVendor},
+		{excludeCPEProduct, o.ExcludeCPEProduct},
+	}
+}
+
+// validateTemplates rejects a replacement referencing a name that is not in names.
+func validateTemplates(row SearchRule, names map[string]struct{}) error {
 	for _, t := range []struct {
 		column string
 		value  *string
-		dst    *template
 	}{
-		{"replacement channel", row.ReplacementChannel, &m.channel},
-		{"replacement distro name", row.ReplacementDistroName, &m.distroName},
-		{"replacement distro version", row.ReplacementDistroVersion, &m.distroVersion},
-		{"replacement distro label version", row.ReplacementDistroLabelVersion, &m.distroLabelVersion},
-		{"replacement package name", &row.ReplacementPackageName, &m.packageName},
-		{"replacement ecosystem", &row.ReplacementEcosystem, &m.ecosystem},
-		{"replacement CPE vendor", &row.ReplacementCPEVendor, &m.cpeVendor},
-		{"replacement CPE product", &row.ReplacementCPEProduct, &m.cpeProduct},
+		{"replacement channel", row.ReplacementChannel},
+		{"replacement distro name", row.ReplacementDistroName},
+		{"replacement distro version", row.ReplacementDistroVersion},
+		{"replacement distro label version", row.ReplacementDistroLabelVersion},
+		{"replacement package name", &row.ReplacementPackageName},
+		{"replacement ecosystem", &row.ReplacementEcosystem},
+		{"replacement CPE vendor", &row.ReplacementCPEVendor},
+		{"replacement CPE product", &row.ReplacementCPEProduct},
 	} {
 		if t.value == nil {
 			continue
 		}
-		parsed := parseTemplate(*t.value)
-		if err := parsed.validate(names); err != nil {
+		if err := validateTemplate(*t.value, names); err != nil {
 			return fmt.Errorf("search rule %s %q: %w", t.column, *t.value, err)
 		}
-		*t.dst = parsed
 	}
 	return nil
 }
 
-func validateSearchRule(row SearchRule, keys indexKeys) error {
+// validateSearchRule checks the rule, whose exact (non-regex) patterns are those of the exact fields.
+func validateSearchRule(row SearchRule, exact []nodeType) error {
 	hasReplacement := row.hasPackageSearchReplacement() || row.hasCPEReplacement()
+	indexed := slices.ContainsFunc(exact, func(f nodeType) bool {
+		return f == packageName || f == distroName || f == ecosystem || f == cpeVendor || f == cpeProduct
+	})
 	switch {
-	case keys == indexKeys{}:
+	case !indexed:
 		return fmt.Errorf("search rule must have an exact (non-regex) package name, distro name, ecosystem, CPE vendor or CPE product")
 	case row.MatchEcosystem == "" && row.MatchPackageName == "" && row.MatchPackageVersion == "" &&
 		row.MatchCPEVendor == "" && row.MatchCPEProduct == "":
@@ -346,24 +330,24 @@ func validateSearchRule(row SearchRule, keys indexKeys) error {
 	default:
 		return fmt.Errorf("search rule has an unknown action %q (want %q, %q or %q)", row.Action, SearchRuleAdd, SearchRuleReplace, SearchRuleDrop)
 	}
-	return validateReplacements(row, keys)
+	return validateReplacements(row, slices.Contains(exact, distroName))
 }
 
 // validateReplacements rejects replacements the rule's patterns do not scope, or that cannot apply
 // together.
-func validateReplacements(row SearchRule, keys indexKeys) error {
+func validateReplacements(row SearchRule, exactDistroName bool) error {
 	switch {
 	case row.ReplacementPackageName != "" && row.MatchPackageName == "":
 		return fmt.Errorf("search rule with a replacement package name must have a package name pattern")
 	case row.ReplacementEcosystem != "" && row.MatchEcosystem == "":
 		return fmt.Errorf("search rule with a replacement ecosystem must have an ecosystem pattern")
-	case row.ReplacementChannel != nil && keys.distroName == "":
+	case row.ReplacementChannel != nil && !exactDistroName:
 		return fmt.Errorf("search rule with a channel substitution must have an exact distro name")
-	case row.ReplacementDistroVersion != nil && row.ReplacementDistroName == nil && keys.distroName == "":
+	case row.ReplacementDistroVersion != nil && row.ReplacementDistroName == nil && !exactDistroName:
 		return fmt.Errorf("search rule with a distro version substitution must have a distro name substitution or an exact distro name")
 	case row.isOSLessSearch() && row.ReplacementChannel != nil:
 		return fmt.Errorf("search rule searching no OS cannot have a channel substitution")
-	case row.ReplacementDistroLabelVersion != nil && row.ReplacementDistroName == nil && keys.distroName == "":
+	case row.ReplacementDistroLabelVersion != nil && row.ReplacementDistroName == nil && !exactDistroName:
 		return fmt.Errorf("search rule with a distro label version substitution must have a distro name substitution or an exact distro name")
 	case row.isOSLessSearch() && row.ReplacementDistroVersion != nil:
 		return fmt.Errorf("search rule searching no OS cannot have a distro version substitution")
@@ -371,8 +355,6 @@ func validateReplacements(row SearchRule, keys indexKeys) error {
 		return fmt.Errorf("search rule searching no OS cannot have a distro label version substitution")
 	case row.hasCPEReplacement() && row.MatchCPEVendor == "" && row.MatchCPEProduct == "":
 		return fmt.Errorf("search rule with a CPE substitution must have a CPE vendor or product pattern")
-	case row.hasCPEReplacement() && row.hasPackageSearchReplacement():
-		return fmt.Errorf("search rule with a CPE substitution cannot have an OS, package name or ecosystem substitution")
 	}
 	return nil
 }
@@ -445,7 +427,7 @@ func addGroupNames(names map[string]struct{}, re *regexp.Regexp) error {
 			continue
 		}
 		own[n] = struct{}{}
-		if matchType(n).isValid() {
+		if nodeType(n).isValid() {
 			return fmt.Errorf("search rule group %q shadows the field of that name", n)
 		}
 		if _, ok := names[n]; ok {
@@ -456,225 +438,136 @@ func addGroupNames(names map[string]struct{}, re *regexp.Regexp) error {
 	return nil
 }
 
-// regexMatch is a node of the index below the exact values: one pattern, which rules with the same
-// pattern at the same place share. A search reaching it that matches reaches its matches and next.
-type regexMatch struct {
-	matchType
-	negate  bool // an Exclude* column: the search passes when the pattern does not match
-	regex   *regexp.Regexp
-	groups  bool // the pattern has named groups
-	next    []*regexMatch
-	matches []*searchMatch // rules ending here
-}
-
-// sameAs is true for a regexMatch of the same match type, negation and pattern.
-func (rm *regexMatch) sameAs(other *regexMatch) bool {
-	return rm.matchType == other.matchType && rm.negate == other.negate && rm.regex.String() == other.regex.String()
-}
-
-func (rm *regexMatch) walk(s searchSubject, captures []capture, out []matchedRule) []matchedRule {
-	captures, ok := rm.match(s, captures)
-	if !ok {
-		return out
-	}
-	for _, m := range rm.matches {
-		if m.appliesTo(s) {
-			out = append(out, matchedRule{rule: m, captures: captures})
-		}
-	}
-	for _, next := range rm.next {
-		out = next.walk(s, captures, out)
-	}
-	return out
-}
-
-// match returns captures plus what the node captured from the first of its values that matches (see
-// capture). A negated node instead rejects a search whose value matches, and passes one that does not
-// state it, capturing nothing.
-func (rm *regexMatch) match(s searchSubject, captures []capture) ([]capture, bool) {
-	values, n := rm.values(s)
-	for i, v := range values[:n] {
-		var groups []string
-		if rm.groups {
-			if groups = rm.regex.FindStringSubmatch(v); groups == nil {
-				continue
-			}
-		} else if !rm.regex.MatchString(v) {
-			continue
-		}
-		if rm.negate {
-			return nil, false
-		}
-		return rm.capture(captures, i, v, groups), true
-	}
-	return captures, rm.negate
-}
-
-// capture returns captures plus the node's named groups, and the matched value as its match type
-// unless it is the first value, which a reference to the match type resolves to anyway. It copies
-// captures, which sibling nodes share, only when it adds to them.
-func (rm *regexMatch) capture(captures []capture, i int, v string, groups []string) []capture {
-	if i == 0 && groups == nil {
-		return captures
-	}
-	out := slices.Clip(captures)
-	if i > 0 {
-		out = append(out, capture{name: string(rm.matchType), value: v})
-	}
-	own := len(out)
-	for j, name := range rm.regex.SubexpNames() {
-		if name == "" {
-			continue
-		}
-		// a name repeated across alternation branches binds the branch that matched
-		k := slices.IndexFunc(out[own:], func(c capture) bool { return c.name == name })
-		switch {
-		case k < 0:
-			out = append(out, capture{name: name, value: groups[j]})
-		case groups[j] != "":
-			out[own+k].value = groups[j]
-		}
-	}
-	return out
-}
-
-// capture is a value a pattern captured: a named group, or the matched value under its match type.
+// capture is what a named group of a rule's match pattern captured.
 type capture struct {
 	name, value string
 }
 
-// matchedRule is a rule a search reached, with what its patterns captured.
+// matchedRule is a rule a search reached, with what the named groups of its patterns captured.
 type matchedRule struct {
-	rule     *searchMatch
+	rule     *SearchRule
 	captures []capture
 }
 
-// expand resolves t's references against the captures, then the search's own field values (which an
-// exact, indexed value is not captured as).
-func (m matchedRule) expand(t template, s searchSubject) string {
-	return t.expand(func(name string) string {
+// expand expands the replacement t for the search sp: a reference to a named group resolves to what it
+// captured, and one to a matched field to the search's first value of it.
+func (m matchedRule) expand(t string, sp *searchParts) string {
+	return expandTemplate(t, func(name string) string {
 		for _, c := range m.captures {
 			if c.name == name {
 				return c.value
 			}
 		}
-		if t := matchType(name); t.isValid() {
-			return t.firstValue(s)
+		if t := nodeType(name); t.isValid() {
+			return sp.firstValue(t)
 		}
 		return ""
 	})
 }
 
-// overlayDistro returns the OS the rule searches instead of the searched one: the searched OS with
-// the rule's channel, version and/or label version, and/or another OS name; ok is false to keep it.
-// osLess is true for a rule searching the rows of no OS. A search with no OS can only gain an OS name,
-// version-less and label-less unless the rule names them.
-func (m matchedRule) overlayDistro(s searchSubject) (overlay distro.Distro, ok, osLess bool) {
-	row := m.rule.row
+// osReplacement is a rule's OS name, version, label version and/or channel, expanded for a search, which
+// it searches the search's OS release under (see overlay).
+type osReplacement struct {
+	name, version, label, channel string
+
+	// the rule replaces the version, label version or channel; an empty name keeps the release's
+	hasVersion, hasLabel, hasChannel bool
+
+	exact bool // searched without aliasing
+}
+
+// osReplacement returns the OS the rule searches in place of the search's. ok is false to keep the
+// search's, and osLess is true for a rule searching the rows of no OS.
+func (m matchedRule) osReplacement(sp *searchParts) (o osReplacement, ok, osLess bool) {
+	row := m.rule
 	if row.isOSLessSearch() {
-		return overlay, false, true
+		return o, false, true
 	}
 	if row.ReplacementChannel == nil && row.ReplacementDistroName == nil && row.ReplacementDistroVersion == nil &&
 		row.ReplacementDistroLabelVersion == nil {
-		return overlay, false, false
+		return o, false, false
 	}
-
-	var name string
 	if row.ReplacementDistroName != nil {
 		// a template whose groups matched empty names no OS
-		if name = m.expand(m.rule.distroName, s); name == "" {
-			return overlay, false, false
+		if o.name = m.expand(*row.ReplacementDistroName, sp); o.name == "" {
+			return o, false, false
 		}
 	}
-
-	var label string
-	if row.ReplacementDistroLabelVersion != nil {
-		label = m.expand(m.rule.distroLabelVersion, s)
+	if o.hasVersion = row.ReplacementDistroVersion != nil; o.hasVersion {
+		o.version = m.expand(*row.ReplacementDistroVersion, sp)
 	}
-
-	if s.distro == nil {
-		if name == "" {
-			return overlay, false, false
-		}
-		var version string
-		if row.ReplacementDistroVersion != nil {
-			version = m.expand(m.rule.distroVersion, s)
-		}
-		return *distro.New(distro.TypeFromID(name), version, label), true, false
+	if o.hasLabel = row.ReplacementDistroLabelVersion != nil; o.hasLabel {
+		o.label = m.expand(*row.ReplacementDistroLabelVersion, sp)
 	}
+	if o.hasChannel = row.ReplacementChannel != nil; o.hasChannel {
+		o.channel = m.expand(*row.ReplacementChannel, sp)
+	}
+	// an OS the rule names is searched as named, not under its alias (e.g. almalinux's own rows rather
+	// than rhel's); a channel of the searched OS keeps the search's aliasing
+	o.exact = row.ReplacementDistroName != nil || sp.exact
 
+	// with no OS to modify, only an OS the rule names is searched
+	return o, sp.distro != nil || o.name != "", false
+}
+
+// overlay returns the OS release searched in place of d: d with o's channel, version and/or label
+// version, and/or o's OS name.
+func (o *osReplacement) overlay(d *distro.Distro) distro.Distro {
+	var out distro.Distro
 	switch {
-	case row.ReplacementDistroVersion != nil:
+	case o.hasVersion:
 		// an empty expansion selects the version-less rows
-		t := s.distro.Type
-		if name != "" {
-			t = distro.TypeFromID(name)
+		t := d.Type
+		if o.name != "" {
+			t = distro.TypeFromID(o.name)
 		}
-		overlay = *distro.New(t, m.expand(m.rule.distroVersion, s), "")
-	case name != "":
-		overlay = *distro.New(distro.TypeFromID(name), s.distro.Version, "")
+		out = *distro.New(t, o.version, "")
+	case o.name != "":
+		out = *distro.New(distro.TypeFromID(o.name), d.Version, "")
 	default:
-		overlay = *s.distro
-		overlay.Channels = nil
+		out = *d
+		out.Channels = nil
 	}
-	if row.ReplacementDistroLabelVersion != nil {
+	if o.hasLabel {
 		// an empty expansion searches by the OS version alone
-		overlay.Codename = label
+		out.Codename = o.label
 	}
-	if row.ReplacementChannel != nil {
-		// an empty expansion selects the channel-less rows
-		if channel := m.expand(m.rule.channel, s); channel != "" {
-			overlay.Channels = []string{channel}
-		}
+	// an empty expansion selects the channel-less rows
+	if o.hasChannel && o.channel != "" {
+		out.Channels = []string{o.channel}
 	}
-	return overlay, true, false
+	return out
 }
 
-type template []templatePart
-
-// templatePart is a literal, or a reference when ref is set.
-type templatePart struct {
-	literal string
-	ref     string
-}
-
-// parseTemplate parses a replacement as regexp.Regexp.Expand does: `$name` or `${name}` references a
-// group, where a name is a run of letters, digits and underscores (so `$ax` is the group named "ax";
-// write `${a}x`), and `$$` is a literal `$`. A `$` that starts no reference is literal.
-func parseTemplate(s string) template {
-	var out template
-	var lit strings.Builder
-	flush := func() {
-		if lit.Len() > 0 {
-			out = append(out, templatePart{literal: lit.String()})
-			lit.Reset()
-		}
-	}
+// templateParts calls part with each literal and reference of the replacement s in order, parsed as
+// regexp.Regexp.Expand does: `$name` or `${name}` references a group, where a name is a run of letters,
+// digits and underscores (so `$ax` is the group named "ax"; write `${a}x`), and `$$` is a literal `$`. A
+// `$` that starts no reference is literal.
+func templateParts(s string, part func(text string, ref bool)) {
 	for len(s) > 0 {
 		i := strings.IndexByte(s, '$')
 		if i < 0 {
-			lit.WriteString(s)
-			break
+			part(s, false)
+			return
 		}
-		lit.WriteString(s[:i])
+		if i > 0 {
+			part(s[:i], false)
+		}
 		s = s[i:]
 		if len(s) > 1 && s[1] == '$' {
-			lit.WriteByte('$')
+			part("$", false)
 			s = s[2:]
 			continue
 		}
 		ref, rest, ok := extractRef(s)
 		if !ok {
-			lit.WriteByte('$')
+			part("$", false)
 			s = s[1:]
 			continue
 		}
-		flush()
-		out = append(out, templatePart{ref: ref})
+		part(ref, true)
 		s = rest
 	}
-	flush()
-	return out
 }
 
 // extractRef parses the reference at the start of s, which begins with `$`.
@@ -705,40 +598,44 @@ func isRefByte(b byte) bool {
 	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }
 
-// validate rejects references that can never resolve: positional ones, and names that are neither a
-// matched field nor a named group of a match pattern.
-func (t template) validate(names map[string]struct{}) error {
-	for _, p := range t {
-		if p.ref == "" {
-			continue
+// validateTemplate rejects references of the replacement s that can never resolve: positional ones,
+// and names that are neither a matched field nor a named group of a match pattern.
+func validateTemplate(s string, names map[string]struct{}) error {
+	var err error
+	templateParts(s, func(text string, ref bool) {
+		switch {
+		case !ref || err != nil:
+		case isPositional(text):
+			err = fmt.Errorf("positional reference $%s is not supported; use a named group", text)
+		default:
+			if _, ok := names[text]; !ok {
+				err = fmt.Errorf("reference ${%s} names no group of a match pattern nor a matched field", text)
+			}
 		}
-		if _, err := strconv.Atoi(p.ref); err == nil {
-			return fmt.Errorf("positional reference $%s is not supported; use a named group", p.ref)
-		}
-		if _, ok := names[p.ref]; !ok {
-			return fmt.Errorf("reference ${%s} names no group of a match pattern nor a matched field", p.ref)
-		}
-	}
-	return nil
+	})
+	return err
 }
 
-// expand resolves references with lookup.
-func (t template) expand(lookup func(name string) string) string {
-	switch {
-	case len(t) == 0:
-		return ""
-	case len(t) == 1 && t[0].ref == "":
-		return t[0].literal
-	case len(t) == 1:
-		return lookup(t[0].ref)
+func isPositional(ref string) bool {
+	_, err := strconv.Atoi(ref)
+	return err == nil
+}
+
+// expandTemplate expands the replacement s, resolving its references with lookup. A replacement with no
+// reference, or that is one reference, is expanded without building a string.
+func expandTemplate(s string, lookup func(name string) string) string {
+	if strings.IndexByte(s, '$') < 0 {
+		return s
+	}
+	if ref, rest, ok := extractRef(s); ok && rest == "" {
+		return lookup(ref)
 	}
 	var sb strings.Builder
-	for _, p := range t {
-		if p.ref == "" {
-			sb.WriteString(p.literal)
-		} else {
-			sb.WriteString(lookup(p.ref))
+	templateParts(s, func(text string, ref bool) {
+		if ref {
+			text = lookup(text)
 		}
-	}
+		sb.WriteString(text)
+	})
 	return sb.String()
 }

@@ -13,291 +13,239 @@ import (
 	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
-// rewrite returns the searches to run in place of cs, or false when no rule applies and cs is searched
-// as is (see SearchRuleProvider.SearchRewrites). A search no rule applies to allocates nothing.
-//
-// Every matching add or replace rule contributes one search: cs with the rule's OS and/or name (or, for
-// a CPE search, CPE vendor and/or product), marked with the rule's priority. cs itself is kept unless a
-// matching rule drops it, or a matching rule replaces it and no matching rule adds to it; a drop rule
-// contributes no search, so a search every matching rule drops is rewritten to none. Only a drop rule
-// or a CPE substitution applies to a CPE search. Each search a rule that applies is logged
-func (idx *searchIndex) rewrite(p pkg.Package, cs []vulnerability.Criteria) ([][]vulnerability.Criteria, bool) {
-	own := splitSearch(cs)
-	s := own.subject(p)
-	var matchedBuf [4]matchedRule
-	matched := idx.appendMatchingRules(matchedBuf[:0], s)
-	if len(matched) == 0 {
-		return nil, false
-	}
-
-	var ruledBuf [4]ruledSearch
-	ruled := ruledBuf[:0]
-	dropped, replaced, added := false, false, false
+// applyMatchedRules returns the searches the matched rules run in place of sp's (see rewrite), or false when
+// none changes what is searched. sp's own search is kept when no rule drops it and one adds to it: when
+// every rule replaces it, a replacement that applies drops it, and one that does not changes nothing.
+func (sp *searchParts) applyMatchedRules(matched []matchedRule) ([][]vulnerability.Criteria, bool) {
+	dropped, added, most := false, false, 0 // most is the most searches: sp's own and each rule's but a drop
 	for _, rm := range matched {
-		switch rm.rule.row.Action {
+		switch rm.rule.Action {
 		case SearchRuleDrop:
+			logRuledSearch(rm.rule, sp.all, nil, true)
 			dropped = true
-			log.WithFields("search", own, "rule", &rm.rule.row).Trace("search rule dropped search")
 			continue
 		case SearchRuleAdd:
 			added = true
 		}
-		rs, ok := own.ruleSearch(rm, s)
+		most++
+	}
+
+	keepBase := !dropped && added
+	if keepBase {
+		most++
+	}
+	var searches [][]vulnerability.Criteria
+
+	for _, rm := range matched {
+		rule := rm.rule
+		if rule.Action == SearchRuleDrop {
+			continue
+		}
+		next, ok := sp.applyMatchedRule(rm)
 		if !ok {
 			continue
 		}
-		replaced = replaced || rm.rule.row.Action == SearchRuleReplace
-		ruled = addRuledSearch(ruled, ruledSearch{search: rs, rule: rm.rule})
-	}
-	dropsOwnSearch := dropped || replaced && !added
-	if len(ruled) == 0 && !dropsOwnSearch {
-		return nil, false
-	}
-
-	// a rule can search exactly what cs does (e.g. a replace rule naming the searched OS); that only
-	// matters when cs is dropped, where cs is then kept at the rule's priority
-	searches := make([][]vulnerability.Criteria, 0, len(ruled)+1)
-	var ownRule *ruledSearch
-	for i := range ruled {
-		r := &ruled[i]
-		if r.search.sameRows(own) {
-			ownRule = r
-			continue
+		if searches == nil {
+			searches = make([][]vulnerability.Criteria, 0, most)
+			if keepBase {
+				searches = append(searches, sp.all)
+			}
 		}
-		logRuledSearch(own, r, dropsOwnSearch)
-		searches = append(searches, r.search.criteria(r.rule.byRule))
+		next = append(next, search.ByRule(rule.Priority))
+		logRuledSearch(rule, sp.all, next, !keepBase)
+		searches = append(searches, next)
 	}
-	switch {
-	case !dropsOwnSearch:
-		searches = append(searches, cs)
-	case ownRule != nil:
-		logRuledSearch(own, ownRule, dropsOwnSearch)
-		searches = append(searches, own.criteria(ownRule.rule.byRule))
+	if searches == nil && !dropped {
+		return nil, false
 	}
 	return searches, true
 }
 
-// logRuledSearch logs the search r's rule runs in place of own, when own is dropped and the rule
-// replaces it, else beside it.
-func logRuledSearch(own searchParts, r *ruledSearch, ownDropped bool) {
-	msg := "search rule added search"
-	if ownDropped && r.rule.row.Action == SearchRuleReplace {
-		msg = "search rule replaced search"
+// logRuledSearch logs what rule did to the search
+func logRuledSearch(rule *SearchRule, base, next []vulnerability.Criteria, baseDropped bool) {
+	switch {
+	case rule.Action == SearchRuleDrop:
+		log.WithFields("search", loggedCriteria(base), "rule", rule).Trace("search rule dropped search")
+	case baseDropped && rule.Action == SearchRuleReplace:
+		log.WithFields("search", loggedCriteria(base), "new", loggedCriteria(next), "rule", rule).Trace("search rule replaced search")
+	default:
+		log.WithFields("search", loggedCriteria(base), "new", loggedCriteria(next), "rule", rule).Trace("search rule added search")
 	}
-	log.WithFields("search", own, "new", r.search, "rule", &r.rule.row).Trace(msg)
 }
 
-// searchParts is a search split into the criteria rules read or replace, and the rest, which every
-// search a rule adds keeps as is.
+// searchParts is a search, all, with the values rules match it by, and the positions in all of its
+// name, ecosystem, distro and CPE criteria (-1 for none), which a rule's search replaces. A value the
+// search's criteria do not state is that of the package it is for: its search.WithPackage criteria's,
+// else the one SearchRewrites is given. That is not always the cataloged package: matchers search under
+// other names and versions (upstreams, rootio names, epoch-patched rpm versions).
 type searchParts struct {
-	name      *search.PackageNameCriteria // nil for none
-	ecosystem *search.EcosystemCriteria   // nil for a search by no ecosystem
-	distro    *search.DistroCriteria      // nil for the rows of no OS
-	cpe       *search.CPECriteria         // nil for a search by no CPE
-
-	// the search as given, of which the criteria at nameAt, ecosystemAt, distroAt and cpeAt (-1 for
-	// none) are replaced by name, ecosystem, distro and cpe
 	all                                  []vulnerability.Criteria
 	nameAt, ecosystemAt, distroAt, cpeAt int
 
-	pkg  *pkg.Package                 // of the search.WithPackage criteria, which is kept
-	arch *search.ArchitectureCriteria // nil for a search by no architecture; kept
+	name      string           // the searched name
+	version   string           // the package's version, which no criteria states
+	ecosystem string           // the searched ecosystem (see ecosystemOf)
+	language  syftPkg.Language // of the ecosystem criteria
+	arch      string           // the searched architecture
+
+	// the OS release rules match the search by and modify: the distro criteria's first (see releases),
+	// else the package's, which the search reads no rows of until a rule modifies it; nil for none
+	distro *distro.Distro
+	exact  bool // the distro criteria searches without aliasing
+
+	cpeVendor, cpeProduct string // of the searched CPE
+
+	archAliases map[string]string // the DB's alias table architectures are compared through; nil for the defaults
 }
 
-func splitSearch(cs []vulnerability.Criteria) searchParts {
-	sp := searchParts{all: cs, nameAt: -1, ecosystemAt: -1, distroAt: -1, cpeAt: -1}
+// splitSearch splits cs, a search for p unless it has a search.WithPackage criteria. Of criteria of one
+// kind, the first is read.
+func splitSearch(cs []vulnerability.Criteria, p pkg.Package) (sp searchParts) {
+	sp.all, sp.nameAt, sp.ecosystemAt, sp.distroAt, sp.cpeAt = cs, -1, -1, -1, -1
+	searched := &p
+	hasArch := false
 	for i, c := range cs {
 		switch c := c.(type) {
 		case *search.PackageNameCriteria:
-			if sp.name == nil {
-				sp.name, sp.nameAt = c, i
+			if sp.nameAt < 0 {
+				sp.nameAt, sp.name = i, c.PackageName
 			}
 		case *search.EcosystemCriteria:
-			if sp.ecosystem == nil {
-				sp.ecosystem, sp.ecosystemAt = c, i
+			if sp.ecosystemAt < 0 {
+				sp.ecosystemAt, sp.ecosystem, sp.language = i, ecosystemOf(c.PackageType, c.Language), c.Language
 			}
 		case *search.DistroCriteria:
-			if sp.distro == nil {
-				sp.distro, sp.distroAt = c, i
+			// one of no distros matches every OS, and so is searched as any other criteria
+			if sp.distroAt < 0 && len(c.Distros) > 0 {
+				sp.distroAt, sp.distro, sp.exact = i, &c.Distros[0], c.Exact
 			}
 		case *search.PackageCriteria:
-			sp.pkg = &c.Package
+			searched = &c.Package
 		case *search.CPECriteria:
-			if sp.cpe == nil {
-				sp.cpe, sp.cpeAt = c, i
+			if sp.cpeAt < 0 {
+				sp.cpeAt, sp.cpeVendor, sp.cpeProduct = i, c.CPE.Attributes.Vendor, c.CPE.Attributes.Product
 			}
 		case *search.ArchitectureCriteria:
-			if sp.arch == nil {
-				sp.arch = c
+			if !hasArch {
+				hasArch, sp.arch = true, c.Arch
 			}
 		}
+	}
+	sp.version = searched.Version
+	if sp.nameAt < 0 {
+		sp.name = searched.Name
+	}
+	if sp.ecosystemAt < 0 {
+		sp.ecosystem = ecosystemOf(searched.Type, searched.Language)
+	}
+	if sp.arch == "" {
+		sp.arch = searched.Arch
+	}
+	if sp.distroAt < 0 {
+		sp.distro = searched.Distro
 	}
 	return sp
 }
 
-// subject returns what the search states about the package it searches for, else p. That is not
-// always the cataloged package: matchers search under other names and versions (upstreams, rootio
-// names, epoch-patched rpm versions). Only distro and CPE searches have an OS for rules to match; an
-// ecosystem search has none. A pattern on something the search does not state does not match. Its
-// architecture is the searched one (e.g. "src" for an upstream), else the package's.
-func (sp searchParts) subject(p pkg.Package) searchSubject {
-	if sp.pkg != nil {
-		p = *sp.pkg
+// releases are the OS releases of the distro criteria; none for a search without.
+func (sp *searchParts) releases() []distro.Distro {
+	if sp.distroAt < 0 {
+		return nil
 	}
-	s := searchSubject{name: p.Name, version: p.Version, arch: p.Arch}
-	if sp.arch != nil {
-		s.arch = sp.arch.Arch
-	}
-	if sp.distro != nil || sp.cpe != nil {
-		s.distro = p.Distro
-	}
-	if sp.cpe != nil {
-		s.cpeVendor, s.cpeProduct = sp.cpe.CPE.Attributes.Vendor, sp.cpe.CPE.Attributes.Product
-	}
-	switch {
-	case p.Type != "" && p.Type != syftPkg.UnknownPkg:
-		s.ecosystem = string(p.Type)
-	case p.Language != "":
-		s.ecosystem = string(p.Language)
-	}
-	return s
+	return sp.all[sp.distroAt].(*search.DistroCriteria).Distros
 }
 
-// ruleSearch returns what the rule searches in place of sp. It is false when the rule changes nothing,
-// or renames a search that has no name or re-ecosystems one that has no ecosystem: a rule's OS, name
-// and ecosystem are one search, so a replacement it cannot apply drops the others too. A CPE search
-// reads NVD's rows, which have no OS, name or ecosystem, so a rule can only change its CPE's vendor
-// and/or product (or drop it).
-func (sp searchParts) ruleSearch(rm matchedRule, s searchSubject) (rs searchParts, ok bool) {
-	if sp.cpe != nil {
-		return sp.cpeRuleSearch(rm, s)
+// ecosystemOf is the ecosystem of a package type and language, as searchQueryBuilder.handleEcosystem
+// picks it: the type when it is known, else the language.
+func ecosystemOf(t syftPkg.Type, l syftPkg.Language) string {
+	switch {
+	case t != "" && t != syftPkg.UnknownPkg:
+		return string(t)
+	case l != "":
+		return string(l)
 	}
-	d, hasOS, osLess := rm.overlayDistro(s)
-	name := rm.expand(rm.rule.packageName, s)
-	if name == sp.searchedName() {
-		name = ""
-	}
-	if name != "" && sp.name == nil {
-		return rs, false
-	}
-	eco := rm.expand(rm.rule.ecosystem, s)
-	if strings.EqualFold(eco, sp.searchedEcosystem()) {
-		eco = ""
-	}
-	if eco != "" && sp.ecosystem == nil {
-		return rs, false
+	return ""
+}
+
+// applyMatchedRule returns the criteria the rule searches in place of sp's: a copy of them with each one the
+// rule changes replaced, or added where sp has none of its kind, with room to append one more. It is
+// false when the rule changes nothing.
+func (sp *searchParts) applyMatchedRule(rm matchedRule) ([]vulnerability.Criteria, bool) {
+	out := sp.copyCriteria()
+
+	changed := false
+	replaceAt := func(pos int, criteria vulnerability.Criteria) {
+		changed = true
+		if pos >= 0 {
+			out[pos] = criteria
+		} else {
+			out = append(out, criteria)
+		}
 	}
 
-	rs = sp
-	switch {
-	case osLess:
-		rs.distro = nil
-	case hasOS:
-		// an OS the rule names is searched as named, not under its alias (e.g. almalinux's own rows
-		// rather than rhel's); a channel of the searched OS keeps the search's aliasing
-		exact := rm.rule.row.ReplacementDistroName != nil || sp.distro != nil && sp.distro.Exact
-		rs.distro = newDistroCriteria(d, exact)
-	case name == "" && eco == "":
-		return rs, false
+	vendor, product := sp.cpeVendor, sp.cpeProduct
+	if v := rm.expand(rm.rule.ReplacementCPEVendor, sp); v != "" {
+		vendor = v
 	}
-	if name != "" {
-		rs.name = &search.PackageNameCriteria{PackageName: name}
+	if p := rm.expand(rm.rule.ReplacementCPEProduct, sp); p != "" {
+		product = p
 	}
-	if eco != "" {
+	if !strings.EqualFold(vendor, sp.cpeVendor) || !strings.EqualFold(product, sp.cpeProduct) {
+		var c cpe.CPE
+		if sp.cpeAt >= 0 {
+			c = out[sp.cpeAt].(*search.CPECriteria).CPE
+		}
+		c.Attributes.Vendor, c.Attributes.Product = vendor, product
+		replaceAt(sp.cpeAt, &search.CPECriteria{CPE: c})
+	}
+
+	if name := rm.expand(rm.rule.ReplacementPackageName, sp); name != "" && name != sp.name {
+		replaceAt(sp.nameAt, &search.PackageNameCriteria{PackageName: name})
+	}
+	if eco := rm.expand(rm.rule.ReplacementEcosystem, sp); eco != "" && !strings.EqualFold(eco, sp.ecosystem) {
 		// the store searches the package type when it has one (see searchQueryBuilder.handleEcosystem)
-		rs.ecosystem = &search.EcosystemCriteria{Language: sp.ecosystem.Language, PackageType: syftPkg.Type(eco)}
+		replaceAt(sp.ecosystemAt, &search.EcosystemCriteria{Language: sp.language, PackageType: syftPkg.Type(eco)})
 	}
-	return rs, true
+
+	// last, as removing the distro criteria moves the criteria after it
+	switch o, replacesOS, osLess := rm.osReplacement(sp); {
+	case osLess && sp.distroAt >= 0:
+		// a search with no distro criteria already reads the rows of no OS
+		out = slices.Delete(out, sp.distroAt, sp.distroAt+1)
+		changed = true
+	case replacesOS:
+		replaceAt(sp.distroAt, sp.ruledOS(&o))
+	}
+	return out, changed
 }
 
-// cpeRuleSearch is ruleSearch for a CPE search: its CPE under the rule's vendor and/or product, where
-// an empty expansion keeps the searched one.
-func (sp searchParts) cpeRuleSearch(rm matchedRule, s searchSubject) (rs searchParts, ok bool) {
-	searched := sp.cpe.CPE
-	attrs := searched.Attributes
-	if vendor := rm.expand(rm.rule.cpeVendor, s); vendor != "" {
-		attrs.Vendor = vendor
-	}
-	if product := rm.expand(rm.rule.cpeProduct, s); product != "" {
-		attrs.Product = product
-	}
-	if sameCPEProduct(attrs, searched.Attributes) {
-		return rs, false
-	}
-	searched.Attributes = attrs
-	rs = sp
-	rs.cpe = &search.CPECriteria{CPE: searched}
-	return rs, true
+// copyCriteria is a copy of sp's criteria with room for a rule to append an OS and its priority.
+func (sp *searchParts) copyCriteria() []vulnerability.Criteria {
+	return append(make([]vulnerability.Criteria, 0, len(sp.all)+2), sp.all...)
 }
 
-// distroSearch is a DistroCriteria with its one distro, in one allocation.
+// ruledOS is the distro criteria searched in place of sp's under o: sp's OS release (its distro
+// criteria's, else its package's) under o, or with neither, the OS o names alone.
+func (sp *searchParts) ruledOS(o *osReplacement) *search.DistroCriteria {
+	d := sp.distro
+	if d == nil {
+		d = &distro.Distro{}
+	}
+	c := newDistroCriteria(o.exact)
+	c.Distros = append(c.Distros, o.overlay(d))
+	return c
+}
+
+// distroSearch is a DistroCriteria with room for one distro, in one allocation.
 type distroSearch struct {
 	criteria search.DistroCriteria
 	distros  [1]distro.Distro
 }
 
-func newDistroCriteria(d distro.Distro, exact bool) *search.DistroCriteria {
-	ds := &distroSearch{distros: [1]distro.Distro{d}}
-	ds.criteria = search.DistroCriteria{Distros: ds.distros[:], Exact: exact}
+func newDistroCriteria(exact bool) *search.DistroCriteria {
+	ds := &distroSearch{}
+	ds.criteria = search.DistroCriteria{Distros: ds.distros[:0], Exact: exact}
 	return &ds.criteria
-}
-
-func (sp searchParts) searchedName() string {
-	if sp.name == nil {
-		return ""
-	}
-	return sp.name.PackageName
-}
-
-// searchedEcosystem is the ecosystem whose rows the search reads, as searchQueryBuilder.handleEcosystem
-// picks it: the package type when it is known, else the language; empty for a search by no ecosystem.
-func (sp searchParts) searchedEcosystem() string {
-	if sp.ecosystem == nil {
-		return ""
-	}
-	if t := sp.ecosystem.PackageType; t != "" && t != syftPkg.UnknownPkg {
-		return string(t)
-	}
-	if sp.ecosystem.Language != "" {
-		return string(sp.ecosystem.Language)
-	}
-	return string(sp.ecosystem.PackageType)
-}
-
-// sameRows is true when both searches read the same rows, by their OS, its aliasing, name, ecosystem
-// and CPE vendor and product; the rest is the same across one rewrite.
-func (sp searchParts) sameRows(other searchParts) bool {
-	return sp.searchedName() == other.searchedName() && strings.EqualFold(sp.searchedEcosystem(), other.searchedEcosystem()) &&
-		isExact(sp.distro) == isExact(other.distro) &&
-		slices.EqualFunc(distrosOf(sp.distro), distrosOf(other.distro), sameOS) && sameCPE(sp.cpe, other.cpe)
-}
-
-func sameCPE(a, b *search.CPECriteria) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return sameCPEProduct(a.CPE.Attributes, b.CPE.Attributes)
-}
-
-// sameCPEProduct is true for the same CPE vendor and product, which is all a rule changes of a CPE.
-func sameCPEProduct(a, b cpe.Attributes) bool {
-	return strings.EqualFold(a.Vendor, b.Vendor) && strings.EqualFold(a.Product, b.Product)
-}
-
-func isExact(c *search.DistroCriteria) bool {
-	return c != nil && c.Exact
-}
-
-func distrosOf(c *search.DistroCriteria) []distro.Distro {
-	if c == nil {
-		return nil
-	}
-	return c.Distros
-}
-
-func sameOS(a, b distro.Distro) bool {
-	return strings.EqualFold(a.Name(), b.Name()) && a.Version == b.Version && strings.EqualFold(a.Codename, b.Codename) &&
-		slices.EqualFunc(a.Channels, b.Channels, strings.EqualFold)
 }
 
 // String describes the rows the search reads, for logging: its name (at the searched version) or CPE,
@@ -305,22 +253,22 @@ func sameOS(a, b distro.Distro) bool {
 func (sp searchParts) String() string {
 	var sb strings.Builder
 	switch {
-	case sp.cpe != nil:
-		sb.WriteString(sp.cpe.CPE.Attributes.BindToFmtString())
-	case sp.name != nil:
-		sb.WriteString(sp.name.PackageName)
-		if sp.pkg != nil && sp.pkg.Version != "" {
-			sb.WriteString("@" + sp.pkg.Version)
+	case sp.cpeAt >= 0:
+		sb.WriteString(sp.all[sp.cpeAt].(*search.CPECriteria).CPE.Attributes.BindToFmtString())
+	case sp.nameAt >= 0:
+		sb.WriteString(sp.name)
+		if sp.version != "" {
+			sb.WriteString("@" + sp.version)
 		}
 	}
-	if eco := sp.searchedEcosystem(); eco != "" {
-		sb.WriteString(" (" + eco + ")")
+	if sp.ecosystemAt >= 0 {
+		sb.WriteString(" (" + sp.ecosystem + ")")
 	}
 	sb.WriteString(" in ")
-	if sp.distro == nil {
+	if sp.distroAt < 0 {
 		sb.WriteString("no OS")
 	}
-	for i, d := range distrosOf(sp.distro) {
+	for i, d := range sp.releases() {
 		if i > 0 {
 			sb.WriteString(", ")
 		}
@@ -335,48 +283,15 @@ func (sp searchParts) String() string {
 			sb.WriteString("+" + strings.Join(d.Channels, ","))
 		}
 	}
-	if sp.arch != nil && sp.arch.Arch != "" {
-		sb.WriteString(" [" + sp.arch.Arch + "]")
+	if sp.arch != "" {
+		sb.WriteString(" [" + sp.arch + "]")
 	}
 	return sb.String()
 }
 
-// criteria rebuilds the search, with extra appended.
-func (sp searchParts) criteria(extra ...vulnerability.Criteria) []vulnerability.Criteria {
-	out := make([]vulnerability.Criteria, 0, len(sp.all)+len(extra)+4)
-	if sp.name != nil {
-		out = append(out, sp.name)
-	}
-	if sp.ecosystem != nil {
-		out = append(out, sp.ecosystem)
-	}
-	if sp.distro != nil {
-		out = append(out, sp.distro)
-	}
-	if sp.cpe != nil {
-		out = append(out, sp.cpe)
-	}
-	for i, c := range sp.all {
-		if i != sp.nameAt && i != sp.ecosystemAt && i != sp.distroAt && i != sp.cpeAt {
-			out = append(out, c)
-		}
-	}
-	return append(out, extra...)
-}
+// loggedCriteria is a search as a log entry since these are trace logged, for performance
+type loggedCriteria []vulnerability.Criteria
 
-type ruledSearch struct {
-	search searchParts
-	rule   *searchMatch
-}
-
-// addRuledSearch keeps the highest priority of the rules that read the same rows.
-func addRuledSearch(searches []ruledSearch, r ruledSearch) []ruledSearch {
-	i := slices.IndexFunc(searches, func(existing ruledSearch) bool { return existing.search.sameRows(r.search) })
-	switch {
-	case i < 0:
-		return append(searches, r)
-	case r.rule.row.Priority > searches[i].rule.row.Priority:
-		searches[i] = r
-	}
-	return searches
+func (s loggedCriteria) String() string {
+	return splitSearch(s, pkg.Package{}).String()
 }

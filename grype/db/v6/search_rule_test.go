@@ -2,6 +2,7 @@ package v6
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -240,19 +241,16 @@ func TestSearchRule_Validate(t *testing.T) { //nolint:funlen // one case per val
 			wantErr: "must have a CPE vendor or product pattern",
 		},
 		{
-			name:    "a CPE substitution with an OS substitution",
-			row:     SearchRule{Action: SearchRuleAdd, MatchDistroName: "alpine", MatchCPEProduct: "curl", ReplacementCPEVendor: "haxx", ReplacementDistroName: ptr("")},
-			wantErr: "cannot have an OS, package name or ecosystem substitution",
+			name: "a CPE substitution with an OS substitution is valid",
+			row:  SearchRule{Action: SearchRuleAdd, MatchDistroName: "alpine", MatchCPEProduct: "curl", ReplacementCPEVendor: "haxx", ReplacementDistroName: ptr("")},
 		},
 		{
-			name:    "a CPE substitution with a package name substitution",
-			row:     SearchRule{Action: SearchRuleAdd, MatchPackageName: "curl", MatchCPEProduct: "curl", ReplacementCPEProduct: "libcurl", ReplacementPackageName: "libcurl"},
-			wantErr: "cannot have an OS, package name or ecosystem substitution",
+			name: "a CPE substitution with a package name substitution is valid",
+			row:  SearchRule{Action: SearchRuleAdd, MatchPackageName: "curl", MatchCPEProduct: "curl", ReplacementCPEProduct: "libcurl", ReplacementPackageName: "libcurl"},
 		},
 		{
-			name:    "a CPE substitution with an ecosystem substitution",
-			row:     SearchRule{Action: SearchRuleAdd, MatchEcosystem: "python", MatchCPEProduct: "requests", ReplacementCPEVendor: "psf", ReplacementEcosystem: "python-asdf"},
-			wantErr: "cannot have an OS, package name or ecosystem substitution",
+			name: "a CPE substitution with an ecosystem substitution is valid",
+			row:  SearchRule{Action: SearchRuleAdd, MatchEcosystem: "python", MatchCPEProduct: "requests", ReplacementCPEVendor: "psf", ReplacementEcosystem: "python-asdf"},
 		},
 		{
 			name:    "a CPE exclude pattern's groups are not referenceable",
@@ -300,7 +298,7 @@ func TestParseTemplate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.template, func(t *testing.T) {
-			assert.Equal(t, tt.want, parseTemplate(tt.template).expand(func(n string) string { return named[n] }))
+			assert.Equal(t, tt.want, expandTemplate(tt.template, func(n string) string { return named[n] }))
 		})
 	}
 }
@@ -354,13 +352,15 @@ type searched struct {
 	// OS is name@version+channels, or name@version(label)+channels with a label version; empty for the
 	// rows of no OS
 	OS string
-	// Name is the searched name, "cpe:<vendor>:<product>" for a CPE search
+	// Ecosystem is the searched ecosystem; empty for a search with no ecosystem criteria
+	Ecosystem string
+	// Name is the searched name, else "cpe:<vendor>:<product>" for a CPE search
 	Name     string
 	Ruled    bool
 	Priority int
 }
 
-func own(os, name string) searched {
+func base(os, name string) searched {
 	return searched{OS: os, Name: name}
 }
 
@@ -368,26 +368,36 @@ func ruled(os, name string, priority int) searched {
 	return searched{OS: os, Name: name, Ruled: true, Priority: priority}
 }
 
+// eco is s of the ecosystem
+func (s searched) eco(ecosystem string) searched {
+	s.Ecosystem = ecosystem
+	return s
+}
+
 func searchesOf(searches [][]vulnerability.Criteria) []searched {
 	var out []searched
-	for _, set := range searches {
+	for _, cs := range searches {
+		sp := splitSearch(cs, pkg.Package{})
 		var s searched
-		for _, c := range set {
-			switch c := c.(type) {
-			case *search.DistroCriteria:
-				d := c.Distros[0]
-				s.OS = d.Name() + "@" + d.Version
-				if d.Codename != "" {
-					s.OS += "(" + d.Codename + ")"
-				}
-				s.OS += "+" + strings.Join(d.Channels, ",")
-			case *search.PackageNameCriteria:
-				s.Name = c.PackageName
-			case *search.CPECriteria:
-				s.Name = "cpe:" + c.CPE.Attributes.Vendor + ":" + c.CPE.Attributes.Product
-			case *search.RuleCriteria:
-				s.Ruled, s.Priority = true, c.Priority
+		if rs := sp.releases(); len(rs) > 0 {
+			d := rs[0]
+			s.OS = d.Name() + "@" + d.Version
+			if d.Codename != "" {
+				s.OS += "(" + d.Codename + ")"
 			}
+			s.OS += "+" + strings.Join(d.Channels, ",")
+		}
+		if sp.ecosystemAt >= 0 {
+			s.Ecosystem = sp.ecosystem
+		}
+		switch {
+		case sp.nameAt >= 0:
+			s.Name = sp.name
+		case sp.cpeAt >= 0:
+			s.Name = "cpe:" + sp.cpeVendor + ":" + sp.cpeProduct
+		}
+		if i := slices.IndexFunc(cs, isRuleCriteria); i >= 0 {
+			s.Ruled, s.Priority = true, cs[i].(*search.RuleCriteria).Priority
 		}
 		out = append(out, s)
 	}
@@ -395,12 +405,17 @@ func searchesOf(searches [][]vulnerability.Criteria) []searched {
 }
 
 // rewrites returns the searches to run in place of cs, which is cs itself when no rule applies.
-func rewrites(vp vulnerabilityProvider, p pkg.Package, cs []vulnerability.Criteria) [][]vulnerability.Criteria {
-	searches, rewritten := vp.SearchRewrites(p, cs)
+func rewrites(vp vulnerabilityProvider, cs []vulnerability.Criteria) [][]vulnerability.Criteria {
+	searches, rewritten := vp.SearchRewrites(pkg.Package{}, cs)
 	if !rewritten {
 		return [][]vulnerability.Criteria{cs}
 	}
 	return searches
+}
+
+// rewritten describes the searches to run in place of cs (see rewrites).
+func rewritten(vp vulnerabilityProvider, cs []vulnerability.Criteria) []searched {
+	return searchesOf(rewrites(vp, cs))
 }
 
 func notRewritten(t *testing.T, vp vulnerabilityProvider, cs []vulnerability.Criteria) {
@@ -410,22 +425,38 @@ func notRewritten(t *testing.T, vp vulnerabilityProvider, cs []vulnerability.Cri
 	assert.Nil(t, searches)
 }
 
-// rulesProvider panics on an invalid rule, which the index would otherwise skip with only a debug log.
-func rulesProvider(rows ...SearchRule) vulnerabilityProvider {
-	for _, r := range rows {
-		if err := r.Validate(); err != nil {
-			panic(fmt.Sprintf("invalid fixture rule %+v: %v", r, err))
-		}
+// rulesProvider fails the test on an invalid rule, which the index would otherwise skip with only a debug
+// log.
+func rulesProvider(t *testing.T, rows ...SearchRule) vulnerabilityProvider {
+	t.Helper()
+	requireAllValid(t, rows)
+	return vulnerabilityProvider{searchRules: newSearchIndex(rows)}
+}
+
+// rewriteCase is a search and the searches its rules run in place of it.
+type rewriteCase struct {
+	name   string
+	rules  []SearchRule
+	search []vulnerability.Criteria
+	want   []searched
+}
+
+// runRewrites runs each case under its rules after shared.
+func runRewrites(t *testing.T, cases []rewriteCase, shared ...SearchRule) {
+	t.Helper()
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			vp := rulesProvider(t, slices.Concat(shared, tt.rules)...)
+			assert.ElementsMatch(t, tt.want, rewritten(vp, tt.search))
+		})
 	}
-	return vulnerabilityProvider{searchRules: newSearchIndex(rows, nil)}
 }
 
 func TestVulnerabilityProvider_SearchRewrites_KnownRules(t *testing.T) { //nolint:funlen // one case per built-in rule
-	vp := rulesProvider(KnownSearchRules()...)
 	rfRedhat := *distro.New(distro.RapidFortRedHat, "9", "")
 	rfUbuntu := *distro.New(distro.RapidFortUbuntu, "22.04", "")
 	rfDebian := *distro.New(distro.RapidFortDebian, "12", "")
-	rfAlpine := *distro.New(distro.RapidFortAlpine, "3.18", "")
+	rfAlpine := *distro.New(distro.RapidFortAlpine, "3.23", "")
 	rfRocky := *distro.New(distro.RapidFortRockyLinux, "9", "")
 	rfAmazon := *distro.New(distro.RapidFortAmazonLinux, "2023", "")
 	apk, deb, rpm := syftPkg.ApkPkg, syftPkg.DebPkg, syftPkg.RpmPkg
@@ -437,11 +468,7 @@ func TestVulnerabilityProvider_SearchRewrites_KnownRules(t *testing.T) { //nolin
 		amzn  = "rapidfort-amazonlinux@2023+"
 	)
 
-	tests := []struct {
-		name   string
-		search []vulnerability.Criteria
-		want   []searched
-	}{
+	tests := []rewriteCase{
 		{
 			name:   "rapidfort-redhat rf rebuild marker",
 			search: nameSearch(searchOf("curl", "7.76.1-29.el9.rf.1", rfRedhat, rpm)),
@@ -471,27 +498,67 @@ func TestVulnerabilityProvider_SearchRewrites_KnownRules(t *testing.T) { //nolin
 			// the el9 channel has no rows on release 9: its own el9 builds are channel-less
 			name:   "rf- name with a native el version is channel-less",
 			search: nameSearch(searchOf("rf-scanner", "1.0-1.el9", rfRedhat, rpm)),
-			want:   []searched{own(rh, "rf-scanner"), ruled(rh+"el9", "rf-scanner", 20)},
+			want:   []searched{base(rh, "rf-scanner"), ruled(rh+"el9", "rf-scanner", 20)},
 		},
 		{
 			name:   "rf- name with another release's el version adds that release's channel",
 			search: nameSearch(searchOf("rf-tar", "2:1.35-7.el10_0.2", rfRedhat, rpm)),
-			want:   []searched{own(rh, "rf-tar"), ruled(rh+"el10", "rf-tar", 20)},
+			want:   []searched{base(rh, "rf-tar"), ruled(rh+"el10", "rf-tar", 20)},
 		},
 		{
-			name:   "rf- name with a dist tag ranks the dist tag first",
+			name:   "rf- name with a fedora dist tag is in the fedora stream alone",
 			search: nameSearch(searchOf("rf-scanner", "1.0-1.fc43", rfRedhat, rpm)),
-			want:   []searched{ruled(rh+"fc43", "rf-scanner", 20), ruled(rh+"rf", "rf-scanner", 10)},
+			want:   []searched{ruled(rh+"fc43", "rf-scanner", 20)},
+		},
+		{
+			name:   "rapidfort-redhat upstream search is dropped",
+			search: append(nameSearch(searchOf("krb5", "1.22.2-3.fc43", rfRedhat, rpm)), search.ByArchitecture("src")),
+			want:   []searched{},
+		},
+		{
+			name:   "rapidfort-redhat upstream search of a native build is dropped",
+			search: append(nameSearch(searchOf("acl", "2.3.1-4.el9", rfRedhat, rpm)), search.ByArchitecture("src")),
+			want:   []searched{},
+		},
+		{
+			name:   "rapidfort-redhat upstream search of a point release is dropped",
+			search: append(nameSearch(searchOf("acl", "2.3.1-4.el9", *distro.New(distro.RapidFortRedHat, "9.6", ""), rpm)), search.ByArchitecture("src")),
+			want:   []searched{},
+		},
+		{
+			name:   "rapidfort-redhat upstream search of an unpublished release is kept: it falls back to rhel",
+			search: append(nameSearch(searchOf("acl", "2.2.53-3.el8", *distro.New(distro.RapidFortRedHat, "8", ""), rpm)), search.ByArchitecture("src")),
+			want:   []searched{base("rapidfort-redhat@8+", "acl")},
+		},
+		{
+			name:   "rapidfort-redhat upstream search of release 90 is kept: release 9 is not its prefix",
+			search: append(nameSearch(searchOf("acl", "2.2.53-3.el8", *distro.New(distro.RapidFortRedHat, "90", ""), rpm)), search.ByArchitecture("src")),
+			want:   []searched{base("rapidfort-redhat@90+", "acl")},
+		},
+		{
+			name:   "rapidfort-redhat binary search is routed",
+			search: append(nameSearch(searchOf("krb5-libs", "1.22.2-3.fc43", rfRedhat, rpm)), search.ByArchitecture("x86_64")),
+			want:   []searched{ruled(rh+"fc43", "krb5-libs", 20)},
+		},
+		{
+			name:   "rapidfort-redhat noarch binary search is routed",
+			search: append(nameSearch(searchOf("tzdata", "2026a-1.el9", rfRedhat, rpm)), search.ByArchitecture("noarch")),
+			want:   []searched{base(rh, "tzdata"), ruled(rh+"el9", "tzdata", 20)},
+		},
+		{
+			name:   "rapidfort-ubuntu upstream search is kept: its data is keyed by source package",
+			search: append(nameSearch(searchOf("curl", "7.81.0-1ubuntu1.15rfubu1", rfUbuntu, deb)), search.ByArchitecture("src")),
+			want:   []searched{ruled(ubu+"rf", "curl", 30)},
 		},
 		{
 			name:   "native el version",
 			search: nameSearch(searchOf("curl", "7.76.1-29.el9", rfRedhat, rpm)),
-			want:   []searched{own(rh, "curl"), ruled(rh+"el9", "curl", 20)},
+			want:   []searched{base(rh, "curl"), ruled(rh+"el9", "curl", 20)},
 		},
 		{
 			name:   "modular el build names no release",
 			search: nameSearch(searchOf("nodejs", "1:20.19.5-1.module+el9.7.0+23457+f6a3e1b2", rfRedhat, rpm)),
-			want:   []searched{own(rh, "nodejs")},
+			want:   []searched{base(rh, "nodejs")},
 		},
 		{
 			name:   "rapidfort-rockylinux rebuild",
@@ -506,17 +573,17 @@ func TestVulnerabilityProvider_SearchRewrites_KnownRules(t *testing.T) { //nolin
 		{
 			name:   "rapidfort-rockylinux build for another release",
 			search: nameSearch(searchOf("rf-tar", "1.35-7.el10_0.2", rfRocky, rpm)),
-			want:   []searched{own(rocky, "rf-tar"), ruled(rocky+"el10", "rf-tar", 20)},
+			want:   []searched{base(rocky, "rf-tar"), ruled(rocky+"el10", "rf-tar", 20)},
 		},
 		{
 			name:   "rapidfort-amazonlinux native build",
 			search: nameSearch(searchOf("7zip", "26.01-14.amzn2023.0.1", rfAmazon, rpm)),
-			want:   []searched{own(amzn, "7zip"), ruled(amzn+"amzn2023", "7zip", 20)},
+			want:   []searched{base(amzn, "7zip"), ruled(amzn+"amzn2023", "7zip", 20)},
 		},
 		{
 			name:   "rapidfort-amazonlinux rf- name with a native version is not in the rf stream",
 			search: nameSearch(searchOf("rf-acl", "0:2.4.0-1.amzn2023.0.1", rfAmazon, rpm)),
-			want:   []searched{own(amzn, "rf-acl"), ruled(amzn+"amzn2023", "rf-acl", 20)},
+			want:   []searched{base(amzn, "rf-acl"), ruled(amzn+"amzn2023", "rf-acl", 20)},
 		},
 		{
 			name:   "rapidfort-amazonlinux rf- name fallback",
@@ -526,7 +593,7 @@ func TestVulnerabilityProvider_SearchRewrites_KnownRules(t *testing.T) { //nolin
 		{
 			name:   "rapidfort-redhat rules speak only for rpm packages",
 			search: nameSearch(searchOf("curl", "7.76.1-29.el9.rf.1", rfRedhat, syftPkg.PythonPkg)),
-			want:   []searched{own(rh, "curl")},
+			want:   []searched{base(rh, "curl")},
 		},
 		{
 			name:   "rapidfort-ubuntu rebuild",
@@ -546,17 +613,17 @@ func TestVulnerabilityProvider_SearchRewrites_KnownRules(t *testing.T) { //nolin
 		{
 			name:   "rapidfort-debian stock build",
 			search: nameSearch(searchOf("curl", "7.88.1-10+deb12u5", rfDebian, deb)),
-			want:   []searched{own("rapidfort-debian@12+", "curl")},
+			want:   []searched{base("rapidfort-debian@12+", "curl")},
 		},
 		{
 			name:   "rapidfort-ubuntu stock build",
 			search: nameSearch(searchOf("rf-curl", "7.81.0-1ubuntu1.15", rfUbuntu, deb)),
-			want:   []searched{own(ubu, "rf-curl")},
+			want:   []searched{base(ubu, "rf-curl")},
 		},
 		{
 			name:   "rapidfort-alpine name search is kept",
 			search: nameSearch(searchOf("curl", "8.5.0-r0", rfAlpine, apk)),
-			want:   []searched{own("rapidfort-alpine@3.18+", "curl")},
+			want:   []searched{base("rapidfort-alpine@3.23+", "curl")},
 		},
 		{
 			name:   "rapidfort-alpine CPE search is dropped",
@@ -564,33 +631,34 @@ func TestVulnerabilityProvider_SearchRewrites_KnownRules(t *testing.T) { //nolin
 			want:   []searched{},
 		},
 		{
+			name:   "rapidfort-alpine CPE search of an unpublished release is kept: it falls back to alpine",
+			search: cpeSearch(searchOf("curl", "8.5.0-r0", *distro.New(distro.RapidFortAlpine, "3.18", ""), apk)),
+			want:   []searched{base("", "cpe:vendor:curl")},
+		},
+		{
 			name:   "rapidfort-alpine rule speaks only for apk packages",
 			search: cpeSearch(searchOf("curl", "8.5.0-r0", rfAlpine, syftPkg.NpmPkg)),
-			want:   []searched{own("", "cpe:vendor:curl")},
+			want:   []searched{base("", "cpe:vendor:curl")},
 		},
 		{
 			name:   "stock alpine CPE search reads NVD",
 			search: cpeSearch(searchOf("curl", "8.5.0-r0", *distro.New(distro.Alpine, "3.18", ""), apk)),
-			want:   []searched{own("", "cpe:vendor:curl")},
+			want:   []searched{base("", "cpe:vendor:curl")},
 		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.ElementsMatch(t, tt.want, searchesOf(rewrites(vp, pkg.Package{}, tt.search)))
-		})
-	}
+	runRewrites(t, tests, KnownSearchRules()...)
 }
 
 // One case per replacement a rule can make, each reached by the searched package alone.
 func TestVulnerabilityProvider_SearchRewrites_NamedOSIsExact(t *testing.T) {
 	alma := *distro.New(distro.AlmaLinux, "9", "")
-	vp := rulesProvider(
+	vp := rulesProvider(t,
 		SearchRule{Action: SearchRuleAdd, MatchDistroName: "almalinux", MatchEcosystem: "rpm", ReplacementDistroName: ptr("almalinux"), Priority: 10},
 		SearchRule{Action: SearchRuleAdd, MatchDistroName: "almalinux", MatchEcosystem: "rpm", ReplacementChannel: ptr("x"), Priority: 5},
 	)
-	searches := rewrites(vp, pkg.Package{}, nameSearch(searchOf("curl", "1.0-1.el9", alma, syftPkg.RpmPkg)))
+	searches := rewrites(vp, nameSearch(searchOf("curl", "1.0-1.el9", alma, syftPkg.RpmPkg)))
 
-	// by the priority each search carries, 0 for the package's own
+	// by the priority each search carries, 0 for the base search
 	exact := map[int]bool{}
 	for _, set := range searches {
 		priority, isExact := 0, false
@@ -623,107 +691,102 @@ func TestVulnerabilityProvider_SearchRewrites_Replacements(t *testing.T) { //nol
 		debNo = "debian@12+"
 	)
 
-	tests := []struct {
-		name   string
-		rules  []SearchRule
-		search []vulnerability.Criteria
-		want   []searched
-	}{
+	tests := []rewriteCase{
 		{
 			name:   "channel: literal, the searched OS version kept",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageVersion: `.*\.rf`, ReplacementChannel: ptr("rf")}},
 			search: nameSearch(searchOf("curl", "1.0-1.rf", rfRedhat)),
-			want:   []searched{own(rh, "curl"), ruled(rh+"rf", "curl", 0)},
+			want:   []searched{base(rh, "curl"), ruled(rh+"rf", "curl", 0)},
 		},
 		{
 			name:   "channel: matched by the searched OS's channel",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "debian", MatchDistroChannel: "x", MatchEcosystem: "deb", ReplacementChannel: ptr(""), Priority: -10}},
 			search: nameSearch(searchOf("curl", "1.0-1", deb, debEco)),
-			want:   []searched{own(debX, "curl"), ruled(debNo, "curl", -10)},
+			want:   []searched{base(debX, "curl"), ruled(debNo, "curl", -10)},
 		},
 		{
 			name:   "channel: a channel the searched OS lacks does not match",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "debian", MatchDistroChannel: "y", MatchEcosystem: "deb", ReplacementChannel: ptr("")}},
 			search: nameSearch(searchOf("curl", "1.0-1", deb, debEco)),
-			want:   []searched{own(debX, "curl")},
+			want:   []searched{base(debX, "curl")},
 		},
 		{
 			name:   "channel: the first match of a lazy named group",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageVersion: `.*?\.fc(?P<v>\d+).*`, ReplacementChannel: ptr("fc${v}")}},
 			search: nameSearch(searchOf("curl", "1.0-1.fc31.fc43", rfRedhat)),
-			want:   []searched{own(rh, "curl"), ruled(rh+"fc31", "curl", 0)},
+			want:   []searched{base(rh, "curl"), ruled(rh+"fc31", "curl", 0)},
 		},
 		{
 			name:   "channel: named group of the distro version pattern",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchDistroVersion: `(?P<major>\d+)(?:\..*)?`, MatchPackageName: `rf-.*`, ReplacementChannel: ptr("el${major}")}},
 			search: nameSearch(searchOf("rf-curl", "1.0-1", rfRedhat)),
-			want:   []searched{own(rh, "rf-curl"), ruled(rh+"el9", "rf-curl", 0)},
+			want:   []searched{base(rh, "rf-curl"), ruled(rh+"el9", "rf-curl", 0)},
 		},
 		{
 			name:   "channel: named group of the name pattern",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageName: `(?P<stream>rf|fips)-.*`, ReplacementChannel: ptr("${stream}")}},
 			search: nameSearch(searchOf("fips-openssl", "3.0-1", rfRedhat)),
-			want:   []searched{own(rh, "fips-openssl"), ruled(rh+"fips", "fips-openssl", 0)},
+			want:   []searched{base(rh, "fips-openssl"), ruled(rh+"fips", "fips-openssl", 0)},
 		},
 		{
 			name:   "channel: an empty expansion selects the channel-less rows",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageVersion: `.*?(?:\+(?P<ch>rf))?`, ReplacementChannel: ptr("${ch}")}},
 			search: nameSearch(searchOf("curl", "1.0-1", deb)),
-			want:   []searched{own(debX, "curl"), ruled(debNo, "curl", 0)},
+			want:   []searched{base(debX, "curl"), ruled(debNo, "curl", 0)},
 		},
 		{
 			name:   "package name: a field the index matched",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageName: "curl", ReplacementPackageName: "rf-${package_name}"}},
 			search: nameSearch(searchOf("curl", "1.0-1", rfRedhat)),
-			want:   []searched{own(rh, "curl"), ruled(rh, "rf-curl", 0)},
+			want:   []searched{base(rh, "curl"), ruled(rh, "rf-curl", 0)},
 		},
 		{
 			name:   "channel: a field matched by a regex",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchDistroVersion: `9\..*`, MatchPackageName: `rf-.*`, ReplacementChannel: ptr("el${distro_version}")}},
 			search: nameSearch(searchOf("rf-curl", "1.0-1", rfRedhat)),
-			want:   []searched{own(rh, "rf-curl"), ruled(rh+"el9.4", "rf-curl", 0)},
+			want:   []searched{base(rh, "rf-curl"), ruled(rh+"el9.4", "rf-curl", 0)},
 		},
 		{
 			name:   "distro name: literal, on an OS search; the OS version kept, channels dropped",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "deb", MatchPackageVersion: `.*[.-]echo.*`, ReplacementDistroName: ptr("echo")}},
 			search: nameSearch(searchOf("curl", "7.88.1-10+deb12u5.echo1", deb, debEco)),
-			want:   []searched{own(debX, "curl"), ruled("echo@12+", "curl", 0)},
+			want:   []searched{base(debX, "curl"), ruled("echo@12+", "curl", 0)},
 		},
 		{
 			name:   "distro name: literal, on an ecosystem search, which it adds to",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "deb", MatchPackageVersion: `.*[.-]echo.*`, ReplacementDistroName: ptr("echo")}},
 			search: nameSearch(searchOf("curl", "7.88.1-10+deb12u5.echo1", debEco)),
-			want:   []searched{own("", "curl"), ruled("echo@+", "curl", 0)},
+			want:   []searched{base("", "curl").eco("deb"), ruled("echo@+", "curl", 0).eco("deb")},
 		},
 		{
 			name:   "distro name: named group",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "deb", MatchPackageVersion: `.*[.+-](?P<vendor>echo|minimus)\d*`, ReplacementDistroName: ptr("${vendor}")}},
 			search: nameSearch(searchOf("curl", "7.88.1-10+deb12u5.echo1", deb, debEco)),
-			want:   []searched{own(debX, "curl"), ruled("echo@12+", "curl", 0)},
+			want:   []searched{base(debX, "curl"), ruled("echo@12+", "curl", 0)},
 		},
 		{
 			name:   "distro version: empty, on an OS search, searches the version-less rows",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "deb", MatchPackageVersion: `.*[.-]echo.*`, ReplacementDistroName: ptr("echo"), ReplacementDistroVersion: ptr("")}},
 			search: nameSearch(searchOf("curl", "7.88.1-10+deb12u5.echo1", deb, debEco)),
-			want:   []searched{own(debX, "curl"), ruled("echo@+", "curl", 0)},
+			want:   []searched{base(debX, "curl"), ruled("echo@+", "curl", 0)},
 		},
 		{
 			name:   "distro version: on an ecosystem search",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "deb", MatchPackageVersion: `.*[.-]echo.*`, ReplacementDistroName: ptr("echo"), ReplacementDistroVersion: ptr("1")}},
 			search: nameSearch(searchOf("curl", "7.88.1-10+deb12u5.echo1", debEco)),
-			want:   []searched{own("", "curl"), ruled("echo@1+", "curl", 0)},
+			want:   []searched{base("", "curl").eco("deb"), ruled("echo@1+", "curl", 0).eco("deb")},
 		},
 		{
 			name:   "distro version: named group, of the searched OS",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageVersion: `.*\+deb(?P<v>\d+)u\d+`, ReplacementDistroVersion: ptr("${v}")}},
 			search: nameSearch(searchOf("curl", "7.88.1-10+deb11u5", deb)),
-			want:   []searched{own(debX, "curl"), ruled("debian@11+", "curl", 0)},
+			want:   []searched{base(debX, "curl"), ruled("debian@11+", "curl", 0)},
 		},
 		{
 			name:   "distro label version: literal, the searched OS version kept",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "debian", MatchEcosystem: "deb", ReplacementDistroLabelVersion: ptr("bookworm")}},
 			search: nameSearch(searchOf("curl", "1.0-1", deb, debEco)),
-			want:   []searched{own(debX, "curl"), ruled("debian@12(bookworm)+", "curl", 0)},
+			want:   []searched{base(debX, "curl"), ruled("debian@12(bookworm)+", "curl", 0)},
 		},
 		{
 			name:   "distro label version: with an empty version, searches the label alone",
@@ -735,46 +798,46 @@ func TestVulnerabilityProvider_SearchRewrites_Replacements(t *testing.T) { //nol
 			name:   "distro label version: with a distro name, on an ecosystem search",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "apk", MatchPackageVersion: `.*_alpha.*`, ReplacementDistroName: ptr("alpine"), ReplacementDistroLabelVersion: ptr("edge")}},
 			search: nameSearch(searchOf("busybox", "1.37.0_alpha1-r0", syftPkg.ApkPkg)),
-			want:   []searched{own("", "busybox"), ruled("alpine@(edge)+", "busybox", 0)},
+			want:   []searched{base("", "busybox").eco("apk"), ruled("alpine@(edge)+", "busybox", 0).eco("apk")},
 		},
 		{
 			name:   "distro label version: named group",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageVersion: `.*~(?P<label>[a-z]+)\d*`, ReplacementDistroVersion: ptr(""), ReplacementDistroLabelVersion: ptr("${label}")}},
 			search: nameSearch(searchOf("curl", "1.0-1~bookworm1", deb)),
-			want:   []searched{own(debX, "curl"), ruled("debian@(bookworm)+", "curl", 0)},
+			want:   []searched{base(debX, "curl"), ruled("debian@(bookworm)+", "curl", 0)},
 		},
 		{
 			name:   "distro label version: empty, drops the searched label",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "debian", MatchEcosystem: "deb", ReplacementDistroLabelVersion: ptr("")}},
 			search: nameSearch(searchOf("curl", "1.0-1", debBookworm, debEco)),
-			want:   []searched{own("debian@12(bookworm)+", "curl"), ruled(debNo, "curl", 0)},
+			want:   []searched{base("debian@12(bookworm)+", "curl"), ruled(debNo, "curl", 0)},
 		},
 		{
 			name:   "distro name and channel together",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageVersion: `.*\+(?P<vendor>echo)(?P<n>\d+)`, ReplacementDistroName: ptr("${vendor}"), ReplacementChannel: ptr("v${n}")}},
 			search: nameSearch(searchOf("curl", "1.0-1+echo2", deb)),
-			want:   []searched{own(debX, "curl"), ruled("echo@12+v2", "curl", 0)},
+			want:   []searched{base(debX, "curl"), ruled("echo@12+v2", "curl", 0)},
 		},
 		{
 			name:   "no OS: a name search of the rows of no OS",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageName: `curl`, ReplacementDistroName: ptr("")}},
 			search: nameSearch(searchOf("curl", "1.0-1", deb)),
-			want:   []searched{own(debX, "curl"), ruled("", "curl", 0)},
+			want:   []searched{base(debX, "curl"), ruled("", "curl", 0)},
 		},
 		{
 			name:   "no OS: on a CPE search, which already reads no OS, a no-op",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "debian", MatchEcosystem: "deb", ReplacementDistroName: ptr("")}},
 			search: cpeSearch(searchOf("curl", "1.0-1", deb, debEco)),
-			want:   []searched{own("", "cpe:vendor:curl")},
+			want:   []searched{base("", "cpe:vendor:curl")},
 		},
 		{
-			name: "a CPE search: only a cpe match rule applies",
+			name: "a CPE search: an OS rule modifies the package's OS",
 			rules: []SearchRule{
 				{Action: SearchRuleReplace, MatchDistroName: "debian", MatchPackageVersion: `.*\+rf.*`, ReplacementChannel: ptr("rf"), Priority: 30},
 				{Action: SearchRuleAdd, MatchDistroName: "debian", MatchEcosystem: "deb", ReplacementDistroName: ptr(""), Priority: 5},
 			},
 			search: cpeSearch(searchOf("curl", "1.0-1+rf1", deb, debEco)),
-			want:   []searched{own("", "cpe:vendor:curl")},
+			want:   []searched{base("", "cpe:vendor:curl"), ruled("debian@12+rf", "cpe:vendor:curl", 30)},
 		},
 		{
 			name:   "a CPE search: a drop rule drops it",
@@ -789,7 +852,7 @@ func TestVulnerabilityProvider_SearchRewrites_Replacements(t *testing.T) { //nol
 				{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageName: "curl", ReplacementChannel: ptr("y"), Priority: 5},
 			},
 			search: nameSearch(searchOf("curl", "1.0-1", deb)),
-			want:   []searched{own(debX, "curl"), ruled("debian@12+rf", "curl", 30), ruled("debian@12+y", "curl", 5)},
+			want:   []searched{base(debX, "curl"), ruled("debian@12+rf", "curl", 30), ruled("debian@12+y", "curl", 5)},
 		},
 		{
 			name: "replace and add: the searched OS kept once by several add rules",
@@ -799,7 +862,7 @@ func TestVulnerabilityProvider_SearchRewrites_Replacements(t *testing.T) { //nol
 				{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageName: "curl", ReplacementChannel: ptr("z"), Priority: 5},
 			},
 			search: nameSearch(searchOf("curl", "1.0-1", deb)),
-			want:   []searched{own(debX, "curl"), ruled("debian@12+rf", "curl", 30), ruled("debian@12+y", "curl", 5), ruled("debian@12+z", "curl", 5)},
+			want:   []searched{base(debX, "curl"), ruled("debian@12+rf", "curl", 30), ruled("debian@12+y", "curl", 5), ruled("debian@12+z", "curl", 5)},
 		},
 		{
 			name: "drop and add: the drop rule drops the searched OS",
@@ -814,79 +877,37 @@ func TestVulnerabilityProvider_SearchRewrites_Replacements(t *testing.T) { //nol
 			name:   "package name: named group of a regex name pattern",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageName: `rf-(?P<base>.+)`, ReplacementPackageName: "${base}"}},
 			search: nameSearch(searchOf("rf-curl", "1.0-1", deb)),
-			want:   []searched{own(debX, "rf-curl"), ruled(debX, "curl", 0)},
+			want:   []searched{base(debX, "rf-curl"), ruled(debX, "curl", 0)},
 		},
 		{
 			name:   "package name: named group, on an ecosystem search (rootio shape)",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageName: `rootio[-_](?P<upstream>.+)`, ReplacementPackageName: "${upstream}"}},
 			search: nameSearch(searchOf("rootio-requests", "2.31.0", syftPkg.PythonPkg)),
-			want:   []searched{own("", "rootio-requests"), ruled("", "requests", 0)},
+			want:   []searched{base("", "rootio-requests").eco("python"), ruled("", "requests", 0).eco("python")},
 		},
 		{
 			name:   "package name: named group of the version pattern",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "java-archive", MatchPackageName: `.*`, MatchPackageVersion: `.*\.(?P<flavor>jre\d+)`, ReplacementPackageName: "${package_name}-${flavor}"}},
 			search: nameSearch(searchOf("guava", "32.1.3.jre8", syftPkg.JavaPkg)),
-			want:   []searched{own("", "guava"), ruled("", "guava-jre8", 0)},
+			want:   []searched{base("", "guava").eco("java-archive"), ruled("", "guava-jre8", 0).eco("java-archive")},
 		},
 		{
-			name:   "package name: not applied to a CPE search, which has no name",
+			name:   "package name: added to a CPE search, which has none",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageName: `rootio[-_](?P<upstream>.+)`, ReplacementPackageName: "${upstream}"}},
 			search: cpeSearch(searchOf("rootio-requests", "2.31.0", syftPkg.PythonPkg)),
-			want:   []searched{own("", "cpe:vendor:rootio-requests")},
+			want:   []searched{base("", "cpe:vendor:rootio-requests"), ruled("", "requests", 0)},
 		},
 		{
-			name: "package name: the searched name and repeats are not added",
+			name: "package name: the searched name is not added",
 			rules: []SearchRule{
 				{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageName: `(?P<head>cu)rl`, ReplacementPackageName: "rf-${head}"},
 				{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageName: `cu(?P<rest>rl)`, ReplacementPackageName: "cu${rest}"},
-				{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageName: `(?P<n>curl)`, ReplacementPackageName: "rf-cu"},
 			},
 			search: nameSearch(searchOf("curl", "1.0-1", deb)),
-			want:   []searched{own(debX, "curl"), ruled(debX, "rf-cu", 0)},
+			want:   []searched{base(debX, "curl"), ruled(debX, "rf-cu", 0)},
 		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			vp := rulesProvider(tt.rules...)
-			assert.ElementsMatch(t, tt.want, searchesOf(rewrites(vp, pkg.Package{}, tt.search)))
-		})
-	}
-}
-
-// ecoSearched is one search a rewrite runs, by the ecosystem and name whose rows it reads.
-type ecoSearched struct {
-	// Ecosystem is the searched ecosystem; empty for a distro or CPE search
-	Ecosystem string
-	// Name is the searched name, "cpe:<vendor>:<product>" for a CPE search
-	Name     string
-	Ruled    bool
-	Priority int
-}
-
-func ownEco(ecosystem, name string) ecoSearched {
-	return ecoSearched{Ecosystem: ecosystem, Name: name}
-}
-
-func ruledEco(ecosystem, name string, priority int) ecoSearched {
-	return ecoSearched{Ecosystem: ecosystem, Name: name, Ruled: true, Priority: priority}
-}
-
-func ecoSearchesOf(searches [][]vulnerability.Criteria) []ecoSearched {
-	out := []ecoSearched{}
-	for _, set := range searches {
-		sp := splitSearch(set)
-		s := ecoSearched{Ecosystem: sp.searchedEcosystem(), Name: sp.searchedName()}
-		if sp.cpe != nil {
-			s.Name = "cpe:" + sp.cpe.CPE.Attributes.Vendor + ":" + sp.cpe.CPE.Attributes.Product
-		}
-		for _, c := range set {
-			if rc, ok := c.(*search.RuleCriteria); ok {
-				s.Ruled, s.Priority = true, rc.Priority
-			}
-		}
-		out = append(out, s)
-	}
-	return out
+	runRewrites(t, tests)
 }
 
 func TestVulnerabilityProvider_SearchRewrites_Ecosystem(t *testing.T) { //nolint:funlen // one case per rule shape
@@ -894,121 +915,89 @@ func TestVulnerabilityProvider_SearchRewrites_Ecosystem(t *testing.T) { //nolint
 	py := syftPkg.PythonPkg
 	const asdfVersion = `.*\+asdf\.\d+`
 
-	tests := []struct {
-		name   string
-		rules  []SearchRule
-		search []vulnerability.Criteria
-		want   []ecoSearched
-	}{
+	tests := []rewriteCase{
 		{
 			name:   "literal, on an ecosystem search, which it adds to",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageVersion: asdfVersion, ReplacementEcosystem: "python-asdf"}},
 			search: nameSearch(searchOf("requests", "2.31.0+asdf.1", py)),
-			want:   []ecoSearched{ownEco("python", "requests"), ruledEco("python-asdf", "requests", 0)},
+			want:   []searched{base("", "requests").eco("python"), ruled("", "requests", 0).eco("python-asdf")},
 		},
 		{
 			name:   "a reference to the matched ecosystem",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageVersion: asdfVersion, ReplacementEcosystem: "${ecosystem}-asdf"}},
 			search: nameSearch(searchOf("requests", "2.31.0+asdf.1", py)),
-			want:   []ecoSearched{ownEco("python", "requests"), ruledEco("python-asdf", "requests", 0)},
+			want:   []searched{base("", "requests").eco("python"), ruled("", "requests", 0).eco("python-asdf")},
 		},
 		{
 			name:   "a named group of the version pattern",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageVersion: `.*\+(?P<vendor>asdf|qwer)\.\d+`, ReplacementEcosystem: "${ecosystem}-${vendor}"}},
 			search: nameSearch(searchOf("requests", "2.31.0+qwer.3", py)),
-			want:   []ecoSearched{ownEco("python", "requests"), ruledEco("python-qwer", "requests", 0)},
+			want:   []searched{base("", "requests").eco("python"), ruled("", "requests", 0).eco("python-qwer")},
 		},
 		{
 			name: "with a package name substitution, as one search",
 			rules: []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageName: `asdf-(?P<base>.+)`,
 				ReplacementPackageName: "${base}", ReplacementEcosystem: "python-asdf"}},
 			search: nameSearch(searchOf("asdf-requests", "2.31.0", py)),
-			want:   []ecoSearched{ownEco("python", "asdf-requests"), ruledEco("python-asdf", "requests", 0)},
+			want:   []searched{base("", "asdf-requests").eco("python"), ruled("", "requests", 0).eco("python-asdf")},
 		},
 		{
 			name:   "replace: the rule's ecosystem alone is searched",
 			rules:  []SearchRule{{Action: SearchRuleReplace, MatchEcosystem: "python", MatchPackageVersion: asdfVersion, ReplacementEcosystem: "python-asdf", Priority: 10}},
 			search: nameSearch(searchOf("requests", "2.31.0+asdf.1", py)),
-			want:   []ecoSearched{ruledEco("python-asdf", "requests", 10)},
-		},
-		{
-			name: "rules searching the same ecosystem: one search, at the highest priority",
-			rules: []SearchRule{
-				{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageVersion: asdfVersion, ReplacementEcosystem: "python-asdf", Priority: 5},
-				{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageName: "requests", ReplacementEcosystem: "PYTHON-ASDF", Priority: 10},
-			},
-			search: nameSearch(searchOf("requests", "2.31.0+asdf.1", py)),
-			want:   []ecoSearched{ownEco("python", "requests"), ruledEco("PYTHON-ASDF", "requests", 10)},
+			want:   []searched{ruled("", "requests", 10).eco("python-asdf")},
 		},
 		{
 			name:   "the searched ecosystem changes nothing",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageVersion: asdfVersion, ReplacementEcosystem: "PYTHON"}},
 			search: nameSearch(searchOf("requests", "2.31.0+asdf.1", py)),
-			want:   []ecoSearched{ownEco("python", "requests")},
+			want:   []searched{base("", "requests").eco("python")},
 		},
 		{
 			name:   "an upstream build's version does not match",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageVersion: asdfVersion, ReplacementEcosystem: "python-asdf"}},
 			search: nameSearch(searchOf("requests", "2.31.0", py)),
-			want:   []ecoSearched{ownEco("python", "requests")},
+			want:   []searched{base("", "requests").eco("python")},
 		},
 		{
-			name:   "not applied to a distro search, which has no ecosystem",
+			name:   "added to a distro search, which has none",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "deb", MatchPackageVersion: `.*\.asdf\d+`, ReplacementEcosystem: "deb-asdf"}},
 			search: nameSearch(searchOf("curl", "7.88.1-10.asdf1", deb, syftPkg.DebPkg)),
-			want:   []ecoSearched{ownEco("", "curl")},
+			want:   []searched{base("debian@12+", "curl"), ruled("debian@12+", "curl", 0).eco("deb-asdf")},
 		},
 		{
-			name: "on a distro search, the rule's OS is dropped with the ecosystem it cannot apply",
+			name: "on a distro search, the rule's OS and ecosystem are both applied",
 			rules: []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "deb", MatchPackageVersion: `.*\.asdf\d+`,
 				ReplacementEcosystem: "deb-asdf", ReplacementDistroName: ptr("asdf")}},
 			search: nameSearch(searchOf("curl", "7.88.1-10.asdf1", deb, syftPkg.DebPkg)),
-			want:   []ecoSearched{ownEco("", "curl")},
+			want:   []searched{base("debian@12+", "curl"), ruled("asdf@12+", "curl", 0).eco("deb-asdf")},
 		},
 		{
-			name:   "not applied to a CPE search, which has no ecosystem",
+			name:   "added to a CPE search, which has none",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageVersion: asdfVersion, ReplacementEcosystem: "python-asdf"}},
 			search: cpeSearch(searchOf("requests", "2.31.0+asdf.1", py)),
-			want:   []ecoSearched{ownEco("", "cpe:vendor:requests")},
+			want:   []searched{base("", "cpe:vendor:requests"), ruled("", "cpe:vendor:requests", 0).eco("python-asdf")},
 		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			vp := rulesProvider(tt.rules...)
-			assert.ElementsMatch(t, tt.want, ecoSearchesOf(rewrites(vp, pkg.Package{}, tt.search)))
-		})
-	}
+	runRewrites(t, tests)
 }
 
 func TestVulnerabilityProvider_SearchRewrites_EcosystemKeepsLanguage(t *testing.T) {
-	vp := rulesProvider(SearchRule{Action: SearchRuleReplace, MatchEcosystem: "python", ReplacementEcosystem: "python-asdf"})
+	vp := rulesProvider(t, SearchRule{Action: SearchRuleReplace, MatchEcosystem: "python", ReplacementEcosystem: "python-asdf"})
 	p := pkg.Package{Name: "requests", Version: "2.31.0", Type: syftPkg.PythonPkg, Language: syftPkg.Python}
 	cs := []vulnerability.Criteria{search.ByEcosystem(p.Language, p.Type), search.ByPackageName(p.Name), search.WithPackage(p)}
 
-	searches := rewrites(vp, p, cs)
+	searches := rewrites(vp, cs)
 	require.Len(t, searches, 1)
-	eco := splitSearch(searches[0]).ecosystem
-	require.NotNil(t, eco)
+	sp := splitSearch(searches[0], pkg.Package{})
+	require.GreaterOrEqual(t, sp.ecosystemAt, 0)
+	eco := sp.all[sp.ecosystemAt].(*search.EcosystemCriteria)
 	assert.Equal(t, syftPkg.Python, eco.Language)
 	assert.Equal(t, syftPkg.Type("python-asdf"), eco.PackageType)
 }
 
-func TestSearchIndex_Rewrite_LogsEcosystem(t *testing.T) {
-	rule := SearchRule{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageVersion: `.*\+asdf\.\d+`, ReplacementEcosystem: "python-asdf"}
-	assert.Equal(t, `add match_ecosystem=python match_package_version=.*\+asdf\.\d+ replacement_ecosystem=python-asdf`, rule.String())
-
-	vp := rulesProvider(rule)
-	logged := recordDebugLogs(t)
-	rewrites(vp, pkg.Package{}, nameSearch(searchOf("requests", "2.31.0+asdf.1", syftPkg.PythonPkg)))
-	assert.Equal(t, []loggedEntry{{msg: "search rule added search", fields: map[string]string{
-		"search": "requests@2.31.0+asdf.1 (python) in no OS",
-		"new":    "requests@2.31.0+asdf.1 (python-asdf) in no OS",
-		"rule":   rule.String(),
-	}}}, *logged)
-}
-
 // A rule stored in the DB can send a language package's search to another ecosystem: rows stored under
-// it are found by the rule's search alone, never by the package's own search.
+// it are found by the rule's search alone, never by the base search.
 func TestVulnerabilityProvider_SearchRules_LanguagePackageUnderReplacementEcosystem(t *testing.T) {
 	const (
 		pkgName = "com.fasterxml.woodstox:woodstox-core"
@@ -1053,7 +1042,7 @@ func TestVulnerabilityProvider_SearchRules_LanguagePackageUnderReplacementEcosys
 			search.ByEcosystem(p.Language, p.Type), search.ByPackageName(pkgName), search.WithPackage(p), search.ForUnaffected(),
 		}
 		var out [][]string
-		for _, s := range rewrites(*vp, p, cs) {
+		for _, s := range rewrites(*vp, cs) {
 			vulns, err := vp.FindVulnerabilities(s...)
 			require.NoError(t, err)
 			ids := []string{}
@@ -1065,7 +1054,7 @@ func TestVulnerabilityProvider_SearchRules_LanguagePackageUnderReplacementEcosys
 		return out
 	}
 
-	t.Run("a downstream build: the rule's search finds the row, the package's own search does not", func(t *testing.T) {
+	t.Run("a downstream build: the rule's search finds the row, the base search does not", func(t *testing.T) {
 		require.ElementsMatch(t, [][]string{{nakID}, {}}, found(t, "6.0.3.asdf-00001"))
 	})
 
@@ -1077,7 +1066,7 @@ func TestVulnerabilityProvider_SearchRules_LanguagePackageUnderReplacementEcosys
 func TestVulnerabilityProvider_SearchRewrites_Package(t *testing.T) { //nolint:funlen // one case per package shape
 	rfRedhat := *distro.New(distro.RapidFortRedHat, "9", "")
 	const rh = "rapidfort-redhat@9+"
-	vp := rulesProvider(SearchRule{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageName: `curl`, MatchPackageVersion: `.*\.rf`, ReplacementChannel: ptr("rf")})
+	vp := rulesProvider(t, SearchRule{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageName: `curl`, MatchPackageVersion: `.*\.rf`, ReplacementChannel: ptr("rf")})
 
 	t.Run("no rule applies: cs is searched as is", func(t *testing.T) {
 		cs := nameSearch(searchOf("curl", "1.0-1", rfRedhat))
@@ -1094,90 +1083,85 @@ func TestVulnerabilityProvider_SearchRewrites_Package(t *testing.T) { //nolint:f
 		}
 	})
 
-	t.Run("an ecosystem search reads no OS, whatever OS the package was found on", func(t *testing.T) {
+	t.Run("an ecosystem search gains the package's OS under the rule's", func(t *testing.T) {
 		p := searchOf("curl", "1.0-1.rf", rfRedhat)
 		cs := []vulnerability.Criteria{search.ByPackageName("curl"), search.ByEcosystem("", syftPkg.RpmPkg), search.WithPackage(p)}
-		notRewritten(t, vp, cs)
+		assert.ElementsMatch(t, []searched{base("", "curl").eco("rpm"), ruled(rh+"rf", "curl", 0).eco("rpm")}, rewritten(vp, cs))
+	})
+
+	t.Run("with no OS on the search or its package, the OS the rule names is searched", func(t *testing.T) {
+		vp := rulesProvider(t, SearchRule{Action: SearchRuleAdd, MatchEcosystem: "rpm", MatchPackageName: `curl`,
+			ReplacementDistroName: ptr("rapidfort-redhat"), ReplacementDistroVersion: ptr("9")})
+		p := searchOf("curl", "1.0-1.rf", syftPkg.RpmPkg)
+		cs := []vulnerability.Criteria{search.ByPackageName("curl"), search.ByEcosystem("", syftPkg.RpmPkg), search.WithPackage(p)}
+		assert.ElementsMatch(t, []searched{base("", "curl").eco("rpm"), ruled(rh, "curl", 0).eco("rpm")}, rewritten(vp, cs))
 	})
 
 	t.Run("the package falls back to the one given when the search states none", func(t *testing.T) {
 		p := searchOf("curl", "1.0-1.rf", rfRedhat)
 		cs := []vulnerability.Criteria{search.ByPackageName("curl"), search.ByDistro(rfRedhat)}
-		assert.ElementsMatch(t, []searched{own(rh, "curl"), ruled(rh+"rf", "curl", 0)}, searchesOf(rewrites(vp, p, cs)))
+		searches, ok := vp.SearchRewrites(p, cs)
+		require.True(t, ok)
+		assert.ElementsMatch(t, []searched{base(rh, "curl"), ruled(rh+"rf", "curl", 0)}, searchesOf(searches))
 	})
 
 	t.Run("the ecosystem falls back to the language", func(t *testing.T) {
-		vp := rulesProvider(SearchRule{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageName: `rootio-(?P<upstream>.+)`, ReplacementPackageName: "${upstream}"})
-		got := searchesOf(rewrites(vp, pkg.Package{}, nameSearch(searchOf("rootio-requests", "", syftPkg.Python))))
-		assert.ElementsMatch(t, []searched{own("", "rootio-requests"), ruled("", "requests", 0)}, got)
+		vp := rulesProvider(t, SearchRule{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageName: `rootio-(?P<upstream>.+)`, ReplacementPackageName: "${upstream}"})
+		got := rewritten(vp, nameSearch(searchOf("rootio-requests", "", syftPkg.Python)))
+		assert.ElementsMatch(t, []searched{base("", "rootio-requests").eco("python"), ruled("", "requests", 0).eco("python")}, got)
 	})
 
 	t.Run("exclude patterns reject only a present subject", func(t *testing.T) {
-		vp := rulesProvider(SearchRule{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageName: `rf-.*`, ExcludePackageName: `rf-skip`, ExcludePackageVersion: `.*\.el\d+`, ReplacementChannel: ptr("rf")})
-		assert.Len(t, searchesOf(rewrites(vp, pkg.Package{}, nameSearch(searchOf("rf-curl", "1.0-1", rfRedhat)))), 2)
-		assert.Len(t, searchesOf(rewrites(vp, pkg.Package{}, nameSearch(searchOf("rf-curl", "", rfRedhat)))), 2, "no version to exclude")
-		assert.Len(t, searchesOf(rewrites(vp, pkg.Package{}, nameSearch(searchOf("rf-curl", "1.0-1.el9", rfRedhat)))), 1)
-		assert.Len(t, searchesOf(rewrites(vp, pkg.Package{}, nameSearch(searchOf("rf-skip", "1.0-1", rfRedhat)))), 1)
+		vp := rulesProvider(t, SearchRule{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageName: `rf-.*`, ExcludePackageName: `rf-skip`, ExcludePackageVersion: `.*\.el\d+`, ReplacementChannel: ptr("rf")})
+		assert.Len(t, rewritten(vp, nameSearch(searchOf("rf-curl", "1.0-1", rfRedhat))), 2)
+		assert.Len(t, rewritten(vp, nameSearch(searchOf("rf-curl", "", rfRedhat))), 2, "no version to exclude")
+		assert.Len(t, rewritten(vp, nameSearch(searchOf("rf-curl", "1.0-1.el9", rfRedhat))), 1)
+		assert.Len(t, rewritten(vp, nameSearch(searchOf("rf-skip", "1.0-1", rfRedhat))), 1)
 	})
 
 	t.Run("the distro version matches the release, then the label", func(t *testing.T) {
-		vp := rulesProvider(SearchRule{Action: SearchRuleAdd, MatchDistroName: "ubuntu", MatchDistroVersion: `(?P<code>jammy)`, MatchPackageName: `.*`, ReplacementChannel: ptr("${code}-rf")})
+		vp := rulesProvider(t, SearchRule{Action: SearchRuleAdd, MatchDistroName: "ubuntu", MatchDistroVersion: `(?P<code>jammy)`, MatchPackageName: `.*`, ReplacementChannel: ptr("${code}-rf")})
 		ubuntu := *distro.New(distro.Ubuntu, "22.04", "jammy")
-		got := searchesOf(rewrites(vp, pkg.Package{}, nameSearch(searchOf("curl", "", ubuntu))))
+		got := rewritten(vp, nameSearch(searchOf("curl", "", ubuntu)))
 		assert.Contains(t, got, ruled("ubuntu@22.04(jammy)+jammy-rf", "curl", 0))
 	})
 
-	t.Run("a match type reference resolves to the value that matched", func(t *testing.T) {
-		vp := rulesProvider(SearchRule{Action: SearchRuleAdd, MatchDistroName: "ubuntu", MatchDistroVersion: `jammy|22\.04`, MatchPackageName: `.*`, ReplacementChannel: ptr("${distro_version}-rf")})
+	t.Run("a match type reference resolves to the search's first value of it", func(t *testing.T) {
+		vp := rulesProvider(t, SearchRule{Action: SearchRuleAdd, MatchDistroName: "ubuntu", MatchDistroVersion: `jammy`, MatchPackageName: `.*`, ReplacementChannel: ptr("${distro_version}-rf")})
 		jammy := *distro.New(distro.Ubuntu, "22.04", "jammy")
-		assert.Contains(t, searchesOf(rewrites(vp, pkg.Package{}, nameSearch(searchOf("curl", "", jammy)))), ruled("ubuntu@22.04(jammy)+22.04-rf", "curl", 0), "the release, tried first")
-		vp = rulesProvider(SearchRule{Action: SearchRuleAdd, MatchDistroName: "ubuntu", MatchDistroVersion: `jammy`, MatchPackageName: `.*`, ReplacementChannel: ptr("${distro_version}-rf")})
-		assert.Contains(t, searchesOf(rewrites(vp, pkg.Package{}, nameSearch(searchOf("curl", "", jammy)))), ruled("ubuntu@22.04(jammy)+jammy-rf", "curl", 0), "the label, when only it matched")
+		assert.Contains(t, rewritten(vp, nameSearch(searchOf("curl", "", jammy))), ruled("ubuntu@22.04(jammy)+22.04-rf", "curl", 0),
+			"the release, though only the label matched: a named group captures the label")
 	})
 
 	t.Run("every matching rule applies, at its priority", func(t *testing.T) {
-		vp := rulesProvider(
+		vp := rulesProvider(t,
 			SearchRule{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageName: `curl`, ReplacementChannel: ptr("a"), Priority: 2},
 			SearchRule{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageName: `curl`, ReplacementChannel: ptr("b"), Priority: 1},
 		)
-		got := searchesOf(rewrites(vp, pkg.Package{}, nameSearch(searchOf("curl", "", rfRedhat))))
-		assert.ElementsMatch(t, []searched{own(rh, "curl"), ruled(rh+"a", "curl", 2), ruled(rh+"b", "curl", 1)}, got)
+		got := rewritten(vp, nameSearch(searchOf("curl", "", rfRedhat)))
+		assert.ElementsMatch(t, []searched{base(rh, "curl"), ruled(rh+"a", "curl", 2), ruled(rh+"b", "curl", 1)}, got)
 	})
 
 	t.Run("a rule's OS and name are one search", func(t *testing.T) {
-		vp := rulesProvider(
+		vp := rulesProvider(t,
 			SearchRule{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageName: `(?P<head>cu)rl`, ReplacementChannel: ptr("a"), ReplacementPackageName: "rf-${head}", Priority: 2},
 			SearchRule{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageName: `curl`, ReplacementChannel: ptr("c"), Priority: 1},
 		)
-		got := searchesOf(rewrites(vp, pkg.Package{}, nameSearch(searchOf("curl", "", rfRedhat))))
-		assert.ElementsMatch(t, []searched{own(rh, "curl"), ruled(rh+"a", "rf-cu", 2), ruled(rh+"c", "curl", 1)}, got)
-	})
-
-	t.Run("rules searching the same rows keep the higher priority", func(t *testing.T) {
-		vp := rulesProvider(
-			SearchRule{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageName: `curl`, ReplacementChannel: ptr("a"), Priority: 1},
-			SearchRule{Action: SearchRuleAdd, MatchDistroName: "rapidfort-redhat", MatchPackageName: `cu.*`, ReplacementChannel: ptr("a"), Priority: 3},
-		)
-		got := searchesOf(rewrites(vp, pkg.Package{}, nameSearch(searchOf("curl", "", rfRedhat))))
-		assert.ElementsMatch(t, []searched{own(rh, "curl"), ruled(rh+"a", "curl", 3)}, got)
+		got := rewritten(vp, nameSearch(searchOf("curl", "", rfRedhat)))
+		assert.ElementsMatch(t, []searched{base(rh, "curl"), ruled(rh+"a", "rf-cu", 2), ruled(rh+"c", "curl", 1)}, got)
 	})
 }
 
 func TestVulnerabilityProvider_SearchRewrites_KeepsArchitecture(t *testing.T) {
 	deb := *distro.New(distro.Debian, "12", "")
-	vp := rulesProvider(SearchRule{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageName: `rf-(?P<base>.+)`, ReplacementPackageName: "${base}"})
+	vp := rulesProvider(t, SearchRule{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageName: `rf-(?P<base>.+)`, ReplacementPackageName: "${base}"})
 	cs := []vulnerability.Criteria{search.ByPackageName("rf-curl"), search.ByArchitecture("src"), search.ByDistro(deb), search.WithPackage(searchOf("rf-curl", "1.0", deb))}
 
-	var names []string
-	for _, set := range rewrites(vp, pkg.Package{}, cs) {
-		for _, c := range set {
-			if nc, ok := c.(*search.PackageNameCriteria); ok {
-				names = append(names, nc.PackageName)
-			}
-		}
+	searches := rewrites(vp, cs)
+	assert.ElementsMatch(t, []searched{base("debian@12+", "rf-curl"), ruled("debian@12+", "curl", 0)}, searchesOf(searches))
+	for _, set := range searches {
 		assert.Contains(t, set, search.ByArchitecture("src"), "every search is still for a source package")
 	}
-	assert.ElementsMatch(t, []string{"rf-curl", "curl"}, names)
 }
 
 func TestVulnerabilityProvider_SearchRewrites_CPE(t *testing.T) { //nolint:funlen // one case per CPE rule shape
@@ -1185,17 +1169,12 @@ func TestVulnerabilityProvider_SearchRewrites_CPE(t *testing.T) { //nolint:funle
 	debEco := syftPkg.DebPkg
 	curl := cpeSearch(searchOf("curl", "1.0-1", deb, debEco))
 
-	tests := []struct {
-		name   string
-		rules  []SearchRule
-		search []vulnerability.Criteria
-		want   []searched
-	}{
+	runRewrites(t, []rewriteCase{
 		{
 			name:   "vendor: added beside the searched CPE",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchCPEProduct: "curl", ReplacementCPEVendor: "haxx", Priority: 5}},
 			search: curl,
-			want:   []searched{own("", "cpe:vendor:curl"), ruled("", "cpe:haxx:curl", 5)},
+			want:   []searched{base("", "cpe:vendor:curl"), ruled("", "cpe:haxx:curl", 5)},
 		},
 		{
 			name:   "vendor and product: in place of the searched CPE",
@@ -1207,62 +1186,46 @@ func TestVulnerabilityProvider_SearchRewrites_CPE(t *testing.T) { //nolint:funle
 			name:   "product: named group of the product pattern, matched field of the vendor",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "deb", MatchCPEVendor: `.*`, MatchCPEProduct: `rf-(?P<base>.+)`, ReplacementCPEVendor: "${cpe_vendor}-${base}", ReplacementCPEProduct: "${base}"}},
 			search: cpeSearch(searchOf("rf-curl", "1.0-1", deb, debEco)),
-			want:   []searched{own("", "cpe:vendor:rf-curl"), ruled("", "cpe:vendor-curl:curl", 0)},
+			want:   []searched{base("", "cpe:vendor:rf-curl"), ruled("", "cpe:vendor-curl:curl", 0)},
 		},
 		{
 			name:   "exclude vendor: rejects a matching vendor",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchCPEProduct: "curl", ExcludeCPEVendor: "vend.*", ReplacementCPEVendor: "haxx"}},
 			search: curl,
-			want:   []searched{own("", "cpe:vendor:curl")},
+			want:   []searched{base("", "cpe:vendor:curl")},
 		},
 		{
 			name:   "exclude product: passes another product",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchCPEVendor: "vendor", ExcludeCPEProduct: "wget", ReplacementCPEVendor: "haxx"}},
 			search: curl,
-			want:   []searched{own("", "cpe:vendor:curl"), ruled("", "cpe:haxx:curl", 0)},
+			want:   []searched{base("", "cpe:vendor:curl"), ruled("", "cpe:haxx:curl", 0)},
 		},
 		{
 			name:   "exclude product: rejects a matching product",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchCPEVendor: "vendor", ExcludeCPEProduct: "curl", ReplacementCPEVendor: "haxx"}},
 			search: curl,
-			want:   []searched{own("", "cpe:vendor:curl")},
+			want:   []searched{base("", "cpe:vendor:curl")},
 		},
 		{
 			name:   "the searched CPE is not added again",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchCPEProduct: "curl", ReplacementCPEVendor: "VENDOR", ReplacementCPEProduct: "Curl"}},
 			search: curl,
-			want:   []searched{own("", "cpe:vendor:curl")},
-		},
-		{
-			name: "rules searching the same CPE keep the higher priority",
-			rules: []SearchRule{
-				{Action: SearchRuleAdd, MatchCPEProduct: "curl", ReplacementCPEVendor: "haxx", Priority: 1},
-				{Action: SearchRuleAdd, MatchCPEProduct: "curl", ReplacementCPEProduct: "libcurl", Priority: 2},
-				{Action: SearchRuleAdd, MatchCPEProduct: "cu.*", MatchEcosystem: "deb", ReplacementCPEVendor: "haxx", Priority: 3},
-			},
-			search: curl,
-			want:   []searched{own("", "cpe:vendor:curl"), ruled("", "cpe:haxx:curl", 3), ruled("", "cpe:vendor:libcurl", 2)},
+			want:   []searched{base("", "cpe:vendor:curl")},
 		},
 		{
 			name:   "a CPE rule does not apply to a name search",
 			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "deb", MatchCPEProduct: `.*`, ReplacementCPEVendor: "haxx"}},
 			search: nameSearch(searchOf("curl", "1.0-1", deb, debEco)),
-			want:   []searched{own("debian@12+", "curl")},
+			want:   []searched{base("debian@12+", "curl")},
 		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			vp := rulesProvider(tt.rules...)
-			assert.ElementsMatch(t, tt.want, searchesOf(rewrites(vp, pkg.Package{}, tt.search)))
-		})
-	}
+	})
 
 	t.Run("the rest of the search and of its CPE is kept", func(t *testing.T) {
-		vp := rulesProvider(SearchRule{Action: SearchRuleReplace, MatchCPEProduct: "curl", ReplacementCPEVendor: "haxx"})
+		vp := rulesProvider(t, SearchRule{Action: SearchRuleReplace, MatchCPEProduct: "curl", ReplacementCPEVendor: "haxx"})
 		p := searchOf("curl", "8.5.0", deb, debEco)
 		cs := []vulnerability.Criteria{search.ByCPE(cpe.Must("cpe:2.3:a:vendor:curl:8.5.0:*:*:*:*:*:*:*", "")), search.ByArchitecture("src"), search.WithPackage(p)}
 
-		searches := rewrites(vp, pkg.Package{}, cs)
+		searches := rewrites(vp, cs)
 		require.Len(t, searches, 1)
 		var got []string
 		for _, c := range searches[0] {
@@ -1275,66 +1238,90 @@ func TestVulnerabilityProvider_SearchRewrites_CPE(t *testing.T) { //nolint:funle
 		assert.Contains(t, searches[0], search.WithPackage(p))
 		assert.Equal(t, "cpe:2.3:a:vendor:curl:8.5.0:*:*:*:*:*:*:*", cs[0].(*search.CPECriteria).CPE.Attributes.String(), "the searched CPE is not changed")
 	})
+
+	// a matching rule that changes nothing leaves the search as is, rather than replacing it with none
+	for _, action := range []SearchRuleAction{SearchRuleReplace, SearchRuleAdd} {
+		t.Run(string(action)+" changing nothing is not a rewrite", func(t *testing.T) {
+			vp := rulesProvider(t, SearchRule{Action: action, MatchCPEProduct: "curl", ReplacementCPEVendor: "VENDOR"})
+			notRewritten(t, vp, curl)
+		})
+	}
 }
 
 func TestVulnerabilityProvider_SearchRewrites_Architecture(t *testing.T) { //nolint:funlen // one case per architecture rule shape
 	deb := *distro.New(distro.Debian, "12", "")
 	const debNo = "debian@12+"
 	p := searchOf("curl", "1.0", deb)
-	binary := append(nameSearch(p), search.ByArchitecture("amd64"))
-	upstream := append(nameSearch(p), search.ByArchitecture("src"))
-	noArch := nameSearch(p)
+	bin := p
+	bin.Arch = "amd64"
+	searches := map[string][]vulnerability.Criteria{
+		"binary":       append(nameSearch(p), search.ByArchitecture("amd64")),
+		"upstream":     append(nameSearch(p), search.ByArchitecture("src")),
+		"no arch":      nameSearch(p),
+		"package arch": nameSearch(bin), // a search by no architecture is by the package's
+	}
 
-	t.Run("match matches only a search by that architecture", func(t *testing.T) {
-		vp := rulesProvider(SearchRule{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageName: "curl", MatchArchitecture: "src", ReplacementChannel: ptr("rf")})
-		notRewritten(t, vp, binary)
-		assert.ElementsMatch(t, []searched{own(debNo, "curl"), ruled(debNo+"rf", "curl", 0)}, searchesOf(rewrites(vp, pkg.Package{}, upstream)))
+	t.Run("a match rule's search keeps the searched architecture", func(t *testing.T) {
+		vp := rulesProvider(t, SearchRule{Action: SearchRuleAdd, MatchDistroName: "debian", MatchPackageName: "curl", MatchArchitecture: "src", ReplacementChannel: ptr("rf")})
+		assert.ElementsMatch(t, []searched{base(debNo, "curl"), ruled(debNo+"rf", "curl", 0)}, rewritten(vp, searches["upstream"]))
 	})
 
-	t.Run("exclude matches only a search by another architecture", func(t *testing.T) {
-		vp := rulesProvider(SearchRule{Action: SearchRuleDrop, MatchDistroName: "debian", MatchPackageName: "curl", ExcludeArchitecture: "src"})
-		assert.Empty(t, rewrites(vp, pkg.Package{}, binary))
-		notRewritten(t, vp, upstream)
-	})
-
-	t.Run("unset matches either", func(t *testing.T) {
-		vp := rulesProvider(SearchRule{Action: SearchRuleDrop, MatchDistroName: "debian", MatchPackageName: "curl"})
-		assert.Empty(t, rewrites(vp, pkg.Package{}, binary))
-		assert.Empty(t, rewrites(vp, pkg.Package{}, upstream))
-	})
-
-	t.Run("a regex rule is limited too", func(t *testing.T) {
-		vp := rulesProvider(SearchRule{Action: SearchRuleDrop, MatchDistroName: "debian", MatchPackageName: "cu.*", MatchArchitecture: "src"})
-		notRewritten(t, vp, binary)
-		assert.Empty(t, rewrites(vp, pkg.Package{}, upstream))
-	})
-
-	t.Run("architectures are compared through the aliases", func(t *testing.T) {
-		vp := rulesProvider(SearchRule{Action: SearchRuleDrop, MatchDistroName: "debian", MatchPackageName: "curl", MatchArchitecture: "x86_64"})
-		assert.Empty(t, rewrites(vp, pkg.Package{}, binary))
-		notRewritten(t, vp, upstream)
-	})
-
-	t.Run("architectures are compared through the DB's aliases", func(t *testing.T) {
-		rule := SearchRule{Action: SearchRuleDrop, MatchDistroName: "debian", MatchPackageName: "curl", MatchArchitecture: "sauce"}
-		vp := vulnerabilityProvider{searchRules: newSearchIndex([]SearchRule{rule}, map[string]string{"sauce": "src"})}
-		notRewritten(t, vp, binary)
-		assert.Empty(t, rewrites(vp, pkg.Package{}, upstream))
-	})
-
-	t.Run("a search by no architecture matches any", func(t *testing.T) {
-		match := rulesProvider(SearchRule{Action: SearchRuleDrop, MatchDistroName: "debian", MatchPackageName: "curl", MatchArchitecture: "src"})
-		assert.Empty(t, rewrites(match, pkg.Package{}, noArch))
-		exclude := rulesProvider(SearchRule{Action: SearchRuleDrop, MatchDistroName: "debian", MatchPackageName: "curl", ExcludeArchitecture: "src"})
-		notRewritten(t, exclude, noArch)
-	})
-
-	t.Run("a search by no architecture is by the package's", func(t *testing.T) {
-		vp := rulesProvider(SearchRule{Action: SearchRuleDrop, MatchDistroName: "debian", MatchPackageName: "curl", ExcludeArchitecture: "src"})
-		bin := p
-		bin.Arch = "amd64"
-		assert.Empty(t, rewrites(vp, pkg.Package{}, nameSearch(bin)))
-	})
+	drop := func(name, match, exclude string) SearchRule {
+		return SearchRule{Action: SearchRuleDrop, MatchDistroName: "debian", MatchPackageName: name, MatchArchitecture: match, ExcludeArchitecture: exclude}
+	}
+	tests := []struct {
+		name    string
+		rule    SearchRule
+		aliases map[string]string
+		dropped []string // the searches the rule drops; it rewrites no other
+	}{
+		{
+			name:    "match matches only a search by that architecture",
+			rule:    drop("curl", "src", ""),
+			dropped: []string{"upstream"},
+		},
+		{
+			name:    "exclude matches a search by another architecture, or by none",
+			rule:    drop("curl", "", "src"),
+			dropped: []string{"binary", "no arch", "package arch"},
+		},
+		{
+			name:    "unset matches any",
+			rule:    drop("curl", "", ""),
+			dropped: []string{"binary", "upstream", "no arch", "package arch"},
+		},
+		{
+			name:    "a regex rule is limited too",
+			rule:    drop("cu.*", "src", ""),
+			dropped: []string{"upstream"},
+		},
+		{
+			name:    "architectures are compared through the aliases",
+			rule:    drop("curl", "x86_64", ""),
+			dropped: []string{"binary", "package arch"},
+		},
+		{
+			name:    "architectures are compared through the DB's aliases",
+			rule:    drop("curl", "sauce", ""),
+			aliases: map[string]string{"sauce": "src"},
+			dropped: []string{"upstream"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vp := rulesProvider(t, tt.rule)
+			vp.archAliases = tt.aliases
+			for name, cs := range searches {
+				got, ok := vp.SearchRewrites(pkg.Package{}, cs)
+				if slices.Contains(tt.dropped, name) {
+					assert.True(t, ok, name)
+					assert.Empty(t, got, name)
+				} else {
+					assert.False(t, ok, name)
+				}
+			}
+		})
+	}
 }
 
 func TestApplicableSearchRules_ClientSchema(t *testing.T) {
@@ -1354,4 +1341,48 @@ func TestApplicableSearchRules_ClientSchema(t *testing.T) {
 		names = append(names, r.MatchDistroName)
 	}
 	assert.Equal(t, []string{"a", "c"}, names)
+}
+
+// Rules match the OS releases a search reads, which need not be its package's (e.g. an AlmaLinux
+// package's search of RHEL rows); a search of several releases is ruled by its first.
+func TestVulnerabilityProvider_SearchRewrites_SearchedDistros(t *testing.T) {
+	p := searchOf("curl", "7.76.1-14.el9", *distro.New(distro.AlmaLinux, "9", ""), syftPkg.RpmPkg)
+
+	t.Run("a rule matches the searched OS, not the package's", func(t *testing.T) {
+		cs := []vulnerability.Criteria{search.ByPackageName("curl"), search.ByDistro(*distro.New(distro.RedHat, "9", "")), search.WithPackage(p)}
+		notRewritten(t, rulesProvider(t, SearchRule{Action: SearchRuleDrop, MatchDistroName: "almalinux", MatchPackageName: "curl"}), cs)
+		assert.Empty(t, rewrites(rulesProvider(t, SearchRule{Action: SearchRuleDrop, MatchDistroName: "redhat", MatchPackageName: "curl"}), cs))
+	})
+
+	t.Run("a search with no distro criteria is matched by its package's OS", func(t *testing.T) {
+		cs := []vulnerability.Criteria{search.ByPackageName("curl"), search.WithPackage(p)}
+		assert.Empty(t, rewrites(rulesProvider(t, SearchRule{Action: SearchRuleDrop, MatchDistroName: "almalinux", MatchPackageName: "curl"}), cs))
+	})
+
+	t.Run("a search of several OSs is ruled by its first", func(t *testing.T) {
+		eus := *distro.New(distro.RedHat, "9.4", "")
+		eus.Channels = []string{"eus"}
+		cs := []vulnerability.Criteria{search.ByPackageName("curl"), search.ByDistro(*distro.New(distro.RedHat, "9", ""), eus), search.WithPackage(p)}
+		searched := func(vp vulnerabilityProvider) []string {
+			var out []string
+			for _, s := range rewrites(vp, cs) {
+				out = append(out, fmt.Sprintf("%s ruled=%v", splitSearch(s, pkg.Package{}), slices.ContainsFunc(s, isRuleCriteria)))
+			}
+			return out
+		}
+
+		// a later release's values match no rule
+		notRewritten(t, rulesProvider(t, SearchRule{Action: SearchRuleReplace, MatchDistroName: "redhat", MatchDistroChannel: "eus",
+			MatchPackageName: "curl", ReplacementChannel: ptr("rf"), Priority: 10}), cs)
+
+		// a rule replacing the OS searches the first release under the rule's alone
+		assert.Equal(t, []string{"curl@7.76.1-14.el9 in redhat:9+rf ruled=true"},
+			searched(rulesProvider(t, SearchRule{Action: SearchRuleReplace, MatchDistroName: "redhat", MatchPackageName: "curl",
+				ReplacementChannel: ptr("rf"), Priority: 10})))
+
+		// a rule that does not replace the OS keeps the search's releases
+		assert.Equal(t, []string{"rf-curl@7.76.1-14.el9 in redhat:9, redhat:9.4+eus ruled=true"},
+			searched(rulesProvider(t, SearchRule{Action: SearchRuleReplace, MatchDistroName: "redhat", MatchPackageName: "curl",
+				ReplacementPackageName: "rf-curl", Priority: 10})))
+	})
 }
