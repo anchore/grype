@@ -173,17 +173,19 @@ func TestTransformCVE5Only_fixDates(t *testing.T) {
 					"kind":       "cna-entry",
 				},
 			},
+			// the package entry is the earlier one: a later one would give way to the CPE lookup row's date for the
+			// same fix, see keepEarlierFixDates
 			[]observedFixDate{
 				{
 					"criteria":   "cpe:2.3:a:praison:praisonai:*:*:*:*:*:python:*:*",
 					"fixVersion": "4.6.40",
-					"date":       "2026-07-02",
+					"date":       "2026-07-03",
 					"kind":       "first-observed",
 				},
 				{
 					"packageURL": "pkg:pypi/praisonai",
 					"fixVersion": "4.6.40",
-					"date":       "2026-07-03",
+					"date":       "2026-07-02",
 					"kind":       "first-observed",
 				},
 			},
@@ -192,13 +194,13 @@ func TestTransformCVE5Only_fixDates(t *testing.T) {
 		cpes, pkgs := entryFixes(t, transformCVE5Only(cfg, project(rec), state))
 		t.Run("CPE rows", func(t *testing.T) {
 			require.ElementsMatch(t, []string{
-				"< 4.6.40: fix 4.6.40, 2026-07-02 first-observed",
+				"< 4.6.40: fix 4.6.40, 2026-07-03 first-observed",
 				"< 1.6.40: fix 1.6.40, no date",
 			}, cpes)
 		})
 		t.Run("package rows", func(t *testing.T) {
 			require.ElementsMatch(t, []string{
-				"< 4.6.40: fix 4.6.40, 2026-07-03 first-observed",
+				"< 4.6.40: fix 4.6.40, 2026-07-02 first-observed",
 				"< 1.6.40: fix 1.6.40, no date",
 			}, pkgs)
 		})
