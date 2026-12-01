@@ -289,12 +289,16 @@ func ifNamespaceApplies(namespace string) ignoreCondition {
 	}
 }
 
+// packageNameRegex compiles a package name expression that must match the whole name. The expression is wrapped
+// in a non-capturing group before anchoring, so that an alternation like "foo|bar" matches only "foo" or "bar"
+// and not every name that starts with "foo" or ends with "bar". Anchors the user already wrote are harmless.
 func packageNameRegex(packageName string) (*regexp.Regexp, error) {
-	pattern := packageName
-	if packageName[0] != '$' || packageName[len(packageName)-1] != '^' {
-		pattern = "^" + packageName + "$"
+	// compile the expression on its own first, so that unbalanced parentheses (e.g. "foo)|(bar") are rejected
+	// instead of closing the group and escaping the anchors
+	if _, err := regexp.Compile(packageName); err != nil {
+		return nil, err
 	}
-	return regexp.Compile(pattern)
+	return regexp.Compile("^(?:" + packageName + ")$")
 }
 
 func ifPackageNameApplies(name string) ignoreCondition {
