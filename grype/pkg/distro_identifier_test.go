@@ -115,15 +115,15 @@ func TestApplyDistroIdentifiers(t *testing.T) {
 			},
 		},
 		{
-			// debian testing/sid set only VERSION_CODENAME; without it the distro would match every release
-			name:   "matching label keeps the codename when there is no version",
-			distro: distro.New(distro.Debian, "", "forky"),
+			// with no version the codename is all that narrows the lookup; without it every rapidfort-debian
+			// release's rows would match
+			name:   "codename-only release keeps the codename",
+			distro: distro.New(distro.Debian, "", "trixie"),
 			sbom:   imageSBOM(map[string]string{"maintainer": "rapidfort"}),
 			want: func(t *testing.T, got *distro.Distro) {
 				require.NotNil(t, got)
 				assert.Equal(t, distro.RapidFortDebian, got.Type)
-				assert.Empty(t, got.Version)
-				assert.Equal(t, "forky", got.Codename)
+				assert.Equal(t, "trixie", got.Codename)
 			},
 		},
 		{

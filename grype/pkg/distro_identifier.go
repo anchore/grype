@@ -33,7 +33,8 @@ func applyDistroIdentifiers(s *sbom.SBOM, d *distro.Distro, identifiers []distro
 
 		log.WithFields("identifier", id.Name, "from", d.ID(), "to", newID, "evidence", evidence).Info("applying distro identifier")
 
-		// keep the codename if we don't have a version specified
+		// identified OS records carry no codename, so one would match none of them. A release named only by
+		// its codename (e.g. debian testing) keeps it, or the lookup would match every release.
 		codename := ""
 		if d.Version == "" {
 			codename = d.Codename
