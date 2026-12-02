@@ -185,6 +185,58 @@ func TestScanExpression(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:   "line comment marker between versions is kept",
+			phrase: ">= 1.0//, < 2.0",
+			expected: [][]string{
+				{
+					">=1.0//",
+					"<2.0",
+				},
+			},
+		},
+		{
+			name:   "block comment markers after a version are kept",
+			phrase: "< 2.0/*x*/",
+			expected: [][]string{
+				{
+					"<2.0/*x*/",
+				},
+			},
+		},
+		{
+			name:   "block comment markers spanning versions are kept",
+			phrase: ">= 1.0/*, < 2.0 || */3.0",
+			expected: [][]string{
+				{
+					">=1.0/*",
+					"<2.0",
+				},
+				{
+					"*/3.0",
+				},
+			},
+		},
+		{
+			name:   "unterminated block comment marker is kept",
+			phrase: ">= 1.0/*, < 2.0",
+			expected: [][]string{
+				{
+					">=1.0/*",
+					"<2.0",
+				},
+			},
+		},
+		{
+			name:   "url-like version",
+			phrase: "< https://example.com/pkg/1.0, >= 0.5",
+			expected: [][]string{
+				{
+					"<https://example.com/pkg/1.0",
+					">=0.5",
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {
