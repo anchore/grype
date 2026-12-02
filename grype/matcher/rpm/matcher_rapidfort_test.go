@@ -254,7 +254,7 @@ func TestRapidFortRedHat_HydratedPre611DBAppliesNoRules(t *testing.T) {
 		provider := v6.NewVulnerabilityProvider(rdr)
 
 		p := dbtest.NewPackage("curl", "0:7.76.1-14.el9.rf.1", syftPkg.RpmPkg).WithDistro(distro.New(distro.RapidFortRedHat, "9", "")).Build()
-		_, rewritten := provider.(v6.SearchRuleProvider).SearchRewrites(p, []vulnerability.Criteria{
+		_, rewritten := provider.(vulnerability.SearchRuleProvider).SearchRewrites(p, []vulnerability.Criteria{
 			search.ByPackageName(p.Name), search.ByDistro(*p.Distro), search.WithPackage(p),
 		})
 		require.False(t, rewritten)

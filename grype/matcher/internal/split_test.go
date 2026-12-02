@@ -6,7 +6,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	v6 "github.com/anchore/grype/grype/db/v6"
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/grype/matcher/internal/result"
 	"github.com/anchore/grype/grype/pkg"
@@ -570,7 +569,7 @@ type ruleStream struct {
 	priority int
 }
 
-var _ v6.SearchRuleProvider = ruleStream{}
+var _ vulnerability.SearchRuleProvider = ruleStream{}
 
 func (p ruleStream) SearchRewrites(_ pkg.Package, cs []vulnerability.Criteria) ([][]vulnerability.Criteria, bool) {
 	var stream []vulnerability.Criteria

@@ -48,7 +48,7 @@ func newSearchIndex(rows []SearchRule) *ruleNode {
 }
 
 // rewrite returns the searches to run in place of cs, or false when no rule applies and cs is searched
-// as is (see SearchRuleProvider.SearchRewrites). A search no rule applies to allocates nothing.
+// as is (see vulnerability.SearchRuleProvider). A search no rule applies to allocates nothing.
 //
 // Every matching add or replace rule that changes what is searched contributes one search: a copy of cs
 // with the rule's CPE vendor and/or product, name, ecosystem and/or OS (see applyMatchedRule), marked with

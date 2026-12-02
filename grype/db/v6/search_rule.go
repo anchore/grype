@@ -11,18 +11,7 @@ import (
 	"sync"
 
 	"github.com/anchore/grype/grype/distro"
-	"github.com/anchore/grype/grype/pkg"
-	"github.com/anchore/grype/grype/vulnerability"
 )
-
-// SearchRuleProvider is implemented by providers that evaluate search rules.
-type SearchRuleProvider interface {
-	// SearchRewrites returns the searches to run in place of cs, one per distinct search, where each
-	// search a rule added carries a search.RuleCriteria. It is false when no rule applies, and cs is
-	// searched as is. p is the package the rules are evaluated against unless cs has a
-	// search.WithPackage criteria.
-	SearchRewrites(p pkg.Package, cs []vulnerability.Criteria) ([][]vulnerability.Criteria, bool)
-}
 
 func (o SearchRule) Validate() error {
 	_, err := compileSearchRule(o)

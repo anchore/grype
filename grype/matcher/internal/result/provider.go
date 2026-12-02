@@ -7,7 +7,6 @@ import (
 
 	"github.com/facebookincubator/nvdtools/wfn"
 
-	v6 "github.com/anchore/grype/grype/db/v6"
 	"github.com/anchore/grype/grype/internal/architecture"
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/grype/matcher/internal/cpeversion"
@@ -98,9 +97,9 @@ func (p provider) findInto(results Set, searchCriteria []vulnerability.Criteria)
 }
 
 // searchRewrites returns the searches to run in place of cs, or false to search cs as is, when the
-// provider evaluates search rules (see v6.SearchRuleProvider).
+// provider evaluates search rules (see vulnerability.SearchRuleProvider).
 func searchRewrites(vp vulnerability.Provider, catalogedPkg pkg.Package, cs []vulnerability.Criteria) ([][]vulnerability.Criteria, bool) {
-	if rp, ok := vp.(v6.SearchRuleProvider); ok {
+	if rp, ok := vp.(vulnerability.SearchRuleProvider); ok {
 		return rp.SearchRewrites(catalogedPkg, cs)
 	}
 	return nil, false

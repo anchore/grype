@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	v6 "github.com/anchore/grype/grype/db/v6"
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/grype/pkg"
 	"github.com/anchore/grype/grype/search"
@@ -22,7 +21,7 @@ type fixedRewrites struct {
 	asked   *[]pkg.Package
 }
 
-var _ v6.SearchRuleProvider = fixedRewrites{}
+var _ vulnerability.SearchRuleProvider = fixedRewrites{}
 
 func (p fixedRewrites) SearchRewrites(catalogedPkg pkg.Package, cs []vulnerability.Criteria) ([][]vulnerability.Criteria, bool) {
 	*p.asked = append(*p.asked, catalogedPkg)

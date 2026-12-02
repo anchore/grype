@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	v6 "github.com/anchore/grype/grype/db/v6"
 	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/grype/internal/architecture"
 	"github.com/anchore/grype/grype/match"
@@ -33,7 +32,7 @@ type searchRecorder struct {
 	searches [][]vulnerability.Criteria
 }
 
-var _ v6.SearchRuleProvider = (*searchRecorder)(nil)
+var _ vulnerability.SearchRuleProvider = (*searchRecorder)(nil)
 
 func (r *searchRecorder) SearchRewrites(_ pkg.Package, cs []vulnerability.Criteria) ([][]vulnerability.Criteria, bool) {
 	r.searches = append(r.searches, cs)
