@@ -33,9 +33,18 @@ func applyDistroIdentifiers(s *sbom.SBOM, d *distro.Distro, identifiers []distro
 
 		log.WithFields("identifier", id.Name, "from", d.ID(), "to", newID, "evidence", evidence).Info("applying distro identifier")
 
+		// identified OS records carry no codename, so one would match none of them. A release named only by
+		// its codename (e.g. debian testing) keeps it, or the lookup would match every release.
+		var codename string
+		if d.Version == "" {
+			codename = d.Codename
+		}
+
 		// base-distro channels (e.g. esm, eus) are dropped: they would exclude the vendor's channel-less records.
 		// The base distro leads ID_LIKE, so a release the vendor publishes no data for is searched as it.
-		return distro.New(newType, d.Version, "", append([]string{string(d.Type)}, d.IDLike...)...)
+		out := distro.New(newType, d.Version, codename, append([]string{string(d.Type)}, d.IDLike...)...)
+		out.SupportEnd = d.SupportEnd
+		return out
 	}
 
 	return d

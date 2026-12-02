@@ -2,6 +2,7 @@ package pkg
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,8 @@ import (
 )
 
 func TestApplyDistroIdentifiers(t *testing.T) {
+	supportEnd := time.Date(2025, 5, 31, 0, 0, 0, 0, time.UTC)
+
 	// newSBOM builds an SBOM with an image source carrying labels and a file catalog of the given paths
 	newSBOM := func(src source.Description, paths ...string) *sbom.SBOM {
 		fileMetadata := make(map[file.Coordinates]file.Metadata)
@@ -112,6 +115,32 @@ func TestApplyDistroIdentifiers(t *testing.T) {
 				assert.Equal(t, "20.04", got.Version)
 				// identified OS records carry no codename; one on the distro would match zero rows
 				assert.Empty(t, got.Codename)
+			},
+		},
+		{
+			// with no version the codename is all that narrows the lookup; without it every rapidfort-debian
+			// release's rows would match
+			name:   "codename-only release keeps the codename",
+			distro: distro.New(distro.Debian, "", "trixie"),
+			sbom:   imageSBOM(map[string]string{"maintainer": "rapidfort"}),
+			want: func(t *testing.T, got *distro.Distro) {
+				require.NotNil(t, got)
+				assert.Equal(t, distro.RapidFortDebian, got.Type)
+				assert.Equal(t, "trixie", got.Codename)
+			},
+		},
+		{
+			name: "support end is kept",
+			distro: func() *distro.Distro {
+				d := distro.New(distro.Ubuntu, "20.04", "")
+				d.SupportEnd = &supportEnd
+				return d
+			}(),
+			sbom: imageSBOM(map[string]string{"maintainer": "rapidfort"}),
+			want: func(t *testing.T, got *distro.Distro) {
+				require.NotNil(t, got)
+				assert.Equal(t, distro.RapidFortUbuntu, got.Type)
+				assert.Equal(t, &supportEnd, got.SupportEnd)
 			},
 		},
 		{
