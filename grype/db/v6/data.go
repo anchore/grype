@@ -62,7 +62,9 @@ func KnownOperatingSystemSpecifierOverrides() []OperatingSystemSpecifierOverride
 		{Alias: "oraclelinux", ReplacementName: strRef("ol")},                // non-standard, but common (dockerhub uses "oraclelinux")
 		{Alias: "amazon", ReplacementName: strRef("amzn")},                   // non-standard, but common
 		{Alias: "amazonlinux", ReplacementName: strRef("amzn")},              // non-standard, but common (dockerhub uses "amazonlinux")
-		{Alias: "echo", Rolling: true},
+		// echo is rolling and its vulnerability data carries no codename, so drop any VERSION_CODENAME from the
+		// os-release file; otherwise the codename filter excludes every echo record and nothing matches.
+		{Alias: "echo", Rolling: true, ReplacementLabelVersion: strRef("")},
 		// TODO: forky is a placeholder for now, but should be updated to sid when the time comes
 		// this needs to be automated, but isn't clear how to do so since you'll see things like this:
 		//
