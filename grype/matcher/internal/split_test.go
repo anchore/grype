@@ -24,13 +24,13 @@ func debVersion(raw string) *version.Version {
 }
 
 const (
-	nativeNS = "rapidfort:distro:rapidfort-ubuntu:20.4"
-	streamNS = "rapidfort:distro:rapidfort-ubuntu:20.4+rf"
+	nativeNS = "rapidfort:distro:rapidfort-ubuntu:20.04"
+	streamNS = "rapidfort:distro:rapidfort-ubuntu:20.04+rf"
 )
 
 const (
-	highNS = "rapidfort:distro:rapidfort-ubuntu:20.4+hi"
-	lowNS  = "rapidfort:distro:rapidfort-ubuntu:20.4+lo"
+	highNS = "rapidfort:distro:rapidfort-ubuntu:20.04+hi"
+	lowNS  = "rapidfort:distro:rapidfort-ubuntu:20.04+lo"
 )
 
 // prioritized ranks, strongest first: highNS and lowNS as rule streams of priority 30 and 20, streamNS

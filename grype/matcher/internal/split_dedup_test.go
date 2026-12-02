@@ -40,8 +40,8 @@ func TestKeepMoreSpecificCandidates_PreservesDroppedDetails(t *testing.T) {
 // A candidate dropped for a higher-ranked not-vulnerable record keeps its detail on the surviving result.
 func TestKeepMoreSpecificCandidates_PreservesNAKDroppedDetails(t *testing.T) {
 	const id = "CVE-2026-1"
-	const nativeNS = "rapidfort:distro:rapidfort-ubuntu:20.4"
-	const streamNS = "rapidfort:distro:rapidfort-ubuntu:20.4+rf"
+	const nativeNS = "rapidfort:distro:rapidfort-ubuntu:20.04"
+	const streamNS = "rapidfort:distro:rapidfort-ubuntu:20.04+rf"
 
 	mkVuln := func(nsp string) vulnerability.Vulnerability {
 		return vulnerability.Vulnerability{Reference: vulnerability.Reference{ID: id, Namespace: nsp}}

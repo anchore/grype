@@ -42,7 +42,7 @@ func TestRapidFortUbuntu_Matching(t *testing.T) {
 			expectCVE:   "CVE-2020-8169",
 			expectState: vulnerability.FixStateFixed,
 			expect: []streamFinding{
-				{namespace: "rapidfort:distro:rapidfort-ubuntu:20.4", fixes: []string{"7.68.0-1ubuntu2.10"}},
+				{namespace: "rapidfort:distro:rapidfort-ubuntu:20.04", fixes: []string{"7.68.0-1ubuntu2.10"}},
 			},
 		},
 		{
@@ -61,7 +61,7 @@ func TestRapidFortUbuntu_Matching(t *testing.T) {
 			expectCVE:   "CVE-2022-48303",
 			expectState: vulnerability.FixStateFixed,
 			expect: []streamFinding{
-				{namespace: "rapidfort:distro:rapidfort-ubuntu:20.4+rf", fixes: []string{"1.30+dfsg-8rfubu.1"}},
+				{namespace: "rapidfort:distro:rapidfort-ubuntu:20.04+rf", fixes: []string{"1.30+dfsg-8rfubu.1"}},
 			},
 		},
 		{
@@ -72,7 +72,7 @@ func TestRapidFortUbuntu_Matching(t *testing.T) {
 			expectCVE:   "CVE-2022-48303",
 			expectState: vulnerability.FixStateFixed,
 			expect: []streamFinding{
-				{namespace: "rapidfort:distro:rapidfort-ubuntu:20.4", fixes: []string{"1.30+dfsg-7ubuntu0.20.04.2"}},
+				{namespace: "rapidfort:distro:rapidfort-ubuntu:20.04", fixes: []string{"1.30+dfsg-7ubuntu0.20.04.2"}},
 			},
 		},
 		{
@@ -84,7 +84,7 @@ func TestRapidFortUbuntu_Matching(t *testing.T) {
 			expectCVE:   "CVE-2021-31879",
 			expectState: vulnerability.FixStateFixed,
 			expect: []streamFinding{
-				{namespace: "rapidfort:distro:rapidfort-ubuntu:20.4", fixes: []string{"1.20.3-1ubuntu3"}},
+				{namespace: "rapidfort:distro:rapidfort-ubuntu:20.04", fixes: []string{"1.20.3-1ubuntu3"}},
 			},
 		},
 		{
@@ -155,7 +155,7 @@ func TestRapidFortUbuntu_StreamFixResolvesNativeDisclosure(t *testing.T) {
 					SkipCompleteness().
 					SelectMatches("CVE-2026-11111").
 					HasCount(1).
-					WithNamespace("rapidfort:distro:rapidfort-ubuntu:20.4+rf").
+					WithNamespace("rapidfort:distro:rapidfort-ubuntu:20.04+rf").
 					HasFix(vulnerability.FixStateFixed, "1.1.1-3rfubu.1")
 			})
 
@@ -167,7 +167,7 @@ func TestRapidFortUbuntu_StreamFixResolvesNativeDisclosure(t *testing.T) {
 					SkipCompleteness().
 					SelectMatches("CVE-2026-11111").
 					HasCount(1).
-					WithNamespace("rapidfort:distro:rapidfort-ubuntu:20.4+rf").
+					WithNamespace("rapidfort:distro:rapidfort-ubuntu:20.04+rf").
 					HasFix(vulnerability.FixStateFixed, "1.1.1-3rfubu.1")
 			})
 		})
