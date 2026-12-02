@@ -135,8 +135,7 @@ const (
 	// lazy wildcard so the group binds the first dist tag (`1.2-3.fc31.fc43` -> fc31)
 	fedoraDistTag = `.*?\.fc(?P<fedora>\d+)(?:[._~-].*)?`
 
-	// 6.1.11 introduced search rules: a DB before it has none, so the built-in rules for it are those
-	// before, and the rules seeded into a DB are those after
+	// 6.1.11 introduced search rules; the rules seeded into a DB are those for clients from it on
 	afterSearchRules = ">= 6.1.11"
 )
 
@@ -210,8 +209,8 @@ func rapidfortRPMRules(applicable string) []SearchRule {
 }
 
 // KnownSearchRules are the search rules seeded into a newly built DB. A client applies them itself only
-// to a DB that predates the search_rules table, or whose table it cannot read; a DB with the table is
-// authoritative, even when it has no rules. Patterns are anchored, so partial matches need an explicit
+// to a DB from 6.1.11 on whose table is missing or unreadable; a DB with the table is authoritative,
+// even when it has no rules, and an older DB gets none. Patterns are anchored, so partial matches need an explicit
 // `.*`.
 func KnownSearchRules() []SearchRule {
 	return append(rapidfortRPMRules(afterSearchRules), []SearchRule{

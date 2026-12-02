@@ -208,10 +208,10 @@ func TestRapidFortRedHat_LowerRankedNAKDoesNotDenyHigherRankedFinding(t *testing
 }
 
 // every DB published before 6.1.11 has no search_rules table, but hydrating it (what the curator does on
-// import) auto-migrates the current models and so creates the table, empty. A client that took an
-// existing table as authoritative would apply no rules to these DBs, losing the built-in rules, and a
-// RapidFort rebuild would be searched in the image release's own rows.
-func TestRapidFortRedHat_HydratedPre611DBKeepsBuiltInRules(t *testing.T) {
+// import) auto-migrates the current models and so creates the table, empty. Such a DB has no RapidFort
+// rows for the built-in rules to route a rebuild to, so none apply, and the rebuild is searched as it
+// would be without rules (falling back to its base distro).
+func TestRapidFortRedHat_HydratedPre611DBAppliesNoRules(t *testing.T) {
 	dbtest.DBs(t, "rapidfort-redhat-with-rhel").Run(func(t *testing.T, fixture *dbtest.DB) {
 		dir := t.TempDir()
 		content, err := os.ReadFile(filepath.Join(fixture.Path, v6.VulnerabilityDBFileName))
@@ -245,21 +245,10 @@ func TestRapidFortRedHat_HydratedPre611DBKeepsBuiltInRules(t *testing.T) {
 		t.Cleanup(func() { _ = rdr.Close() })
 		provider := v6.NewVulnerabilityProvider(rdr)
 
-		// the built-in rules apply: a RapidFort rebuild is searched in the rf channel alone
 		p := dbtest.NewPackage("curl", "0:7.76.1-14.el9.rf.1", syftPkg.RpmPkg).WithDistro(distro.New(distro.RapidFortRedHat, "9", "")).Build()
-		searches, rewritten := provider.(v6.SearchRuleProvider).SearchRewrites(p, []vulnerability.Criteria{
+		_, rewritten := provider.(v6.SearchRuleProvider).SearchRewrites(p, []vulnerability.Criteria{
 			search.ByPackageName(p.Name), search.ByDistro(*p.Distro), search.WithPackage(p),
 		})
-		require.True(t, rewritten)
-		require.Len(t, searches, 1)
-		var channels []string
-		for _, c := range searches[0] {
-			if dc, ok := c.(*search.DistroCriteria); ok {
-				for _, d := range dc.Distros {
-					channels = append(channels, d.Channels...)
-				}
-			}
-		}
-		require.Equal(t, []string{"rf"}, channels)
+		require.False(t, rewritten)
 	})
 }

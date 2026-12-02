@@ -14,8 +14,9 @@ import (
 
 type SearchRuleStoreReader interface {
 	// GetSearchRules returns the search rules this client applies, in table order. A DB that predates the
-	// table gets the built-in KnownSearchRules; otherwise the table is authoritative, even when it is empty
-	// or every row is skipped. Rows this client cannot apply are skipped with a warning.
+	// table gets none: it has none of the data the rules route searches to. Otherwise the table is
+	// authoritative, even when it is empty or every row is skipped. Rows this client cannot apply are
+	// skipped with a warning.
 	GetSearchRules() []SearchRule
 }
 
@@ -41,7 +42,12 @@ type searchRuleRow struct {
 }
 
 func (s *searchRuleStore) GetSearchRules() []SearchRule {
-	if s.dbVersion.LessThan(searchRulesIntroduced) || !s.db.Migrator().HasTable(&SearchRule{}) {
+	if s.dbVersion.LessThan(searchRulesIntroduced) {
+		// a rule routes a search to rows (e.g. a RapidFort rebuild's channel) such a DB does not have, and a
+		// rerouted search does not fall back to the base distro, so the package would match nothing
+		return nil
+	}
+	if !s.db.Migrator().HasTable(&SearchRule{}) {
 		return applicableSearchRules(builtInSearchRules(), nil)
 	}
 	rows, unknown, err := s.readSearchRules()
