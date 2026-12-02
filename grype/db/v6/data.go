@@ -157,8 +157,9 @@ var rapidfortRPMDistros = []struct {
 var rapidfortAlpineReleases = []string{"3.20", "3.21", "3.22", "3.23", "3.24"}
 
 // publishedReleases matches the distro version of one of releases, or of a point release of one (`9.7`).
-// A drop rule is limited to the releases the feed publishes: any other falls back to its base distro
-// (see vulnerabilityProvider.resolveDistros), whose searches it must not drop.
+// A rule is limited to the releases the feed publishes: any other falls back to its base distro (see
+// vulnerabilityProvider.resolveDistros), whose searches a drop rule must not drop, and a rule's own search
+// does not fall back, so a rerouted search would find nothing.
 func publishedReleases(releases []string) string {
 	quoted := make([]string, len(releases))
 	for i, r := range releases {
@@ -177,31 +178,32 @@ func publishedReleases(releases []string) string {
 func rapidfortRPMRules(applicable string) []SearchRule {
 	var rules []SearchRule
 	for _, d := range rapidfortRPMDistros {
+		published := publishedReleases(d.releases)
 		releaseTagged := fmt.Sprintf(`.*?\.%s(?P<release>\d+)(?:[._~-].*)?`, d.releaseTag)
 		rules = append(rules,
 			SearchRule{Action: SearchRuleDrop, ApplicableClientDBSchemas: applicable, MatchDistroName: d.name,
-				MatchDistroVersion: publishedReleases(d.releases), MatchEcosystem: rpmEcosystem, MatchArchitecture: architecture.ArchSource},
+				MatchDistroVersion: published, MatchEcosystem: rpmEcosystem, MatchArchitecture: architecture.ArchSource},
 
 			SearchRule{Action: SearchRuleReplace, ApplicableClientDBSchemas: applicable, MatchDistroName: d.name,
-				MatchEcosystem: rpmEcosystem, MatchPackageVersion: rapidfortRPMRebuildMarker, ExcludeArchitecture: architecture.ArchSource,
+				MatchDistroVersion: published, MatchEcosystem: rpmEcosystem, MatchPackageVersion: rapidfortRPMRebuildMarker, ExcludeArchitecture: architecture.ArchSource,
 				ReplacementChannel: new("rf"), Priority: highestPriority},
 
 			// a rebuild of a Fedora build (`1.2-3.fc43.rf`) is in the rf stream alone
 			SearchRule{Action: SearchRuleReplace, ApplicableClientDBSchemas: applicable, MatchDistroName: d.name,
-				MatchEcosystem: rpmEcosystem, MatchPackageVersion: fedoraDistTag, ExcludePackageVersion: rapidfortRPMRebuildMarker,
+				MatchDistroVersion: published, MatchEcosystem: rpmEcosystem, MatchPackageVersion: fedoraDistTag, ExcludePackageVersion: rapidfortRPMRebuildMarker,
 				ExcludeArchitecture: architecture.ArchSource, ReplacementChannel: new("fc${fedora}"), Priority: higherPriority},
 
 			// the image release's own builds are channel-less, so this adds a search: of no rows for those, and
 			// of that release's channel for a build for another release (an el9 build in a RHEL 10 image),
 			// whose records then outrank the channel-less ones
 			SearchRule{Action: SearchRuleAdd, ApplicableClientDBSchemas: applicable, MatchDistroName: d.name,
-				MatchEcosystem: rpmEcosystem, MatchPackageVersion: releaseTagged, ExcludePackageVersion: rapidfortRPMRebuildMarker,
+				MatchDistroVersion: published, MatchEcosystem: rpmEcosystem, MatchPackageVersion: releaseTagged, ExcludePackageVersion: rapidfortRPMRebuildMarker,
 				ExcludeArchitecture: architecture.ArchSource, ReplacementChannel: new(d.releaseTag + "${release}"), Priority: higherPriority},
 
 			// rf- name fallback for a version naming no stream: neither the release's nor a Fedora dist tag, nor
 			// a rebuild's
 			SearchRule{Action: SearchRuleReplace, ApplicableClientDBSchemas: applicable, MatchDistroName: d.name,
-				MatchEcosystem: rpmEcosystem, MatchPackageName: `rf-.*`, ExcludePackageVersion: fmt.Sprintf(`.*\.(?:%s\d+|fc\d+|rf)(?:[._~-].*)?`, d.releaseTag),
+				MatchDistroVersion: published, MatchEcosystem: rpmEcosystem, MatchPackageName: `rf-.*`, ExcludePackageVersion: fmt.Sprintf(`.*\.(?:%s\d+|fc\d+|rf)(?:[._~-].*)?`, d.releaseTag),
 				ExcludeArchitecture: architecture.ArchSource, ReplacementChannel: new("rf"), Priority: highPriority},
 		)
 	}

@@ -166,6 +166,14 @@ func TestRapidFortRedHat_UnpublishedReleaseFallsBackToBaseDistro(t *testing.T) {
 			db.Match(t, matcher, p).SkipCompleteness().ContainsVulnerabilities("CVE-2023-38546")
 		})
 
+		// a rebuild marker routes a published release's searches to the rf stream, which an unpublished
+		// release does not have
+		t.Run("an unpublished release finds the base distro CVE for a RapidFort rebuild", func(t *testing.T) {
+			p := dbtest.NewPackage("curl", "0:7.61.1-22.el8.rf.1", syftPkg.RpmPkg).WithDistro(distro.New(distro.RapidFortRedHat, "8", "", "redhat")).Build()
+
+			db.Match(t, matcher, p).SkipCompleteness().ContainsVulnerabilities("CVE-2023-38546")
+		})
+
 		// the base distro's data is keyed by source package, so the RapidFort rules that drop upstream
 		// searches must not apply to it
 		t.Run("an unpublished release finds the base distro CVE through the source rpm", func(t *testing.T) {
