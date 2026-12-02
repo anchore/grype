@@ -165,9 +165,10 @@ func removeByIDAndAlias(s result.Set, removals result.Index) result.Set {
 	return out
 }
 
-// keepMoreSpecificCandidates drops candidates outranked by a not-vulnerable record for the same ID or
-// by another candidate, moving their details onto the survivors.
+// keepMoreSpecificCandidates drops candidates outranked by a not-vulnerable record carrying their ID (as
+// its own or an alias) or by another candidate, moving their details onto the survivors.
 func keepMoreSpecificCandidates(candidates, notVulnerable result.Set) result.Set {
+	fixed := notVulnerable.Index()
 	out := result.Set{}
 	for id, results := range candidates {
 		var maxRank result.Rank
@@ -178,8 +179,14 @@ func keepMoreSpecificCandidates(candidates, notVulnerable result.Set) result.Set
 		}
 		var droppedDetails match.Details
 		results = slices.DeleteFunc(results, func(candidate result.Result) bool {
-			for _, fixed := range notVulnerable[id] {
-				if candidate.Rank.Compare(fixed.Rank) < 0 {
+			for _, f := range fixed[id] {
+				// a fix filed under another ID only speaks for this one from a higher-priority search; at equal
+				// priority it may be a separate advisory (e.g. another release line's), as in removeByIDAndAlias
+				outranked := candidate.Rank.Compare(f.Rank) < 0
+				if f.ID != id {
+					outranked = candidate.Rank.Priority < f.Rank.Priority
+				}
+				if outranked {
 					droppedDetails = append(droppedDetails, candidate.Details...)
 					vulnerability.LogDropped(id, "SplitVulnerable", "the most specific stream describing this package reports the version fixed", nil)
 					return true

@@ -296,6 +296,36 @@ func TestSet_SplitVulnerable_UnaffectedIsNeverAMatch(t *testing.T) {
 	})
 }
 
+func TestSet_SplitVulnerable_HigherRankedFixUnderAnAlias(t *testing.T) {
+	// a stream's advisory (with the CVE as an alias) reports the version fixed, while a lower-ranked
+	// native row filed under the CVE itself still covers it
+	adv := record("ADV-1", streamNS, "< 1.1.1-3rfubu.1", "1.1.1-3rfubu.1")
+	adv.RelatedVulnerabilities = []vulnerability.Reference{{ID: "CVE-1"}}
+
+	s := setOf("ADV-1", adv).Merge(setOf("CVE-1",
+		record("CVE-1", nativeNS, ">= 1.1.1-1ubuntu2"),
+	))
+
+	vulnerable, notVulnerable := SplitVulnerable(s, debVersion("1.1.1-5rfubu.1"))
+
+	require.Empty(t, vulnerable, "the stream's fix resolves the CVE it aliases")
+	require.Contains(t, notVulnerable, "ADV-1")
+}
+
+func TestSet_SplitVulnerable_EqualPriorityFixUnderAnAliasIsSeparate(t *testing.T) {
+	// at equal priority a fix filed under another ID may be another release line's advisory, so a direct
+	// fix under an alias does not resolve an indirect candidate
+	adv := searchedResult("openssl", "", direct, record("ADV-1", nativeNS, "< 1.0", "1.0"))
+	adv.Vulnerabilities[0].RelatedVulnerabilities = []vulnerability.Reference{{ID: "CVE-1"}}
+	cve := searchedResult("openssl-src", "", indirect, record("CVE-1", nativeNS, ">= 0"))
+
+	s := result.Set{"ADV-1": {adv}, "CVE-1": {cve}}
+
+	vulnerable, _ := SplitVulnerable(s, debVersion("1.4"))
+
+	require.Contains(t, vulnerable, "CVE-1")
+}
+
 // TestSet_SplitVulnerable_UsesEachResultsOwnPackageVersion: an rpm's source-package records are
 // searched at an epoch-less version (see rpm.Matcher.matchDistro), so each record must be compared
 // against the version its own search used.
