@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"math"
 	"slices"
 
 	"github.com/anchore/grype/grype/match"
@@ -136,7 +137,8 @@ func fixedAt(v *version.Version) vulnerability.Criteria {
 
 // removeByIDAndAlias drops from s every record whose ID is an ID or alias of a removal, and every
 // record sharing an alias with a higher-ranked removal. A record sharing only an alias with an equal
-// or lower-ranked removal is a separate advisory (e.g. another release line's) and is kept.
+// or lower-ranked removal is a separate advisory (e.g. another release line's) and is kept. It reuses
+// s's slices, so s must not be used afterward.
 //
 //nolint:gocognit
 func removeByIDAndAlias(s result.Set, removals result.Index) result.Set {
@@ -145,11 +147,11 @@ func removeByIDAndAlias(s result.Set, removals result.Index) result.Set {
 		if len(removals[id]) > 0 {
 			continue
 		}
-		results = slices.DeleteFunc(slices.Clone(results), func(r result.Result) bool {
+		results = slices.DeleteFunc(results, func(r result.Result) bool {
 			for _, v := range r.Vulnerabilities {
 				for _, alias := range v.RelatedVulnerabilities {
 					for _, removed := range removals[alias.ID] {
-						if r.Rank.Compare(removed.Rank) < 0 {
+						if r.Rank.Compare(removed.Rank) <= 0 {
 							return true
 						}
 					}
@@ -171,22 +173,14 @@ func keepMoreSpecificCandidates(candidates, notVulnerable result.Set) result.Set
 	fixed := notVulnerable.Index()
 	out := result.Set{}
 	for id, results := range candidates {
-		var maxRank result.Rank
-		for i, candidate := range results {
-			if i == 0 || candidate.Rank.Compare(maxRank) > 0 {
-				maxRank = candidate.Rank
-			}
-		}
+		maxRank := result.Rank{Priority: math.MinInt}
 		var droppedDetails match.Details
 		results = slices.DeleteFunc(results, func(candidate result.Result) bool {
+			if candidate.Rank.Compare(maxRank) > 0 {
+				maxRank = candidate.Rank
+			}
 			for _, f := range fixed[id] {
-				// a fix filed under another ID only speaks for this one from a higher-priority search; at equal
-				// priority it may be a separate advisory (e.g. another release line's), as in removeByIDAndAlias
-				outranked := candidate.Rank.Compare(f.Rank) < 0
-				if f.ID != id {
-					outranked = candidate.Rank.Priority < f.Rank.Priority
-				}
-				if outranked {
+				if candidate.Rank.Compare(f.Rank) < 0 {
 					droppedDetails = append(droppedDetails, candidate.Details...)
 					vulnerability.LogDropped(id, "SplitVulnerable", "the most specific stream describing this package reports the version fixed", nil)
 					return true
@@ -196,7 +190,12 @@ func keepMoreSpecificCandidates(candidates, notVulnerable result.Set) result.Set
 			return false
 		})
 
-		// TODO: keep every vulnerability found as evidence for a match; the data model does not support this today
+		if len(results) == 0 {
+			log.WithFields("vulnerability", id).Trace("dropping vulnerability due to less specific vulnerable record")
+			continue
+		}
+
+		// TODO: keep every vulnerability found as evidence for a match; the data model does not support this today; this drops lower ranked duplicates
 		results = slices.DeleteFunc(results, func(candidate result.Result) bool {
 			if candidate.Rank.Compare(maxRank) < 0 {
 				droppedDetails = append(droppedDetails, candidate.Details...)
@@ -205,15 +204,10 @@ func keepMoreSpecificCandidates(candidates, notVulnerable result.Set) result.Set
 			return false
 		})
 
-		if len(results) == 0 {
-			log.WithFields("vulnerability", id).Trace("dropping vulnerability due to less specific vulnerable record")
-			continue
-		}
-
-		// clone: Details is shared with the source set
+		// clone not necessary: Details is shared with the source set
 		if len(droppedDetails) > 0 {
 			for i := range results {
-				results[i].Details = append(slices.Clone(results[i].Details), droppedDetails...)
+				results[i].Details = slices.Concat(results[i].Details, droppedDetails)
 			}
 		}
 		out[id] = results

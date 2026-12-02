@@ -311,9 +311,9 @@ func TestSet_SplitVulnerable_HigherRankedFixUnderAnAlias(t *testing.T) {
 	require.Contains(t, notVulnerable, "ADV-1")
 }
 
-func TestSet_SplitVulnerable_EqualPriorityFixUnderAnAliasIsSeparate(t *testing.T) {
-	// at equal priority a fix filed under another ID may be another release line's advisory, so a direct
-	// fix under an alias does not resolve an indirect candidate
+func TestSet_SplitVulnerable_BinaryFixUnderAnAliasOutranksSource(t *testing.T) {
+	// at equal priority a binary's own fix outranks its source package's record, whether it is filed
+	// under the same ID or, as here, under an advisory aliasing it
 	adv := searchedResult("openssl", "", direct, record("ADV-1", nativeNS, "< 1.0", "1.0"))
 	adv.Vulnerabilities[0].RelatedVulnerabilities = []vulnerability.Reference{{ID: "CVE-1"}}
 	cve := searchedResult("openssl-src", "", indirect, record("CVE-1", nativeNS, ">= 0"))
@@ -322,7 +322,7 @@ func TestSet_SplitVulnerable_EqualPriorityFixUnderAnAliasIsSeparate(t *testing.T
 
 	vulnerable, _ := SplitVulnerable(s, debVersion("1.4"))
 
-	require.Contains(t, vulnerable, "CVE-1")
+	require.NotContains(t, vulnerable, "CVE-1")
 }
 
 // TestSet_SplitVulnerable_UsesEachResultsOwnPackageVersion: an rpm's source-package records are
