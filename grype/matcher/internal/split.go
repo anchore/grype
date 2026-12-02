@@ -21,9 +21,9 @@ import (
 //   - When searches disagree (e.g. a base distro's rows and a rebuild's channel a search rule selected,
 //     or the channels of two rules), the highest-ranked search with a covering range decides (see
 //     result.Rank).
-//   - Unaffected records (NAKs) deny a candidate from a search ranked at or below their own priority. A
-//     NAK from a lower-ranked search (e.g. a base distro a search rule falls back to) does not deny, and
-//     is dropped rather than reported as not vulnerable.
+//   - Unaffected records (NAKs) deny a candidate ranked at or below their own rank. A NAK from a
+//     lower-ranked search (e.g. a base distro a search rule falls back to, or an upstream package's NAK
+//     against a direct match) does not deny, and is dropped rather than reported as not vulnerable.
 //
 // v is the fallback for records whose details do not carry the searched version.
 func SplitVulnerable(s result.Set, v *version.Version) (vulnerable, notVulnerable result.Set) {
@@ -53,43 +53,40 @@ func SplitVulnerable(s result.Set, v *version.Version) (vulnerable, notVulnerabl
 }
 
 // removeDenied drops the candidates an unaffected record denies: one sharing an ID or alias with the
-// candidate, found by a search of the candidate's priority or higher. Equal priorities deny whatever the
-// match type, so a source package's NAK still denies its binary's record.
+// candidate, ranked at or above the candidate (see result.Rank). At equal priority the match type
+// decides, so a source package's NAK does not deny its binary's direct record, but a binary's NAK
+// denies its source package's record.
 func removeDenied(candidates, unaffected result.Set) result.Set {
-	naks := unaffected.Index()
+	unaffectedIndex := unaffected.Index()
 	out := result.Set{}
 	for id, results := range candidates {
-		if !denied(results, naks) {
+		if !denied(results, unaffectedIndex) {
 			out[id] = results
 		}
 	}
 	return out
 }
 
-// denied reports whether an unaffected record sharing an ID or alias with one of results was found by a
-// search of their priority or higher.
+// denied reports whether an unaffected record sharing an ID or alias with one of results ranks at or
+// above the highest of them.
 func denied(results []result.Result, naks result.Index) bool {
-	priority := maxPriority(results)
+	var maxRank result.Rank
+	for i, r := range results {
+		if i == 0 || r.Rank.Compare(maxRank) > 0 {
+			maxRank = r.Rank
+		}
+	}
 	for _, r := range results {
 		for identifier := range r.Identifiers() {
 			for _, nak := range naks[identifier] {
-				if nak.Rank.Priority >= priority {
+				// deny if the nak is equal or greater rank
+				if nak.Rank.Compare(maxRank) >= 0 {
 					return true
 				}
 			}
 		}
 	}
 	return false
-}
-
-func maxPriority(results []result.Result) int {
-	var p int
-	for i, r := range results {
-		if i == 0 || r.Rank.Priority > p {
-			p = r.Rank.Priority
-		}
-	}
-	return p
 }
 
 func removeExactVulnerabilitiesByNamespace(candidates result.Set) vulnerability.Criteria {

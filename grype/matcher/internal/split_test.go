@@ -280,6 +280,42 @@ func TestSet_SplitVulnerable_UnaffectedIsNeverAMatch(t *testing.T) {
 		require.Empty(t, vulnerable)
 	})
 
+	t.Run("an upstream nak does not deny a direct record at equal priority", func(t *testing.T) {
+		// the binary's own record outranks its source package's nak by match type
+		s := result.Set{"CVE-1": {
+			searchedResult("libssl3", "1.1-3", direct, record("CVE-1", nativeNS, ">= 0")),
+			searchedResult("openssl", "1.1-3", indirect, unaffectedRecord("CVE-1", nativeNS, ">= 0")),
+		}}
+
+		vulnerable, notVulnerable := SplitVulnerable(s, debVersion("1.1-3"))
+
+		require.Equal(t, []string{"libssl3"}, packageNamesOf(vulnerable["CVE-1"]))
+		require.Empty(t, notVulnerable, "the outranked nak is not reported as not vulnerable")
+	})
+
+	t.Run("a direct nak denies an upstream record at equal priority", func(t *testing.T) {
+		s := result.Set{"CVE-1": {
+			searchedResult("openssl", "1.1-3", indirect, record("CVE-1", nativeNS, ">= 0")),
+			searchedResult("libssl3", "1.1-3", direct, unaffectedRecord("CVE-1", nativeNS, ">= 0")),
+		}}
+
+		vulnerable, _ := SplitVulnerable(s, debVersion("1.1-3"))
+
+		require.Empty(t, vulnerable)
+	})
+
+	t.Run("a higher priority upstream nak denies a direct record", func(t *testing.T) {
+		// priority decides before match type
+		s := result.Set{"CVE-1": {
+			searchedResult("libssl3", "1.1-3", direct, record("CVE-1", nativeNS, ">= 0")),
+			searchedResult("openssl", "1.1-3", result.Rank{Priority: 10, MatchType: match.ExactIndirectMatch}, unaffectedRecord("CVE-1", streamNS, ">= 0")),
+		}}
+
+		vulnerable, _ := SplitVulnerable(s, debVersion("1.1-3"))
+
+		require.Empty(t, vulnerable)
+	})
+
 	t.Run("an unaffected record that does not cover the version denies nothing", func(t *testing.T) {
 		// an unaffected record satisfied by no version (the apk "< 0" shape is an affected row, see
 		// TestSet_SplitVulnerable_ApkNotAffectedRows)
