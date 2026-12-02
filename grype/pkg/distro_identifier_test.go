@@ -115,6 +115,18 @@ func TestApplyDistroIdentifiers(t *testing.T) {
 			},
 		},
 		{
+			// debian testing/sid set only VERSION_CODENAME; without it the distro would match every release
+			name:   "matching label keeps the codename when there is no version",
+			distro: distro.New(distro.Debian, "", "forky"),
+			sbom:   imageSBOM(map[string]string{"maintainer": "rapidfort"}),
+			want: func(t *testing.T, got *distro.Distro) {
+				require.NotNil(t, got)
+				assert.Equal(t, distro.RapidFortDebian, got.Type)
+				assert.Empty(t, got.Version)
+				assert.Equal(t, "forky", got.Codename)
+			},
+		},
+		{
 			name:   "matching label remaps rhel and leads id-like with the base distro",
 			distro: distro.New(distro.RedHat, "9.4", "", "fedora"),
 			sbom:   imageSBOM(map[string]string{"maintainer": "rapidfort"}),
