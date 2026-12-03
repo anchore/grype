@@ -13,7 +13,6 @@ import (
 
 	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/internal/log"
-	"github.com/anchore/syft/syft/format/syftjson"
 	"github.com/anchore/syft/syft/sbom"
 	"github.com/anchore/syft/syft/source"
 )
@@ -132,7 +131,7 @@ func readSBOMsFromTar(r io.Reader, config ProviderConfig, applyChannel func(*dis
 
 		log.WithFields("entry", hdr.Name, "size", hdr.Size).Debug("reading SBOM from Zarf package")
 
-		s, fmtID, ok := readSBOMEntry(sbomTar, hdr)
+		s, fmtID, sources, ok := readSBOMEntry(sbomTar, hdr)
 		if !ok {
 			continue
 		}
@@ -140,12 +139,7 @@ func readSBOMsFromTar(r io.Reader, config ProviderConfig, applyChannel func(*dis
 
 		d, _ := distroFromSBOM(s, config, applyChannel)
 
-		var enhancers []Enhancer
-		if fmtID != syftjson.ID {
-			enhancers = purlEnhancers(applyChannel)
-		}
-
-		packages := FromCollection(s.Artifacts.Packages, s.Relationships, config.SynthesisConfig, enhancers...)
+		packages := FromCollection(s.Artifacts.Packages, s.Relationships, config.SynthesisConfig, sbomPackageEnhancers(fmtID, sources, applyChannel)...)
 
 		allPackages = mergePackagesFromSBOM(allPackages, pkgIndex, packages, d, zarfSBOMSourceID(s, hdr.Name))
 
@@ -169,25 +163,25 @@ func readSBOMsFromTar(r io.Reader, config ProviderConfig, applyChannel func(*dis
 
 // readSBOMEntry reads and decodes a single SBOM entry from sboms.tar, logging
 // and returning ok=false if the entry should be skipped.
-func readSBOMEntry(sbomTar *tar.Reader, hdr *tar.Header) (s *sbom.SBOM, fmtID sbom.FormatID, ok bool) {
+func readSBOMEntry(sbomTar *tar.Reader, hdr *tar.Header) (s *sbom.SBOM, fmtID sbom.FormatID, sources trivySources, ok bool) {
 	if hdr.Size > maxSBOMEntryBytes {
 		log.WithFields("entry", hdr.Name, "size", hdr.Size, "max", maxSBOMEntryBytes).Debug("skipping SBOM entry in Zarf package: exceeds max entry size")
-		return nil, "", false
+		return nil, "", nil, false
 	}
 
 	buf, err := io.ReadAll(io.LimitReader(sbomTar, maxSBOMEntryBytes))
 	if err != nil {
 		log.WithFields("entry", hdr.Name, "error", err).Debug("failed to read SBOM entry in Zarf package")
-		return nil, "", false
+		return nil, "", nil, false
 	}
 
-	s, fmtID, err = readSBOM(bytes.NewReader(buf))
+	s, fmtID, sources, err = readSBOM(bytes.NewReader(buf))
 	if err != nil {
 		log.WithFields("entry", hdr.Name, "error", err).Debug("failed to decode SBOM entry in Zarf package")
-		return nil, "", false
+		return nil, "", nil, false
 	}
 
-	return s, fmtID, true
+	return s, fmtID, sources, true
 }
 
 // mergeSBOM adds artifacts from src into dst for downstream formatting.
