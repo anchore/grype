@@ -38,6 +38,15 @@ type DB struct {
 var _ vulnerability.Provider = &DB{}
 var _ vulnerability.EOLChecker = &DB{}
 
+var _ vulnerability.SearchRuleProvider = &DB{}
+
+func (db *DB) SearchRewrites(p grypePkg.Package, cs []vulnerability.Criteria) ([][]vulnerability.Criteria, bool) {
+	if rp, ok := db.provider.(vulnerability.SearchRuleProvider); ok {
+		return rp.SearchRewrites(p, cs)
+	}
+	return nil, false
+}
+
 // PackageSearchNames returns the package names to search for in the database.
 func (db *DB) PackageSearchNames(p grypePkg.Package) []string {
 	return db.provider.PackageSearchNames(p)
