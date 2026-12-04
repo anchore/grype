@@ -74,6 +74,11 @@ func (i IgnoreRelatedPackage) IgnoreMatch(m Match) []IgnoreRule {
 			return nil
 		}
 	}
+	// File-ownership overlap suppression applies to non-OS packages (e.g. language/binary packages)
+	// owned by an OS package, never to another OS package (such as across versions in --scope all-layers).
+	if i.RelationshipType == artifact.OwnershipByFileOverlapRelationship && pkg.IsOSPackage(m.Package) {
+		return nil
+	}
 	relatedPackages := m.Package.RelatedPackages[i.RelationshipType]
 	if relatedPackages == nil {
 		return nil

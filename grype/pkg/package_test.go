@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/packageurl-go"
@@ -1869,4 +1870,114 @@ func Test_distroFeedIsComprehensive(t *testing.T) {
 			assert.Equal(t, tt.want, distroFeedIsComprehensive(tt.dst))
 		})
 	}
+}
+
+func TestFromPackages_OwnershipByFileOverlap_OSPackagesAndForbiddenPaths(t *testing.T) {
+	newLocations := func(paths ...string) file.LocationSet {
+		locs := make([]file.Location, len(paths))
+		for i, p := range paths {
+			locs[i] = file.NewLocation(p)
+		}
+		return file.NewLocationSet(locs...)
+	}
+	newDeb := func(name, ver string, locs, owned []string) syftPkg.Package {
+		files := make([]syftPkg.DpkgFileRecord, len(owned))
+		for i, p := range owned {
+			files[i] = syftPkg.DpkgFileRecord{Path: p}
+		}
+		p := syftPkg.Package{
+			Name: name, Version: ver, Type: syftPkg.DebPkg,
+			Locations: newLocations(locs...),
+			Metadata:  syftPkg.DpkgDBEntry{Package: name, Version: ver, Files: files},
+		}
+		p.SetID()
+		return p
+	}
+	newRpm := func(name, ver, rel string, locs, owned []string) syftPkg.Package {
+		files := make([]syftPkg.RpmFileRecord, len(owned))
+		for i, p := range owned {
+			files[i] = syftPkg.RpmFileRecord{Path: p}
+		}
+		p := syftPkg.Package{
+			Name: name, Version: ver + "-" + rel, Type: syftPkg.RpmPkg,
+			Locations: newLocations(locs...),
+			Metadata:  syftPkg.RpmDBEntry{Name: name, Version: ver, Release: rel, Files: files},
+		}
+		p.SetID()
+		return p
+	}
+
+	t.Run("deb versions across layers sharing copyright and dpkg metadata do not overlap", func(t *testing.T) {
+		locs := []string{"/var/lib/dpkg/status", "/var/lib/dpkg/info/curl.md5sums", "/usr/share/doc/curl/copyright"}
+		owned := []string{"/usr/bin/curl", "/usr/share/doc/curl/copyright"}
+		pkgs := FromPackages([]syftPkg.Package{
+			newDeb("curl", "7.81.0-1ubuntu1.30", locs, owned),
+			newDeb("curl", "7.81.0-1", locs, owned),
+		}, nil, SynthesisConfig{})
+		require.Len(t, pkgs, 2)
+		for _, p := range pkgs {
+			assert.Empty(t, p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], "OS package %s@%s must not overlap", p.Name, p.Version)
+		}
+	})
+
+	t.Run("OS packages sharing a non-forbidden path do not create OS-to-OS overlap", func(t *testing.T) {
+		pkgs := FromPackages([]syftPkg.Package{
+			newRpm("curl", "7.76.1", "1.el9", []string{"/usr/bin/curl"}, []string{"/usr/bin/curl"}),
+			newRpm("curl", "7.76.1", "29.el9", []string{"/usr/bin/curl"}, []string{"/usr/bin/curl"}),
+		}, nil, SynthesisConfig{})
+		require.Len(t, pkgs, 2)
+		for _, p := range pkgs {
+			assert.Empty(t, p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], "OS package %s@%s must not overlap", p.Name, p.Version)
+		}
+	})
+
+	t.Run("forbidden OS DB and copyright paths do not create overlap even for non-OS packages", func(t *testing.T) {
+		forbiddenPaths := []string{
+			"/usr/share/doc/curl/copyright",
+			"usr/share/doc/curl/copyright",
+			"/var/lib/dpkg/status",
+			"/var/lib/dpkg/status.d/base",
+			"/var/lib/dpkg/info/curl:amd64.md5sums",
+			"/var/lib/rpm/Packages",
+			"/usr/lib/sysimage/rpm/rpmdb.sqlite",
+			"/lib/apk/db/installed",
+			"/var/lib/pacman/local/curl-8.0-1/desc",
+		}
+		for _, forbiddenPath := range forbiddenPaths {
+			t.Run(forbiddenPath, func(t *testing.T) {
+				owner := newDeb("owner-pkg", "1.0.0", nil, []string{forbiddenPath})
+				child := syftPkg.Package{Name: "child-bin", Version: "1.0.0", Type: syftPkg.BinaryPkg, Locations: newLocations(forbiddenPath)}
+				child.SetID()
+				pkgs := FromPackages([]syftPkg.Package{owner, child}, nil, SynthesisConfig{})
+				require.Len(t, pkgs, 2)
+				for _, p := range pkgs {
+					assert.Empty(t, p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], "forbidden path %q must not create overlap", forbiddenPath)
+				}
+			})
+		}
+	})
+
+	t.Run("OS package still owns non-OS package via real files without duplicating owner", func(t *testing.T) {
+		locs := []string{"/var/lib/dpkg/status", "/usr/share/doc/python3-packaging/copyright"}
+		pyFiles := []string{
+			"/usr/lib/python3/dist-packages/packaging-24.0.dist-info/METADATA",
+			"/usr/lib/python3/dist-packages/packaging-24.0.dist-info/RECORD",
+		}
+		debV1 := newDeb("python3-packaging", "24.0-1", locs, append([]string{"/usr/share/doc/python3-packaging/copyright"}, pyFiles...))
+		debV2 := newDeb("python3-packaging", "24.0-2", locs, []string{"/usr/share/doc/python3-packaging/copyright"})
+		pyPkg := syftPkg.Package{Name: "packaging", Version: "24.0", Type: syftPkg.PythonPkg, Locations: newLocations(pyFiles...)}
+		pyPkg.SetID()
+
+		pkgs := FromPackages([]syftPkg.Package{debV1, debV2, pyPkg}, nil, SynthesisConfig{})
+		byID := map[ID]*Package{}
+		for _, p := range pkgs {
+			byID[p.ID] = p
+		}
+		require.Len(t, byID, 3)
+		assert.Empty(t, byID[ID(debV1.ID())].RelatedPackages[artifact.OwnershipByFileOverlapRelationship])
+		assert.Empty(t, byID[ID(debV2.ID())].RelatedPackages[artifact.OwnershipByFileOverlapRelationship])
+		related := byID[ID(pyPkg.ID())].RelatedPackages[artifact.OwnershipByFileOverlapRelationship]
+		require.Len(t, related, 1)
+		assert.Equal(t, ID(debV1.ID()), related[0].ID)
+	})
 }
