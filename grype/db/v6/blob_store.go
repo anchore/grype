@@ -3,6 +3,7 @@ package v6
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,6 +11,9 @@ import (
 
 	"github.com/anchore/grype/internal/log"
 )
+
+// maxBlobIDsPerQuery bounds the number of bind parameters under SQLite's SQLITE_MAX_VARIABLE_NUMBER (32766)
+const maxBlobIDsPerQuery = 1000
 
 type blobable interface {
 	getBlobID() ID
@@ -73,9 +77,13 @@ func (s *blobStore) getBlobValues(ids ...ID) ([]Blob, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	var blobs []Blob
-	if err := s.db.Where("id IN ?", ids).Find(&blobs).Error; err != nil {
-		return nil, fmt.Errorf("failed to get blob values: %w", err)
+	blobs := make([]Blob, 0, len(ids))
+	for batchIDs := range slices.Chunk(ids, maxBlobIDsPerQuery) {
+		var batchBlobs []Blob
+		if err := s.db.Where("id IN ?", batchIDs).Find(&batchBlobs).Error; err != nil {
+			return nil, fmt.Errorf("failed to get blob values: %w", err)
+		}
+		blobs = append(blobs, batchBlobs...)
 	}
 	return blobs, nil
 }
@@ -97,7 +105,10 @@ func (s *blobStore) attachBlobValue(bs ...blobable) error {
 			continue
 		}
 
-		ids = append(ids, id)
+		// many blobables may share the same blob, only fetch each blob once
+		if _, ok := setterByID[id]; !ok {
+			ids = append(ids, id)
+		}
 		setterByID[id] = append(setterByID[id], b)
 	}
 
