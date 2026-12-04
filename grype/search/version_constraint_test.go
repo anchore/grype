@@ -116,6 +116,7 @@ func Test_ByFixedVersion(t *testing.T) {
 		version string
 		input   vulnerability.Vulnerability
 		matches bool
+		reason  string
 	}{
 		{
 			name:    "fixed version is lower",
@@ -172,6 +173,29 @@ func Test_ByFixedVersion(t *testing.T) {
 			},
 			matches: false,
 		},
+		{
+			name:    "unparseable fix version is not treated as fixed",
+			version: "1.1.0",
+			input: vulnerability.Vulnerability{
+				Fix: vulnerability.Fix{
+					Versions: []string{"not-a-version"},
+					State:    vulnerability.FixStateFixed,
+				},
+			},
+			matches: false,
+		},
+		{
+			name:    "unparseable fix version is skipped in favor of a valid one",
+			version: "1.1.0",
+			input: vulnerability.Vulnerability{
+				Fix: vulnerability.Fix{
+					Versions: []string{"not-a-version", "1.0.0"},
+					State:    vulnerability.FixStateFixed,
+				},
+			},
+			matches: true,
+			reason:  "fix version 1.0.0 is less than or equal to 1.1.0 (Semantic)",
+		},
 	}
 
 	for _, tt := range tests {
@@ -185,6 +209,9 @@ func Test_ByFixedVersion(t *testing.T) {
 				assert.NotEmpty(t, reason)
 			} else {
 				assert.Empty(t, reason)
+			}
+			if tt.reason != "" {
+				assert.Equal(t, tt.reason, reason)
 			}
 		})
 	}
