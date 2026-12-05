@@ -84,12 +84,51 @@ func TestTypeFromRelease(t *testing.T) {
 			want: Windows,
 		},
 		{
-			name: "empty result when no matches",
+			name: "empty result when release has no identifiers",
+			release: linux.Release{
+				VersionID: "8",
+			},
+			want: "",
+		},
+		{
+			name: "empty result when release only has whitespace identifiers",
+			release: linux.Release{
+				ID:        "   ",
+				IDLike:    []string{"  "},
+				Name:      "\t",
+				VersionID: "8",
+			},
+			want: "",
+		},
+		{
+			name: "preserve unknown release ID when no known mapping matches",
 			release: linux.Release{
 				ID:   "totally-unknown",
 				Name: "also-unknown",
 			},
-			want: "",
+			want: Type("totally-unknown"),
+		},
+		{
+			name: "preserve unknown release ID_LIKE when ID is empty",
+			release: linux.Release{
+				IDLike: []string{"custom-base"},
+				Name:   "also-unknown",
+			},
+			want: Type("custom-base"),
+		},
+		{
+			name: "preserve unknown release Name when ID and ID_LIKE are empty",
+			release: linux.Release{
+				Name: "also-unknown",
+			},
+			want: Type("also-unknown"),
+		},
+		{
+			name: "case-insensitive alias mapping for windows",
+			release: linux.Release{
+				ID: "Windows",
+			},
+			want: Windows,
 		},
 		{
 			name: "prefer ID over ID_LIKE",
