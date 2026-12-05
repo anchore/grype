@@ -25,7 +25,7 @@ inputs:
 runs:
   using: "composite"
   steps:
-    - uses: anchore/go-make/.github/actions/setup@cf465259f4c9f0b0b0bcb35164ede11f7dc6d9f6 # v0.9.6
+    - uses: anchore/go-make/.github/actions/setup@f46c76394cdf9fc0a56ae885ae74e583feae81b0 # v0.9.7-0.20261204014855-f46c76394cdf
       with:
         cache-key-prefix: ${{ inputs.cache-key-prefix }}
 
