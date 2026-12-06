@@ -30,7 +30,10 @@ func MatchPackageByLanguage(store vulnerability.Provider, p pkg.Package, matcher
 		found, err := provider.FindAll(
 			search.ByEcosystem(p.Language, p.Type),
 			search.ByPackageName(name),
-			OnlyQualifiedPackages(p),
+			// Qualifiers that scope a record by its database search name (for
+			// example exact-case Maven coordinates) must see the resolved name,
+			// while retaining all metadata from the scanned package.
+			OnlyQualifiedPackagesForSearch(p, name),
 			search.ByArchitecture(p.Arch),
 			OnlyNonWithdrawnVulnerabilities(),
 			search.WithPackage(searched),
@@ -66,7 +69,7 @@ func MatchPackageByEcosystemPackageName(vp vulnerability.Provider, p pkg.Package
 	applicable, err := provider.FindAll(
 		search.ByEcosystem(p.Language, p.Type),
 		search.ByPackageName(packageName),
-		OnlyQualifiedPackages(p),
+		OnlyQualifiedPackagesForSearch(p, packageName),
 		search.ByArchitecture(p.Arch),
 		OnlyNonWithdrawnVulnerabilities(),
 		search.WithPackage(searched),

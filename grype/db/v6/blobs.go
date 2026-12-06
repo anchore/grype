@@ -161,6 +161,11 @@ type PackageQualifiers struct {
 	// PlatformCPEs lists Common Platform Enumeration (CPE) identifiers for affected platforms.
 	PlatformCPEs []string `json:"platform_cpes,omitempty"`
 
+	// ExactName requires a case-sensitive package-name match. It is used for
+	// ecosystems such as Maven and Go where case-only name variants can refer
+	// to different packages even though the database package index is NOCASE.
+	ExactName *string `json:"exact_name,omitempty"`
+
 	// Architecture is the architecture of the affected package, copied from the source PURL's
 	// `arch` qualifier when present (e.g. "src", "x86_64") or set to a synthesized sentinel
 	// like "binary-no-arch-specified" when a binary RPM was disclosed without an explicit

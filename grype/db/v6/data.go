@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/anchore/grype/grype/internal/architecture"
+	internalecho "github.com/anchore/grype/grype/internal/echo"
 	"github.com/anchore/syft/syft/pkg"
 )
 
@@ -137,6 +138,10 @@ const (
 
 	// 6.1.11 introduced search rules; the rules seeded into a DB are those for clients from it on
 	afterSearchRules = ">= 6.1.11"
+
+	// 6.1.12 introduced Echo matching and ExactName qualifiers together. Older
+	// clients apply neither the Echo SearchRules nor their NAK records.
+	afterEchoSearchRules = ">= 6.1.12"
 )
 
 // rapidfortRPMDistros are the RapidFort rpm distros, each with the dist tag of its own releases' builds
@@ -210,12 +215,52 @@ func rapidfortRPMRules(applicable string) []SearchRule {
 	return rules
 }
 
+// echoLanguageSearchRules add private advisory ecosystems alongside the
+// package's normal upstream ecosystem. Regular and Frontier builds search
+// separate, complete advisory tracks. The transformer copies regular fixes
+// into the Frontier track, while Frontier-only fixes never enter the regular
+// track.
+func echoLanguageSearchRules(applicable string) []SearchRule {
+	ecosystems := []pkg.Type{
+		pkg.PythonPkg,
+		pkg.NpmPkg,
+		pkg.JavaPkg,
+		pkg.DotnetPkg,
+		pkg.GoModulePkg,
+	}
+	rules := make([]SearchRule, 0, 2*len(ecosystems))
+	for _, ecosystem := range ecosystems {
+		base := string(ecosystem)
+		rules = append(rules,
+			SearchRule{
+				Action:                    SearchRuleAdd,
+				ApplicableClientDBSchemas: applicable,
+				MatchEcosystem:            base,
+				MatchPackageVersion:       internalecho.RegularBuildVersionPattern,
+				ReplacementEcosystem:      internalecho.Ecosystem(base),
+				Priority:                  highPriority,
+			},
+			SearchRule{
+				Action:                    SearchRuleAdd,
+				ApplicableClientDBSchemas: applicable,
+				MatchEcosystem:            base,
+				MatchPackageVersion:       internalecho.FrontierBuildVersionPattern,
+				ReplacementEcosystem:      internalecho.FrontierEcosystem(base),
+				Priority:                  highPriority,
+			},
+		)
+	}
+	return rules
+}
+
 // KnownSearchRules are the search rules seeded into a newly built DB. A client applies them itself only
 // to a DB from 6.1.11 on whose table is missing or unreadable; a DB with the table is authoritative,
 // even when it has no rules, and an older DB gets none. Patterns are anchored, so partial matches need an explicit
 // `.*`.
 func KnownSearchRules() []SearchRule {
-	return append(rapidfortRPMRules(afterSearchRules), []SearchRule{
+	rules := rapidfortRPMRules(afterSearchRules)
+	rules = append(rules, echoLanguageSearchRules(afterEchoSearchRules)...)
+	return append(rules, []SearchRule{
 		// no rf- name rule for dpkg: rf- names appear in both streams
 		{Action: SearchRuleReplace, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortUbuntuDistro,
 			MatchEcosystem: debEcosystem, MatchPackageVersion: rapidfortDpkgRebuildMarker, ReplacementChannel: new("rf"), Priority: highestPriority},

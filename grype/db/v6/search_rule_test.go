@@ -13,6 +13,7 @@ import (
 	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/grype/pkg"
 	"github.com/anchore/grype/grype/search"
+	"github.com/anchore/grype/grype/version"
 	"github.com/anchore/grype/grype/vulnerability"
 	"github.com/anchore/grype/internal/log"
 	"github.com/anchore/syft/syft/cpe"
@@ -315,6 +316,31 @@ func TestKnownSearchRules_AllValid(t *testing.T) {
 	requireAllValid(t, KnownSearchRules())
 }
 
+func TestKnownSearchRules_EchoRequiresCompatibleClient(t *testing.T) {
+	var regularRuleCount, frontierRuleCount int
+	for _, rule := range KnownSearchRules() {
+		if !strings.HasPrefix(rule.ReplacementEcosystem, "echo-") {
+			continue
+		}
+		if strings.HasPrefix(rule.ReplacementEcosystem, "echo-frontier-") {
+			frontierRuleCount++
+		} else {
+			regularRuleCount++
+		}
+		require.Equal(t, afterEchoSearchRules, rule.ApplicableClientDBSchemas)
+	}
+	require.Equal(t, 5, regularRuleCount)
+	require.Equal(t, 5, frontierRuleCount)
+
+	allowed, err := clientSchemaAllows(afterEchoSearchRules, version.New("6.1.11", version.SemanticFormat))
+	require.NoError(t, err)
+	require.False(t, allowed, "clients before Echo and ExactName support must not apply Echo NAK rules")
+
+	allowed, err = clientSchemaAllows(afterEchoSearchRules, version.New("6.1.12", version.SemanticFormat))
+	require.NoError(t, err)
+	require.True(t, allowed)
+}
+
 // searchOf states the package a search is for: a name, a version, its OS and/or ecosystem.
 func searchOf(name, ver string, where ...any) pkg.Package {
 	p := pkg.Package{Name: name, Version: ver}
@@ -469,6 +495,79 @@ func TestVulnerabilityProvider_SearchRewrites_KnownRules(t *testing.T) { //nolin
 	)
 
 	tests := []rewriteCase{
+		{
+			name:   "Echo PyPI build adds the Echo advisory ecosystem",
+			search: nameSearch(searchOf("requests", "2.32.0+echo.1", syftPkg.PythonPkg)),
+			want: []searched{
+				base("", "requests").eco(string(syftPkg.PythonPkg)),
+				ruled("", "requests", 10).eco("echo-" + string(syftPkg.PythonPkg)),
+			},
+		},
+		{
+			name:   "Echo npm build adds the Echo advisory ecosystem",
+			search: nameSearch(searchOf("ejs", "3.1.9+echo.2", syftPkg.NpmPkg)),
+			want: []searched{
+				base("", "ejs").eco(string(syftPkg.NpmPkg)),
+				ruled("", "ejs", 10).eco("echo-" + string(syftPkg.NpmPkg)),
+			},
+		},
+		{
+			name:   "Echo Maven build adds the Echo advisory ecosystem",
+			search: nameSearch(searchOf("org.springframework:spring-web", "5.3.39+echo.1", syftPkg.JavaPkg)),
+			want: []searched{
+				base("", "org.springframework:spring-web").eco(string(syftPkg.JavaPkg)),
+				ruled("", "org.springframework:spring-web", 10).eco("echo-" + string(syftPkg.JavaPkg)),
+			},
+		},
+		{
+			name:   "Echo NuGet build adds the Echo advisory ecosystem",
+			search: nameSearch(searchOf("Newtonsoft.Json", "13.0.3+echo.1", syftPkg.DotnetPkg)),
+			want: []searched{
+				base("", "Newtonsoft.Json").eco(string(syftPkg.DotnetPkg)),
+				ruled("", "Newtonsoft.Json", 10).eco("echo-" + string(syftPkg.DotnetPkg)),
+			},
+		},
+		{
+			name:   "Echo Go build adds the Echo advisory ecosystem",
+			search: nameSearch(searchOf("golang.org/x/net", "v0.55.0+echo.1", syftPkg.GoModulePkg)),
+			want: []searched{
+				base("", "golang.org/x/net").eco(string(syftPkg.GoModulePkg)),
+				ruled("", "golang.org/x/net", 10).eco("echo-" + string(syftPkg.GoModulePkg)),
+			},
+		},
+		{
+			name:   "Frontier build searches its complete Frontier advisory track",
+			search: nameSearch(searchOf("ejs", "3.1.9+echo.2.frntr.1", syftPkg.NpmPkg)),
+			want: []searched{
+				base("", "ejs").eco(string(syftPkg.NpmPkg)),
+				ruled("", "ejs", 10).eco("echo-frontier-" + string(syftPkg.NpmPkg)),
+			},
+		},
+		{
+			name:   "unrecognized metadata after the Echo build is not routed",
+			search: nameSearch(searchOf("ejs", "3.1.9+echo.2.other.1", syftPkg.NpmPkg)),
+			want:   []searched{base("", "ejs").eco(string(syftPkg.NpmPkg))},
+		},
+		{
+			name:   "Frontier marker is case-sensitive",
+			search: nameSearch(searchOf("ejs", "3.1.9+echo.2.Frntr.1", syftPkg.NpmPkg)),
+			want:   []searched{base("", "ejs").eco(string(syftPkg.NpmPkg))},
+		},
+		{
+			name:   "plain upstream package does not search Echo advisories",
+			search: nameSearch(searchOf("ejs", "3.1.9", syftPkg.NpmPkg)),
+			want:   []searched{base("", "ejs").eco(string(syftPkg.NpmPkg))},
+		},
+		{
+			name:   "Echo prefix without a numeric segment does not match",
+			search: nameSearch(searchOf("ejs", "3.1.9+echo.1foo", syftPkg.NpmPkg)),
+			want:   []searched{base("", "ejs").eco(string(syftPkg.NpmPkg))},
+		},
+		{
+			name:   "Echo marker is case-sensitive",
+			search: nameSearch(searchOf("ejs", "3.1.9+Echo.1", syftPkg.NpmPkg)),
+			want:   []searched{base("", "ejs").eco(string(syftPkg.NpmPkg))},
+		},
 		{
 			name:   "rapidfort-redhat rf rebuild marker",
 			search: nameSearch(searchOf("curl", "7.76.1-29.el9.rf.1", rfRedhat, rpm)),

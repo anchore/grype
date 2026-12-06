@@ -1,0 +1,215 @@
+{
+  "identifier": "echo-language-e2e",
+  "item": {
+    "schema_version": "1.7.5",
+    "id": "ECHO-1111-2222-3333",
+    "modified": "2026-12-01T00:00:00Z",
+    "published": "2026-12-01T00:00:00Z",
+    "upstream": [
+      "CVE-2026-9001"
+    ],
+    "affected": [
+      {
+        "package": {
+          "ecosystem": "Echo:PyPI",
+          "name": "requests",
+          "purl": "pkg:pypi/requests"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "2.32.0+echo.3"
+              }
+            ]
+          },
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "2.32.0+echo.1.frntr.1"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "package": {
+          "ecosystem": "Echo:npm",
+          "name": "ejs",
+          "purl": "pkg:npm/ejs"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "3.1.9+echo.3"
+              }
+            ]
+          },
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "3.1.9+echo.1.frntr.1"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "package": {
+          "ecosystem": "Echo:Maven",
+          "name": "org.springframework:spring-web",
+          "purl": "pkg:maven/org.springframework/spring-web"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "5.3.39+echo.3"
+              }
+            ]
+          },
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "5.3.39+echo.1.frntr.1"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "package": {
+          "ecosystem": "Echo:Maven",
+          "name": "org.springframework:Spring-Web",
+          "purl": "pkg:maven/org.springframework/Spring-Web"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "5.3.39+echo.1"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "package": {
+          "ecosystem": "Echo:NuGet",
+          "name": "Newtonsoft.Json",
+          "purl": "pkg:nuget/Newtonsoft.Json"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "13.0.3+echo.3"
+              }
+            ]
+          },
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "13.0.3+echo.1.frntr.1"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "package": {
+          "ecosystem": "Echo:Go",
+          "name": "golang.org/x/net",
+          "purl": "pkg:golang/golang.org/x/net"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "v0.55.0+echo.3"
+              }
+            ]
+          },
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "v0.55.0+echo.1.frntr.1"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "package": {
+          "ecosystem": "Echo:Go",
+          "name": "golang.org/x/Net",
+          "purl": "pkg:golang/golang.org/x/Net"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "v0.55.0+echo.1"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "database_specific": {
+      "anchore": {
+        "record_type": "advisory"
+      }
+    }
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/osv/schema-1.7.5.json"
+}

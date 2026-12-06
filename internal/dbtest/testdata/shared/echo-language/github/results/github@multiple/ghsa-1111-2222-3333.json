@@ -1,0 +1,68 @@
+{
+  "identifier": "github:multiple/ghsa-1111-2222-3333",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-9001"
+      ],
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "ecosystem": "pypi",
+          "identifier": "2.32.1",
+          "name": "requests",
+          "namespace": "github:python",
+          "range": "<= 2.32.0"
+        },
+        {
+          "ecosystem": "npm",
+          "identifier": "3.1.10",
+          "name": "ejs",
+          "namespace": "github:npm",
+          "range": "<= 3.1.9"
+        },
+        {
+          "ecosystem": "maven",
+          "identifier": "5.3.40",
+          "name": "org.springframework:spring-web",
+          "namespace": "github:java",
+          "range": "<= 5.3.39"
+        },
+        {
+          "ecosystem": "nuget",
+          "identifier": "13.0.4",
+          "name": "Newtonsoft.Json",
+          "namespace": "github:nuget",
+          "range": "<= 13.0.3"
+        },
+        {
+          "ecosystem": "go",
+          "identifier": "0.56.0",
+          "name": "golang.org/x/net",
+          "namespace": "github:go",
+          "range": "<= 0.55.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-9001"
+        ]
+      },
+      "Severity": "High",
+      "Summary": "Synthetic matching advisory for Echo language E2E tests",
+      "ghsaId": "GHSA-1111-2222-3333",
+      "namespace": "github:multiple",
+      "published": "2026-12-01T00:00:00Z",
+      "references": [
+        {
+          "url": "https://github.com/advisories/GHSA-1111-2222-3333"
+        }
+      ],
+      "updated": "2026-12-01T00:00:00Z",
+      "url": "https://github.com/advisories/GHSA-1111-2222-3333",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

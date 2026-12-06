@@ -24,7 +24,7 @@ const (
 	Revision = 1
 
 	// Addition indicates how many changes have been introduced that are compatible with all historical data
-	Addition = 11
+	Addition = 12
 
 	// v6 model changelog:
 	// 6.0.0: Initial version 🎉
@@ -63,6 +63,9 @@ const (
 	//         source. Not surfaced in vulnerability.Metadata or scan output; readable only via
 	//         Reader.GetSsvcs.
 	// 6.1.11: Add SearchRule table (search_rules): data-defined rules that rewrite how a package is searched
+	// 6.1.12: Add Echo language advisory matching through SearchRules, Echo build ordering,
+	//         separate Frontier routing, upstream base-version lookup, and ExactName package
+	//         qualifiers for case-sensitive ecosystems
 )
 
 const (
