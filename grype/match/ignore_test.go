@@ -1363,3 +1363,54 @@ func TestShouldIgnore(t *testing.T) {
 		})
 	}
 }
+
+func TestIgnoreRelatedPackage_OSPackageNotSuppressedByOverlap(t *testing.T) {
+	const testVulnID = "CVE-2022-22576"
+	patchedDebID := pkg.ID("deb-curl-patched")
+	vuln := vulnerability.Vulnerability{
+		Reference: vulnerability.Reference{ID: testVulnID, Namespace: "ubuntu:distro:ubuntu:22.04"},
+	}
+	overlapFilter := IgnoreRelatedPackage{
+		Reason:           ignorereasons.DistroFixed,
+		RelationshipType: artifact.OwnershipByFileOverlapRelationship,
+		VulnerabilityID:  testVulnID,
+		RelatedPackageID: patchedDebID,
+	}
+	makeMatch := func(id string, pkgType, ownerType syftPkg.Type, rel artifact.RelationshipType) Match {
+		return Match{
+			Vulnerability: vuln,
+			Package: pkg.Package{
+				ID: pkg.ID(id), Name: "curl", Version: "7.81.0-1", Type: pkgType,
+				RelatedPackages: map[artifact.RelationshipType][]*pkg.Package{
+					rel: {{ID: patchedDebID, Name: "curl", Version: "7.81.0-1ubuntu1.30", Type: ownerType}},
+				},
+			},
+		}
+	}
+
+	for _, osType := range []syftPkg.Type{syftPkg.DebPkg, syftPkg.RpmPkg, syftPkg.ApkPkg, syftPkg.AlpmPkg, syftPkg.PortagePkg, syftPkg.KbPkg} {
+		t.Run("does not suppress "+string(osType)+" via overlap", func(t *testing.T) {
+			assert.Empty(t, overlapFilter.IgnoreMatch(makeMatch("vuln-"+string(osType), osType, osType, artifact.OwnershipByFileOverlapRelationship)))
+		})
+	}
+
+	for _, pkgType := range []syftPkg.Type{syftPkg.PythonPkg, syftPkg.GoModulePkg, syftPkg.BinaryPkg, syftPkg.NpmPkg} {
+		t.Run("still suppresses "+string(pkgType)+" via overlap", func(t *testing.T) {
+			rules := overlapFilter.IgnoreMatch(makeMatch("child-"+string(pkgType), pkgType, syftPkg.DebPkg, artifact.OwnershipByFileOverlapRelationship))
+			if assert.Len(t, rules, 1) {
+				assert.Equal(t, ignorereasons.DistroFixed, rules[0].Reason)
+				assert.Equal(t, testVulnID, rules[0].Vulnerability)
+			}
+		})
+	}
+
+	t.Run("does not affect non-overlap relationships on OS packages", func(t *testing.T) {
+		containsFilter := IgnoreRelatedPackage{
+			Reason:           "contains-rule",
+			RelationshipType: artifact.ContainsRelationship,
+			VulnerabilityID:  testVulnID,
+			RelatedPackageID: patchedDebID,
+		}
+		assert.Len(t, containsFilter.IgnoreMatch(makeMatch("vuln-deb", syftPkg.DebPkg, syftPkg.DebPkg, artifact.ContainsRelationship)), 1)
+	})
+}

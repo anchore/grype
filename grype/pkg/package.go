@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bmatcuk/doublestar/v4"
+
 	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/grype/internal/rootio"
 	"github.com/anchore/grype/internal/log"
@@ -183,21 +185,7 @@ func FromPackages(syftPkgs []syftPkg.Package, relationships []artifact.Relations
 
 	// recreate overlap-by-file-ownership based on owned files for SBOMs without these relationships
 	if !hasOverlapRelationships && len(ownedLocations) > 0 {
-		for _, p := range pkgs {
-			for _, loc := range p.Locations.ToUnorderedSlice() {
-				if contained, ok := ownedLocations[loc.RealPath]; ok {
-					for _, ownerPackage := range contained {
-						if ownerPackage == p {
-							continue
-						}
-						if p.RelatedPackages == nil {
-							p.RelatedPackages = map[artifact.RelationshipType][]*Package{}
-						}
-						p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship] = append(p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], ownerPackage)
-					}
-				}
-			}
-		}
+		recreateOwnershipByFileOverlap(pkgs, ownedLocations)
 	}
 
 	return pkgs
@@ -265,7 +253,7 @@ func excludePackage(p *Package, parent *Package) bool {
 	// for distros that have a comprehensive feed. That is, distros that list
 	// vulnerabilities that aren't fixed. Otherwise, the child package might
 	// be needed for matching.
-	if distroFeedIsComprehensive(parent.Distro) && isOSPackage(parent) && !isOSPackage(p) {
+	if distroFeedIsComprehensive(parent.Distro) && IsOSPackage(parent) && !IsOSPackage(p) {
 		return true
 	}
 
@@ -322,9 +310,76 @@ var comprehensiveDistros = []distro.Type{
 	distro.Ubuntu,
 }
 
-func isOSPackage(p *Package) bool {
+// altRpmDBGlob matches RPM DB locations introduced in Fedora 36+.
+// Kept aligned with Syft's internal/relationship/by_file_ownership.go.
+const altRpmDBGlob = "**/rpm/{Packages,Packages.db,rpmdb.sqlite}"
+
+// globsForbiddenFromBeingOwned lists paths that must not establish file-ownership overlap
+// relationships (OS package databases and shared Debian copyright docs).
+// Based on Syft's internal/relationship/by_file_ownership.go, intentionally broader
+// where noted to cover additional OS metadata paths in Grype's overlap synthesis.
+var globsForbiddenFromBeingOwned = []string{
+	syftPkg.AlpmDBGlob,
+	syftPkg.ApkDBGlob,
+	// Intentionally broader than syft v1.57.2's syftPkg.DpkgDBGlob ("**/var/lib/dpkg/{status,status.d/**}")
+	// to also exclude /var/lib/dpkg/info/** metadata files.
+	"**/var/lib/dpkg/**",
+	syftPkg.RpmDBGlob,
+	altRpmDBGlob,
+	"**/usr/share/doc/**/copyright",
+}
+
+func recreateOwnershipByFileOverlap(pkgs []*Package, ownedLocations map[string][]*Package) {
+	for _, p := range pkgs {
+		pIsOS := IsOSPackage(p)
+		for _, loc := range p.Locations.ToUnorderedSlice() {
+			if loc.RealPath == "" {
+				continue
+			}
+			contained, ok := ownedLocations[loc.RealPath]
+			if !ok {
+				continue
+			}
+			if isForbiddenOwnershipPath(loc.RealPath) {
+				delete(ownedLocations, loc.RealPath)
+				continue
+			}
+			for _, ownerPackage := range contained {
+				if ownerPackage == p || (pIsOS && IsOSPackage(ownerPackage)) {
+					continue
+				}
+				if p.RelatedPackages == nil {
+					p.RelatedPackages = map[artifact.RelationshipType][]*Package{}
+				}
+				if !slices.Contains(p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], ownerPackage) {
+					p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship] = append(p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], ownerPackage)
+				}
+			}
+		}
+	}
+}
+
+func isForbiddenOwnershipPath(path string) bool {
+	for _, glob := range globsForbiddenFromBeingOwned {
+		matched, err := doublestar.Match(glob, path)
+		if err != nil {
+			log.WithFields("glob", glob, "path", path, "error", err).Trace("failed to match ownership exclusion glob")
+			continue
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
+// IsOSPackage reports whether p is an operating-system package managed by a distro package manager.
+func IsOSPackage(p *Package) bool {
+	if p == nil {
+		return false
+	}
 	switch p.Type {
-	case syftPkg.DebPkg, syftPkg.RpmPkg, syftPkg.PortagePkg, syftPkg.AlpmPkg, syftPkg.ApkPkg:
+	case syftPkg.DebPkg, syftPkg.RpmPkg, syftPkg.PortagePkg, syftPkg.AlpmPkg, syftPkg.ApkPkg, syftPkg.KbPkg:
 		return true
 	default:
 		return false
