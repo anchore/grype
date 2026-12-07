@@ -2,6 +2,8 @@ package nvd
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +11,9 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anchore/go-logger"
+	"github.com/anchore/go-logger/adapter/discard"
+	logrusadapter "github.com/anchore/go-logger/adapter/logrus"
 	"github.com/anchore/grype/grype/db/data"
 	"github.com/anchore/grype/grype/db/internal/provider/unmarshal"
 	"github.com/anchore/grype/grype/db/internal/provider/unmarshal/nvd"
@@ -16,6 +21,7 @@ import (
 	db "github.com/anchore/grype/grype/db/v6"
 	v6 "github.com/anchore/grype/grype/db/v6"
 	"github.com/anchore/grype/grype/db/v6/build/transformers"
+	"github.com/anchore/grype/internal/log"
 )
 
 var (
@@ -3353,6 +3359,131 @@ func TestTransform_withCNAIndexSuppressed(t *testing.T) {
 			require.Empty(t, cpes)
 			require.Empty(t, pkgs)
 			require.Equal(t, tt.want, vuln.BlobValue.Modifications)
+		})
+	}
+}
+
+// captureWarnings sends warn logs to a file for the rest of the test, and returns a func reading it.
+func captureWarnings(t *testing.T) func() string {
+	t.Helper()
+	// not t.TempDir: the logrus adapter never closes its file, and Windows cannot remove an open file
+	dir, err := os.MkdirTemp("", "nvd-warnings")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	logFile := filepath.Join(dir, "log.txt")
+	l, err := logrusadapter.New(logrusadapter.Config{FileLocation: logFile, Level: logger.WarnLevel})
+	require.NoError(t, err)
+	log.Set(l)
+	t.Cleanup(func() { log.Set(discard.New()) })
+	return func() string {
+		b, err := os.ReadFile(logFile)
+		require.NoError(t, err)
+		return string(b)
+	}
+}
+
+// transformCPEs transforms an NVD record, with the CVE 5 record of the same CVE in the index when withIndex is set,
+// and returns the vulnerability and its CPE rows.
+func transformCPEs(t *testing.T, cve string, withIndex bool) (*db.VulnerabilityHandle, []db.AffectedCPEHandle) {
+	t.Helper()
+	cfg := defaultConfig()
+	if withIndex {
+		cfg.CNA = newTestIndex(t, cve)
+	}
+	vulns := loadFixture(t, "testdata/cna/nvd/"+cve+".json")
+	require.Len(t, vulns, 1)
+	entries, err := Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	re, ok := entries[0].Data.(transformers.RelatedEntries)
+	require.True(t, ok)
+	var cpes []db.AffectedCPEHandle
+	for _, r := range re.Related {
+		if h, ok := r.(db.AffectedCPEHandle); ok {
+			cpes = append(cpes, h)
+		}
+	}
+	return re.VulnerabilityHandle, cpes
+}
+
+// the CVE keeps exactly its NVD CPE rows, platform qualifiers and fix dates included, when the anchoreadp vulnerable
+// matches equal NVD's, or when they differ and one of them has a bound that cannot be used
+func TestTransform_withCNAIndexKeepsNVDRows(t *testing.T) {
+	tests := []struct {
+		name string
+		cve  string
+		// wantWarning is what the one warning naming the CVE holds, or nil when no warning names it
+		wantWarning []string
+		// check is a property of the NVD rows that the anchoreadp rows lack
+		check func(t *testing.T, cpes []db.AffectedCPEHandle)
+	}{
+		{
+			// both name google:chrome < 62.0.3202.74, and only NVD's runs on chrome_os
+			name: "equal vulnerable matches keep NVD's running-on node",
+			cve:  "CVE-2017-15402",
+			check: func(t *testing.T, cpes []db.AffectedCPEHandle) {
+				require.Len(t, cpes, 1)
+				require.NotNil(t, cpes[0].BlobValue.Qualifiers)
+				require.Equal(t, []string{"cpe:2.3:o:google:chrome_os:*:*:*:*:*:*:*:*"}, cpes[0].BlobValue.Qualifiers.PlatformCPEs)
+			},
+		},
+		{
+			// anchoreadp names palo_alto_networks:globalprotect_app with build numbers in its upper bounds, and NVD
+			// enumerates paloaltonetworks:globalprotect versions
+			name: "differing vulnerable matches with an anchoreadp bound that cannot be used",
+			cve:  "CVE-2026-0295",
+			wantWarning: []string{
+				"6.3.3-h14 (6.3.3-1121)",
+				"version bound holds characters other than letters, digits and . _ + -",
+				"refused=52",
+			},
+		},
+		{
+			// both name the same five ashlar products with versionEndExcluding "12 sp2 build (1204.200)"
+			name: "equal vulnerable matches with a bound that cannot be used on both sides",
+			cve:  "CVE-2023-39943",
+			check: func(t *testing.T, cpes []db.AffectedCPEHandle) {
+				require.Len(t, cpes, 5)
+				for _, h := range cpes {
+					for _, r := range h.BlobValue.Ranges {
+						require.NotNil(t, r.Fix)
+						require.NotNil(t, r.Fix.Detail)
+						require.NotNil(t, r.Fix.Detail.Available)
+						require.NotNil(t, r.Fix.Detail.Available.Date)
+						require.Equal(t, "2025-09-04", r.Fix.Detail.Available.Date.Format("2006-01-02"), h.CPE.String())
+					}
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.cve, func(t *testing.T) {
+			warnings := captureWarnings(t)
+			vuln, cpes := transformCPEs(t, tt.cve, true)
+			_, nvdCPEs := transformCPEs(t, tt.cve, false)
+
+			require.Equal(t, nvdCPEs, cpes)
+			for _, m := range vuln.BlobValue.Modifications {
+				require.NotContains(t, m.Changes, "replaced NVD configurations with anchoreadp cpeApplicability")
+			}
+			if tt.check != nil {
+				tt.check(t, cpes)
+			}
+
+			var naming []string
+			for _, line := range strings.Split(warnings(), "\n") {
+				if strings.Contains(line, tt.cve) {
+					naming = append(naming, line)
+				}
+			}
+			if tt.wantWarning == nil {
+				require.Empty(t, naming)
+				return
+			}
+			require.Len(t, naming, 1)
+			for _, s := range tt.wantWarning {
+				require.Contains(t, naming[0], s)
+			}
 		})
 	}
 }
