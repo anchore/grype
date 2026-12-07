@@ -12,8 +12,8 @@ import (
 	"github.com/anchore/grype/internal/log"
 )
 
-// maxBlobIDsPerQuery bounds the number of bind parameters under SQLite's SQLITE_MAX_VARIABLE_NUMBER (32766)
-const maxBlobIDsPerQuery = 1000
+// maxIDsPerQuery bounds the number of bind parameters under SQLite's SQLITE_MAX_VARIABLE_NUMBER (32766)
+const maxIDsPerQuery = 1000
 
 type blobable interface {
 	getBlobID() ID
@@ -78,7 +78,7 @@ func (s *blobStore) getBlobValues(ids ...ID) ([]Blob, error) {
 		return nil, nil
 	}
 	blobs := make([]Blob, 0, len(ids))
-	for batchIDs := range slices.Chunk(ids, maxBlobIDsPerQuery) {
+	for batchIDs := range slices.Chunk(ids, maxIDsPerQuery) {
 		var batchBlobs []Blob
 		if err := s.db.Where("id IN ?", batchIDs).Find(&batchBlobs).Error; err != nil {
 			return nil, fmt.Errorf("failed to get blob values: %w", err)
