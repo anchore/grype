@@ -1,0 +1,162 @@
+{
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/osv/schema-1.7.0.json",
+  "identifier": "chainguard:rolling/CGA-fqr2-68mp-57xv",
+  "item": {
+    "published": "2025-11-06T01:41:16Z",
+    "modified": "2026-01-07T00:00:00Z",
+    "schema_version": "1.7.5",
+    "id": "CGA-fqr2-68mp-57xv",
+    "severity": [
+      {
+        "type": "CVSS_V4",
+        "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N/E:P"
+      }
+    ],
+    "upstream": [
+      "CVE-2025-11840",
+      "GHSA-jp92-pqpq-f69p"
+    ],
+    "references": [
+      {
+        "type": "WEB",
+        "url": "https://www.gnu.org/"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://vuldb.com/?id.328775"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://vuldb.com/?submit.661281"
+      },
+      {
+        "type": "REPORT",
+        "url": "https://sourceware.org/bugzilla/show_bug.cgi?id=33455"
+      },
+      {
+        "type": "REPORT",
+        "url": "https://vuldb.com/?ctiid.328775"
+      },
+      {
+        "type": "EVIDENCE",
+        "url": "https://sourceware.org/bugzilla/attachment.cgi?id=16351"
+      },
+      {
+        "type": "WEB",
+        "url": "https://cert-portal.siemens.com/productcert/html/ssa-082556.html"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://github.com/CVEProject/cvelistV5/tree/main/cves/2025/11xxx/CVE-2025-11840.json"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-11840"
+      },
+      {
+        "type": "FIX",
+        "url": "https://sourceware.org/bugzilla/attachment.cgi?id=16357"
+      }
+    ],
+    "affected": [
+      {
+        "package": {
+          "ecosystem": "Chainguard",
+          "name": "binutils",
+          "purl": "pkg:apk/chainguard/binutils?arch=aarch64"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "2.45.1-r1"
+              }
+            ],
+            "database_specific": {
+              "anchore": {
+                "fixes": [
+                  {
+                    "version": "2.45.1-r1",
+                    "date": "2025-11-06",
+                    "kind": "advisory"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "database_specific": {
+          "chainguard": {
+            "applies_to_subpackages": false
+          }
+        },
+        "ecosystem_specific": {
+          "components": [
+            {
+              "component_name": "binutils",
+              "component_version": "2.45-r3",
+              "component_type": "apk",
+              "component_location": "/.PKGINFO",
+              "component_purl": "pkg:apk/binutils@2.45-r3",
+              "latest_event_status": "fixed",
+              "latest_event_timestamp": "2025-11-11T22:33:37Z"
+            }
+          ]
+        }
+      },
+      {
+        "package": {
+          "ecosystem": "Wolfi",
+          "name": "binutils",
+          "purl": "pkg:apk/wolfi/binutils?arch=aarch64"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "2.45.1-r1"
+              }
+            ],
+            "database_specific": {
+              "anchore": {
+                "fixes": [
+                  {
+                    "version": "2.45.1-r1",
+                    "date": "2025-11-06",
+                    "kind": "advisory"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "database_specific": {
+          "chainguard": {
+            "applies_to_subpackages": false
+          }
+        },
+        "ecosystem_specific": {
+          "components": [
+            {
+              "component_name": "binutils",
+              "component_version": "2.45-r3",
+              "component_type": "apk",
+              "component_location": "/.PKGINFO",
+              "component_purl": "pkg:apk/binutils@2.45-r3",
+              "latest_event_status": "fixed",
+              "latest_event_timestamp": "2025-11-11T22:33:37Z"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

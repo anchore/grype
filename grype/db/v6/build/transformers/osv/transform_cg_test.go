@@ -17,12 +17,13 @@ import (
 // chainguardOS / wolfiOS are small constructors used by TestChainguardTransform
 // to keep expected AffectedPackageHandle entries readable. Each ecosystem gets
 // its own OS row (Name == ReleaseID == lowercased ecosystem) with a shared
-// LabelVersion of "rolling".
+// LabelVersion of "cga", which keeps CGA-sourced data apart from the secdb data
+// the same provider writes under the "rolling" label.
 func chainguardOS() *db.OperatingSystem {
 	return &db.OperatingSystem{
 		Name:         "chainguard",
 		ReleaseID:    "chainguard",
-		LabelVersion: "rolling",
+		LabelVersion: "cga",
 	}
 }
 
@@ -30,7 +31,7 @@ func wolfiOS() *db.OperatingSystem {
 	return &db.OperatingSystem{
 		Name:         "wolfi",
 		ReleaseID:    "wolfi",
-		LabelVersion: "rolling",
+		LabelVersion: "cga",
 	}
 }
 
@@ -758,7 +759,7 @@ func TestCgGetQualifiers(t *testing.T) {
 // TestCgOperatingSystem covers the ecosystem → OperatingSystem mapping. CGA
 // records carry per-affected-row ecosystem strings ("Chainguard" / "Wolfi");
 // each maps to its own OS row (Name == ReleaseID == lowercased ecosystem) with
-// a shared LabelVersion of "rolling". Any
+// a shared LabelVersion of "cga" to keep it apart from "rolling" secdb data. Any
 // other ecosystem (lowercased variants, unrecognized strings, empty) must
 // return nil so the caller leaves OperatingSystem unset on the
 // AffectedPackageHandle.
@@ -769,21 +770,21 @@ func TestCgOperatingSystem(t *testing.T) {
 		want      *db.OperatingSystem
 	}{
 		{
-			name:      "Chainguard maps to lowercase OS with rolling label",
+			name:      "Chainguard maps to lowercase OS with cga label",
 			ecosystem: "Chainguard",
 			want: &db.OperatingSystem{
 				Name:         "chainguard",
 				ReleaseID:    "chainguard",
-				LabelVersion: "rolling",
+				LabelVersion: "cga",
 			},
 		},
 		{
-			name:      "Wolfi maps to lowercase OS with rolling label",
+			name:      "Wolfi maps to lowercase OS with cga label",
 			ecosystem: "Wolfi",
 			want: &db.OperatingSystem{
 				Name:         "wolfi",
 				ReleaseID:    "wolfi",
-				LabelVersion: "rolling",
+				LabelVersion: "cga",
 			},
 		},
 		{

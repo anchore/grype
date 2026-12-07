@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/anchore/grype/grype/internal/ignorereasons"
 	"github.com/anchore/grype/grype/match"
@@ -71,7 +72,7 @@ func (m *Matcher) Match(vp vulnerability.Provider, p pkg.Package) ([]match.Match
 	ignores := slices.Concat(
 		cpeIgnores,
 		nakIgnores,
-		internal.OwnershipIgnores(p, ignorereasons.DistroFixed, allFixed.Vulnerabilities()...),
+		internal.OwnershipIgnores(p, ignorereasons.DistroFixed, withoutAdvisoryRefs(allFixed.Vulnerabilities())...),
 	)
 
 	return vulnerable.ToMatches(p), ignores, nil
@@ -127,7 +128,7 @@ func (m *Matcher) nakIgnores(vp vulnerability.Provider, p pkg.Package) ([]match.
 		naks = naks.Merge(upstreamNaks)
 	}
 
-	return internal.OwnershipIgnores(p, ignorereasons.DistroNAK, naks.Vulnerabilities()...), nil
+	return internal.OwnershipIgnores(p, ignorereasons.DistroNAK, withoutAdvisoryRefs(naks.Vulnerabilities())...), nil
 }
 
 // cpeResults finds NVD (CPE-indexed) results for the package itself and for each of its
@@ -185,4 +186,23 @@ func stripFixState(s result.Set) result.Set {
 		}
 		r.Vulnerabilities = vulns
 	})
+}
+
+// withoutAdvisoryRefs drops related Chainguard advisory (CGA) ids from records about to become ownership
+// ignores. A Chainguard OSV row relates its own CGA so a finding can show which advisories made it, but no
+// record is found under a CGA id it only relates (a record without an upstream id is named after its CGA,
+// and its ID is kept), so an ignore for one would never apply.
+func withoutAdvisoryRefs(vulns []vulnerability.Vulnerability) []vulnerability.Vulnerability {
+	out := make([]vulnerability.Vulnerability, len(vulns))
+	for i, v := range vulns {
+		if slices.ContainsFunc(v.RelatedVulnerabilities, isAdvisoryRef) {
+			v.RelatedVulnerabilities = slices.DeleteFunc(slices.Clone(v.RelatedVulnerabilities), isAdvisoryRef)
+		}
+		out[i] = v
+	}
+	return out
+}
+
+func isAdvisoryRef(r vulnerability.Reference) bool {
+	return len(r.ID) > len("CGA-") && strings.EqualFold(r.ID[:len("CGA-")], "CGA-")
 }

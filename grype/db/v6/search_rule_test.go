@@ -1337,7 +1337,7 @@ func TestApplicableSearchRules_ClientSchema(t *testing.T) {
 	}
 
 	var names []string
-	for _, r := range applicableSearchRules(rows, nil) {
+	for _, r := range applicableSearchRules(rows, nil, currentClientVersion()) {
 		names = append(names, r.MatchDistroName)
 	}
 	assert.Equal(t, []string{"a", "c"}, names)

@@ -298,7 +298,7 @@ func cgOperatingSystem(ecosystem string) *db.OperatingSystem {
 		return &db.OperatingSystem{
 			Name:         lower,
 			ReleaseID:    lower,
-			LabelVersion: "rolling",
+			LabelVersion: db.CGALabelVersion, // apart from the provider's secdb rows at "rolling" (see db.CGALabelVersion)
 		}
 	}
 	return nil
