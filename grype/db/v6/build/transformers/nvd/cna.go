@@ -148,9 +148,56 @@ func (p projection) cpeSource() []nvd.Configuration {
 
 // adpReplaces reports whether the `anchoreadp` cpeApplicability supplies CPE rows in place of the NVD configurations.
 // It does only when the vulnerable matches differ: equal ones state the same affected versions, and NVD's also carry
-// the running-on nodes that become platform qualifiers and NVD's fix dates.
+// the running-on nodes that become platform qualifiers and NVD's fix dates. Nor does it when a vulnerable match has a
+// bound cnaBoundReason refuses, since such a bound becomes a constraint that may match nothing it states; that case is
+// logged so the entry can be corrected. The bound check runs only on differing matches, so a bound NVD states too
+// changes no row and is not logged.
 func (p projection) adpReplaces(nvdConfigurations []nvd.Configuration) bool {
-	return len(p.adpCPE) > 0 && vulnerableMatchesDiffer(nvdConfigurations, p.adpCPE)
+	if len(p.adpCPE) == 0 || !vulnerableMatchesDiffer(nvdConfigurations, p.adpCPE) {
+		return false
+	}
+	if bound, reason, refused := refusedBounds(p.adpCPE); refused > 0 {
+		log.WithFields("cve", p.id, "bound", bound, "reason", reason, "refused", refused).
+			Warn("keeping NVD configurations: an anchoreadp CPE bound cannot be used")
+		return false
+	}
+	return true
+}
+
+// refusedBounds returns the first bound of a vulnerable match that cnaBoundReason refuses, its reason, and how many
+// such bounds the configurations hold.
+func refusedBounds(cfgs []nvd.Configuration) (first, reason string, refused int) {
+	for _, cfg := range cfgs {
+		for _, n := range cfg.Nodes {
+			for _, m := range n.CpeMatch {
+				if !m.Vulnerable {
+					continue
+				}
+				for _, b := range setBounds(m) {
+					r := cnaBoundReason(b)
+					if r == "" {
+						continue
+					}
+					if refused == 0 {
+						first, reason = b, r
+					}
+					refused++
+				}
+			}
+		}
+	}
+	return first, reason, refused
+}
+
+// setBounds returns a match's version bounds that are present and not empty.
+func setBounds(m nvd.CpeMatch) []string {
+	var out []string
+	for _, b := range []*string{m.VersionStartIncluding, m.VersionStartExcluding, m.VersionEndIncluding, m.VersionEndExcluding} {
+		if b != nil && *b != "" {
+			out = append(out, *b)
+		}
+	}
+	return out
 }
 
 // cpeMatchKey is a vulnerable match as vulnerableMatchesDiffer compares it, an absent bound reading as empty.

@@ -3470,12 +3470,7 @@ func TestTransform_withCNAIndexKeepsNVDRows(t *testing.T) {
 				tt.check(t, cpes)
 			}
 
-			var naming []string
-			for _, line := range strings.Split(warnings(), "\n") {
-				if strings.Contains(line, tt.cve) {
-					naming = append(naming, line)
-				}
-			}
+			naming := linesNaming(warnings(), tt.cve)
 			if tt.wantWarning == nil {
 				require.Empty(t, naming)
 				return
@@ -3486,6 +3481,42 @@ func TestTransform_withCNAIndexKeepsNVDRows(t *testing.T) {
 			}
 		})
 	}
+}
+
+func linesNaming(text, cve string) []string {
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, cve) {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// with no NVD configurations to fall back on, the anchoreadp matches are used as they are, refused bounds included
+func TestTransform_withCNAIndexRefusedBoundWithoutNVDConfigurations(t *testing.T) {
+	const cve = "CVE-2026-0295"
+	warnings := captureWarnings(t)
+	cfg := defaultConfig()
+	cfg.CNA = newTestIndex(t, cve)
+	vulns := loadFixture(t, "testdata/cna/nvd/"+cve+".json")
+	require.Len(t, vulns, 1)
+	// a declared edit: the published NVD record has configurations, and none of the CVEs with a refused anchoreadp
+	// bound in the 2026-12-03 data lacks them
+	vulns[0].Configurations = nil
+
+	entries, err := Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+	require.NoError(t, err)
+	vuln, cpes, _ := affectedRows(t, entries)
+
+	require.NotEmpty(t, cpes)
+	for _, c := range cpes {
+		require.Contains(t, c, "cpe:2.3:a:palo_alto_networks:globalprotect_app:")
+	}
+	require.Contains(t, strings.Join(cpes, "\n"), "< 6.3.3-h14 (6.3.3-1121)")
+	require.Len(t, vuln.BlobValue.Modifications, 1)
+	require.Equal(t, []string{"added CPE rows from anchoreadp cpeApplicability: the NVD record has no configurations"}, vuln.BlobValue.Modifications[0].Changes)
+	require.Empty(t, linesNaming(warnings(), cve))
 }
 
 func TestTransform_withCNAIndexConsumesRecord(t *testing.T) {
