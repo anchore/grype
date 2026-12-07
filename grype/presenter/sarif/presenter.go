@@ -7,6 +7,8 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/owenrumney/go-sarif/sarif"
@@ -118,6 +120,13 @@ func (p Presenter) sarifRules() (out []*sarif.ReportingDescriptor) {
 
 			if len(m.Artifact.PURL) != 0 {
 				descriptor.Properties["purls"] = []string{m.Artifact.PURL}
+			}
+
+			if cwes := cweIDs(m); len(cwes) > 0 {
+				descriptor.Properties["cwes"] = cwes
+				if tags := cweTags(cwes); len(tags) > 0 {
+					descriptor.Properties["tags"] = tags
+				}
 			}
 
 			out = append(out, &descriptor)
@@ -478,7 +487,88 @@ func ruleName(m models.Match) string {
 	return m.Vulnerability.ID
 }
 
-var nonPathChars = regexp.MustCompile("[^a-zA-Z0-9-_.]")
+var (
+	nonPathChars = regexp.MustCompile("[^a-zA-Z0-9-_.]")
+	cweIDRegex   = regexp.MustCompile(`(?i)^CWE-(\d+)$`)
+)
+
+// maxRuleTags keeps rule tags below GitHub Code Scanning's per-rule tag limit (10).
+const maxRuleTags = 9
+
+// cweIDs returns deduplicated, deterministically sorted CWE identifiers associated with a match
+// from the primary vulnerability, related vulnerabilities, and KEV metadata.
+func cweIDs(m models.Match) []string {
+	seen := make(map[string]struct{})
+	var out []string
+
+	add := func(raw string) {
+		val := strings.TrimSpace(raw)
+		if val == "" {
+			return
+		}
+		if sub := cweIDRegex.FindStringSubmatch(val); sub != nil {
+			val = "CWE-" + sub[1]
+		}
+		key := strings.ToUpper(val)
+		if _, exists := seen[key]; exists {
+			return
+		}
+		seen[key] = struct{}{}
+		out = append(out, val)
+	}
+
+	for _, c := range m.Vulnerability.CWEs {
+		add(c.CWE)
+	}
+	for _, r := range m.RelatedVulnerabilities {
+		for _, c := range r.CWEs {
+			add(c.CWE)
+		}
+	}
+	for _, k := range m.Vulnerability.KnownExploited {
+		for _, c := range k.CWEs {
+			add(c)
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		mi := cweIDRegex.FindStringSubmatch(out[i])
+		mj := cweIDRegex.FindStringSubmatch(out[j])
+		switch {
+		case mi != nil && mj != nil:
+			ni, _ := strconv.Atoi(mi[1])
+			nj, _ := strconv.Atoi(mj[1])
+			if ni != nj {
+				return ni < nj
+			}
+			return out[i] < out[j]
+		case mi != nil:
+			return true
+		case mj != nil:
+			return false
+		default:
+			return out[i] < out[j]
+		}
+	})
+
+	return out
+}
+
+// cweTags converts numeric CWE IDs into GitHub Code Scanning's external/cwe/cwe-<id> tag format.
+func cweTags(cwes []string) []string {
+	var tags []string
+	for _, c := range cwes {
+		sub := cweIDRegex.FindStringSubmatch(c)
+		if sub == nil {
+			continue
+		}
+		tags = append(tags, "external/cwe/cwe-"+sub[1])
+		if len(tags) >= maxRuleTags {
+			break
+		}
+	}
+	return tags
+}
 
 // imageShortPathName returns path-compatible text describing the image. if the image name is the form
 // some/path/to/image, it will return the image portion of the name.
