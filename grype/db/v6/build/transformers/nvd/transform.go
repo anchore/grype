@@ -277,10 +277,10 @@ func getVulnStatus(vuln unmarshal.NVDVulnerability) db.VulnerabilityStatus {
 }
 
 // getAffected builds CPE and package rows. CPE rows come from the `anchoreadp` cpeApplicability when the CVE 5 record
-// has one, even one with only non-vulnerable matches, else from the NVD configurations when the key is present, else
-// from the CNA's cpeApplicability (see cpeSource). CVE 5 package rows are added in every case. What the CVE 5 record
-// changed is returned as modifications for the NVD record. A CVE the `anchoreadp` container suppresses gets no rows
-// at all, NVD's included.
+// has one, even one with only non-vulnerable matches, unless the NVD configurations are present and adpReplaces says
+// they stay; else from the NVD configurations when the key is present, else from the CNA's cpeApplicability (see
+// cpeSource). CVE 5 package rows are added in every case. What the CVE 5 record changed is returned as modifications
+// for the NVD record. A CVE the `anchoreadp` container suppresses gets no rows at all, NVD's included.
 func getAffected(cfg Config, vulnerability unmarshal.NVDVulnerability, cna *projection) ([]db.AffectedCPEHandle, []db.AffectedPackageHandle, []db.Modification) {
 	if cna != nil && cna.suppression.Enabled {
 		return nil, nil, cna.modifications(map[string][]string{
@@ -289,7 +289,7 @@ func getAffected(cfg Config, vulnerability unmarshal.NVDVulnerability, cna *proj
 	}
 
 	configurations := vulnerability.Configurations
-	fromCVE5 := cna != nil && (configurations == nil || len(cna.adpCPE) > 0)
+	fromCVE5 := cna != nil && (configurations == nil || cna.adpReplaces(configurations))
 	if fromCVE5 {
 		configurations = cna.cpeSource()
 	}
@@ -303,11 +303,8 @@ func getAffected(cfg Config, vulnerability unmarshal.NVDVulnerability, cna *proj
 	c := cna.cpeContainer()
 	switch {
 	case fromCVE5 && vulnerability.Configurations != nil:
-		// only the `anchoreadp` cpeApplicability replaces NVD configurations, and a change of AND structure alone
-		// is not reported
-		if vulnerableMatchesDiffer(vulnerability.Configurations, configurations) {
-			changes[c] = append(changes[c], fmt.Sprintf("replaced NVD configurations with %s cpeApplicability", c))
-		}
+		// only the `anchoreadp` cpeApplicability replaces NVD configurations, and only when the vulnerable matches differ
+		changes[c] = append(changes[c], fmt.Sprintf("replaced NVD configurations with %s cpeApplicability", c))
 	case fromCVE5 && len(cpeHandles) > 0:
 		changes[c] = append(changes[c], fmt.Sprintf("added CPE rows from %s cpeApplicability: the NVD record has no configurations", c))
 	}

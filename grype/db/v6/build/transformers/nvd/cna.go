@@ -133,7 +133,7 @@ func enrichedRecordURL(id string) string {
 }
 
 // cpeSource returns the cpeApplicability that supplies CPE rows from the CVE 5 record: the `anchoreadp` container's
-// when it has one, which also wins over NVD configurations (see getAffected), else the CNA's unless its assigner is
+// when it has one, which can also win over NVD configurations (see adpReplaces), else the CNA's unless its assigner is
 // excluded. The CNA's matches that state no version range or bound the range by a commit hash are dropped, since
 // neither says which released versions are affected.
 func (p projection) cpeSource() []nvd.Configuration {
@@ -144,6 +144,13 @@ func (p projection) cpeSource() []nvd.Configuration {
 		return nil
 	}
 	return filterCNAConfigurations(p.id, p.cnaCPE)
+}
+
+// adpReplaces reports whether the `anchoreadp` cpeApplicability supplies CPE rows in place of the NVD configurations.
+// It does only when the vulnerable matches differ: equal ones state the same affected versions, and NVD's also carry
+// the running-on nodes that become platform qualifiers and NVD's fix dates.
+func (p projection) adpReplaces(nvdConfigurations []nvd.Configuration) bool {
+	return len(p.adpCPE) > 0 && vulnerableMatchesDiffer(nvdConfigurations, p.adpCPE)
 }
 
 // cpeMatchKey is a vulnerable match as vulnerableMatchesDiffer compares it, an absent bound reading as empty.
