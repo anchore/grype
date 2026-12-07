@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -246,4 +247,120 @@ func TestTransformCVE5Only_fixDates(t *testing.T) {
 		cpes, _ := entryFixes(t, transformCVE5Only(cfg, project(rec), state))
 		require.Equal(t, []string{"< 0.5.21: fix 0.5.21, no date"}, cpes)
 	})
+}
+
+// adpOf returns the `anchoreadp` container of a decoded CVE 5 record.
+func adpOf(t *testing.T, doc map[string]any) map[string]any {
+	t.Helper()
+	for _, c := range doc["containers"].(map[string]any)["adp"].([]any) {
+		container := c.(map[string]any)
+		if container["providerMetadata"].(map[string]any)["shortName"] == "anchoreadp" {
+			return container
+		}
+	}
+	require.Fail(t, "the record has no anchoreadp container")
+	return nil
+}
+
+// where the anchoreadp cpeApplicability replaces NVD configurations, each anchoreadp fix version takes NVD's date for
+// the same vendor, product and fix version when NVD's is earlier, and the CPE lookup package rows built from those
+// matches carry it too
+func TestTransform_adpCPERowsKeepEarlierFixDates(t *testing.T) {
+	tests := []struct {
+		name string
+		cve  string
+		// edit is a declared edit to the anchoreadp container of the record
+		edit         func(t *testing.T, adp map[string]any)
+		wantCPEs     []string
+		wantPackages []string
+		// pkg is the package of every package row
+		pkg string
+	}{
+		{
+			// anchoreadp names apache:airflow with target_sw python and dates 2.7.2 2026-11-30; NVD names it with no
+			// target_sw and dates 2.7.2 2025-09-04. No CPE lookup row exists for apache:airflow, so the anchoreadp
+			// affected[] row keeps its own date.
+			name:         "NVD's earlier date for the same vendor, product and fix version",
+			cve:          "CVE-2023-42663",
+			wantCPEs:     []string{"< 2.7.2: fix 2.7.2, 2025-09-04 first-observed"},
+			wantPackages: []string{"< 2.7.2: fix 2.7.2, 2026-11-30 first-observed"},
+			pkg:          "python/apache-airflow",
+		},
+		{
+			name: "the anchoreadp date when it is earlier than NVD's",
+			cve:  "CVE-2023-42663",
+			edit: func(t *testing.T, adp map[string]any) {
+				// the date of every x_observedFixDates entry moves before NVD's 2025-09-04
+				for _, d := range adp["x_observedFixDates"].([]any) {
+					d.(map[string]any)["date"] = "2025-01-01"
+				}
+			},
+			wantCPEs:     []string{"< 2.7.2: fix 2.7.2, 2025-01-01 first-observed"},
+			wantPackages: []string{"< 2.7.2: fix 2.7.2, 2025-01-01 first-observed"},
+			pkg:          "python/apache-airflow",
+		},
+		{
+			// anchoreadp's google:chrome fix is 115.0.5790.131, and NVD's is 115.0.5790.98, dated 2025-09-04
+			name:     "the anchoreadp date when NVD has no date for the fix version",
+			cve:      "CVE-2023-3729",
+			wantCPEs: []string{"< 115.0.5790.131: fix 115.0.5790.131, 2026-11-30 first-observed"},
+		},
+		{
+			// NVD dates both bitbucket-service-api fixes 2025-09-04, and anchoreadp dates them 2026-11-30
+			name: "CPE lookup package rows built from anchoreadp matches",
+			cve:  "CVE-2024-21684",
+			edit: func(t *testing.T, adp map[string]any) {
+				// the anchoreadp matches equal NVD's, so without the bitbucket_data_center node NVD's rows would stay.
+				// Without the affected[] entry no anchoreadp package row replaces the lookup row.
+				cfg := adp["cpeApplicability"].([]any)[0].(map[string]any)
+				nodes := cfg["nodes"].([]any)
+				require.Len(t, nodes, 2)
+				require.Contains(t, nodes[0].(map[string]any)["cpeMatch"].([]any)[0].(map[string]any)["criteria"], "bitbucket_data_center")
+				cfg["nodes"] = nodes[1:]
+				delete(adp, "affected")
+			},
+			wantCPEs: []string{
+				"< 8.9.13: fix 8.9.13, 2025-09-04 first-observed",
+				">= 8.10, < 8.19.2: fix 8.19.2, 2025-09-04 first-observed",
+			},
+			wantPackages: []string{
+				"< 8.9.13: fix 8.9.13, 2025-09-04 first-observed",
+				">= 8.10, < 8.19.2: fix 8.19.2, 2025-09-04 first-observed",
+			},
+			// the CNA's affected[] entry names no package, so this is the lookup row
+			pkg: "java-archive/com.atlassian.bitbucket.server:bitbucket-service-api",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var doc map[string]any
+			require.NoError(t, json.Unmarshal(readCVE5Fixture(t, tt.cve), &doc))
+			if tt.edit != nil {
+				tt.edit(t, adpOf(t, doc))
+			}
+			b, err := json.Marshal(doc)
+			require.NoError(t, err)
+			idx, err := NewIndex(openers(cve5Envelope(t, "2026/"+strings.ToLower(tt.cve), b)))
+			require.NoError(t, err)
+
+			cfg := defaultConfig()
+			cfg.CNA = idx
+			vulns := loadFixture(t, "testdata/cna/nvd/"+tt.cve+".json")
+			require.Len(t, vulns, 1)
+			entries, err := Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+			require.NoError(t, err)
+
+			_, _, pkgRows := affectedRows(t, entries)
+			for _, r := range pkgRows {
+				require.Contains(t, r, `pkg="`+tt.pkg)
+			}
+			cpes, pkgs := entryFixes(t, entries)
+			t.Run("CPE rows", func(t *testing.T) {
+				require.ElementsMatch(t, tt.wantCPEs, cpes)
+			})
+			t.Run("package rows", func(t *testing.T) {
+				require.ElementsMatch(t, tt.wantPackages, pkgs)
+			})
+		})
+	}
 }
