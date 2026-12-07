@@ -59,6 +59,9 @@ type projection struct {
 
 	cnaCPE []nvd.Configuration
 	adpCPE []nvd.Configuration
+
+	// suppression is the `anchoreadp` container's; when enabled the CVE gets no rows from any source
+	suppression unmarshal.CVE5Suppression
 }
 
 func project(r unmarshal.CVE5Record) projection {
@@ -77,6 +80,7 @@ func project(r unmarshal.CVE5Record) projection {
 	}
 	if adp := r.AnchoreADP(); adp != nil {
 		p.adpCPE = adp.CPEApplicability
+		p.suppression = adp.XAnchore.Suppression
 		if len(adp.Affected) > 0 {
 			p.affected = adp.Affected
 			p.affectedFrom = anchoreADPContainer
@@ -316,8 +320,8 @@ func cve5SchemaSupported(schemaURL string) bool {
 }
 
 // NewIndex reads every record from the `cve5` provider's openers. It keeps a record when either container has
-// cpeApplicability or the selected affected list has an entry with a packageURL or collectionURL, since nothing
-// else is read later.
+// cpeApplicability, the selected affected list has an entry with a packageURL or collectionURL, or the `anchoreadp`
+// container suppresses the CVE, since nothing else is read later.
 // A result that fails to decode, declares an unsupported schema or holds no CVE ID is skipped and counted, and the
 // counts are logged once. It is an error when no result was read, when no record decoded, or when no record was kept,
 // since a schema change that breaks decoding would otherwise build a database with no CNA data.
@@ -395,7 +399,8 @@ func (i *Index) add(r unmarshal.CVE5Record) {
 }
 
 func (p projection) hasData() bool {
-	if len(p.cnaCPE) > 0 || len(p.adpCPE) > 0 {
+	// a suppressed record yields no rows, but is kept so the NVD record can drop its own
+	if p.suppression.Enabled || len(p.cnaCPE) > 0 || len(p.adpCPE) > 0 {
 		return true
 	}
 	for _, a := range p.affected {

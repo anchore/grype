@@ -36,6 +36,18 @@ type CVE5ADPContainer struct {
 	ProviderMetadata CVE5ProviderMetadata `json:"providerMetadata"`
 	Affected         []CVE5Affected       `json:"affected"`
 	CPEApplicability []nvd.Configuration  `json:"cpeApplicability"`
+	XAnchore         CVE5XAnchore         `json:"x_anchore"`
+}
+
+// CVE5XAnchore is the `anchoreadp` container's extension object.
+type CVE5XAnchore struct {
+	// Suppression, when enabled, marks a CVE that should match nothing, with the reason why
+	Suppression CVE5Suppression `json:"suppression"`
+}
+
+type CVE5Suppression struct {
+	Enabled bool   `json:"enabled"`
+	Reason  string `json:"reason"`
 }
 
 type CVE5ProviderMetadata struct {

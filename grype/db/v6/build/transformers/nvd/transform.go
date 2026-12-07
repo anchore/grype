@@ -134,8 +134,11 @@ func transform(cfg Config, vulnerability unmarshal.NVDVulnerability, state provi
 // NVD processor was built with, so both pick the same CPE parts and fix inference. The vulnerability is written
 // under the `nvd` provider, never `cve5`, with the status of an NVD record that has only been received and
 // without severities, and with one modification saying it is built from the CVE record. It returns nothing when the
-// record yields no CPE row and no package row.
+// record yields no CPE row and no package row, or when the `anchoreadp` container suppresses the CVE.
 func transformCVE5Only(cfg Config, p projection, nvdState provider.State) []data.Entry {
+	if p.suppression.Enabled {
+		return nil
+	}
 	cfg = cfg.withDefaults()
 
 	id := p.id
@@ -276,8 +279,15 @@ func getVulnStatus(vuln unmarshal.NVDVulnerability) db.VulnerabilityStatus {
 // getAffected builds CPE and package rows. CPE rows come from the `anchoreadp` cpeApplicability when the CVE 5 record
 // has one, even one with only non-vulnerable matches, else from the NVD configurations when the key is present, else
 // from the CNA's cpeApplicability (see cpeSource). CVE 5 package rows are added in every case. What the CVE 5 record
-// changed is returned as modifications for the NVD record.
+// changed is returned as modifications for the NVD record. A CVE the `anchoreadp` container suppresses gets no rows
+// at all, NVD's included.
 func getAffected(cfg Config, vulnerability unmarshal.NVDVulnerability, cna *projection) ([]db.AffectedCPEHandle, []db.AffectedPackageHandle, []db.Modification) {
+	if cna != nil && cna.suppression.Enabled {
+		return nil, nil, cna.modifications(map[string][]string{
+			anchoreADPContainer: {fmt.Sprintf("suppressed by %s: %s", anchoreADPContainer, cna.suppression.Reason)},
+		})
+	}
+
 	configurations := vulnerability.Configurations
 	fromCVE5 := cna != nil && (configurations == nil || len(cna.adpCPE) > 0)
 	if fromCVE5 {
