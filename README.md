@@ -81,6 +81,8 @@ cat ./sbom.json | grype
 >
 > Want to know all of the ins-and-outs of Grype? Check out the [CLI docs](https://oss.anchore.com/docs/reference/grype/cli/) and [configuration docs](https://oss.anchore.com/docs/reference/grype/configuration/).
 
+SARIF output includes available CWE identifiers in each rule's `properties.tags` array.
+
 ## Contributing
 
 We encourage users to help make these tools better by [submitting issues](https://github.com/anchore/grype/issues) when you find a bug or want a new feature.
