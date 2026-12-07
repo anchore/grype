@@ -457,10 +457,8 @@ func TestChainguardTransform(t *testing.T) {
 	runTransformCases(t, tests)
 }
 
-// TestChainguardTransform_Identifiers covers where a record's identifiers land once the CGA
-// stops being the name. Name and BlobValue.ID must move together, since blobs dedupe by
-// digest and a stale CGA in the blob would defeat the merge. The CGA itself is kept on the
-// package row, the granularity it actually describes.
+// TestChainguardTransform_Identifiers covers where a record's identifiers land. Name and
+// BlobValue.ID must match, and the CGA is kept on the package row.
 func TestChainguardTransform_Identifiers(t *testing.T) {
 	vuln := unmarshal.OSVVulnerability{
 		Upstream: []string{"CVE-2026-99999", "GHSA-aaaa-bbbb-cccc"},
@@ -515,8 +513,6 @@ func TestChainguardTransform_Identifiers(t *testing.T) {
 		"PackageBlob.CVEs is aliases + upstream + the CGA in feed order; `related` means a different vulnerability, so it stays out")
 }
 
-// The tier order decides whether ~1M records collapse onto ~11.7k names, so each tier gets a
-// case, as does every way the feed is known to break it.
 func TestCgNames(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -538,7 +534,7 @@ func TestCgNames(t *testing.T) {
 			want:     []string{"CVE-2026-99999", "CVE-2026-11111"},
 		},
 		{
-			// smallest rather than first, so CGAs listing the same GHSAs in another order share a handle
+			// smallest rather than first, so listing order does not matter
 			name:     "no CVE falls to the smallest GHSA only",
 			id:       "CGA-abcd-efgh-ijkl",
 			upstream: []string{"GHSA-dddd-eeee-ffff", "GHSA-aaaa-bbbb-cccc", "GO-2026-1234"},
@@ -603,8 +599,7 @@ func TestCgNames(t *testing.T) {
 	}
 }
 
-// Two entries, not one: NewEntries keeps only the last VulnerabilityHandle it is given, so
-// emitting both in one call would silently drop a vulnerability.
+// NewEntries keeps only the last VulnerabilityHandle, so two CVEs need two entries.
 func TestChainguardTransform_FansOutOnMultipleCVEs(t *testing.T) {
 	vuln := unmarshal.OSVVulnerability{
 		Upstream: []string{"CVE-2026-99999", "CVE-2026-11111"},
@@ -633,8 +628,7 @@ func TestChainguardTransform_FansOutOnMultipleCVEs(t *testing.T) {
 	}
 	require.Equal(t, []string{"CVE-2026-99999", "CVE-2026-11111"}, names)
 
-	// the sibling CVE is a fact about this CGA, so it rides on the package rows rather than in
-	// handles other CGAs will share
+	// the sibling CVE belongs on this CGA's package rows, not the shared handle
 	for _, e := range entries {
 		rel := e.Data.(transformers.RelatedEntries)
 		require.Nil(t, rel.VulnerabilityHandle.BlobValue.Aliases)
@@ -643,8 +637,7 @@ func TestChainguardTransform_FansOutOnMultipleCVEs(t *testing.T) {
 	}
 }
 
-// Reference IDs stay empty: stamping the CGA mislabeled third-party URLs (mostly Red Hat
-// errata) and re-injected per-record entropy into the blob, defeating the merge.
+// Reference IDs stay empty: ADVISORY refs include third-party URLs, and a CGA would defeat the merge.
 func TestCgReferences(t *testing.T) {
 	vuln := unmarshal.OSVVulnerability{}
 	vuln.ID = "CGA-abcd-efgh-ijkl"
@@ -827,8 +820,6 @@ func cgAffectedWithStatus(fixedVersion string, statuses ...string) osvmodel.Affe
 	return a
 }
 
-// Chainguard states a verdict on every unfixed advisory and grype renders them all blank, so
-// "will never fix" is indistinguishable from "fix pending". Each verdict gets a case.
 func TestCgUnfixedFixStatus(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -846,11 +837,11 @@ func TestCgUnfixedFixStatus(t *testing.T) {
 		{"no verdict stays unknown", nil, db.UnknownFixStatus},
 		{"agreeing components resolve", []string{"fix_not_planned", "fix_not_planned"}, db.WontFixStatus},
 		{
-			// zero entries in the feed disagree; refuse rather than guess if that changes
+			// refuse rather than guess
 			name: "disagreeing components refuse to resolve", statuses: []string{"fix_not_planned", "pending_upstream_fix"}, want: db.UnknownFixStatus,
 		},
 		{
-			// silence is not agreement, whichever side it is on
+			// silence is not agreement
 			name: "an empty verdict beside a real one refuses to resolve", statuses: []string{"fix_not_planned", ""}, want: db.UnknownFixStatus,
 		},
 		{"a real verdict after an empty one refuses to resolve", []string{"", "fix_not_planned"}, db.UnknownFixStatus},
@@ -862,8 +853,7 @@ func TestCgUnfixedFixStatus(t *testing.T) {
 	}
 }
 
-// A component with no latest_event_status key at all is silent too, so wont-fix (the state users
-// most often filter out) must not be inferred from its sibling.
+// A component with no latest_event_status key is silent too, so wont-fix must not be inferred from its sibling.
 func TestCgUnfixedFixStatus_ComponentWithoutStatusIsNotAgreement(t *testing.T) {
 	affected := cgAffectedWithStatus("", "fix_not_planned")
 	components := affected.EcosystemSpecific["components"].([]any)
@@ -872,7 +862,7 @@ func TestCgUnfixedFixStatus_ComponentWithoutStatusIsNotAgreement(t *testing.T) {
 	require.Equal(t, db.UnknownFixStatus, cgUnfixedFixStatus(affected))
 }
 
-// The digging walks an untyped map, so it must not panic on anything the feed might hold.
+// Walks an untyped map, so it must not panic on any shape.
 func TestCgLatestEventStatus_MalformedShapes(t *testing.T) {
 	cases := map[string]osvmodel.Affected{
 		"nil ecosystem_specific":  {},
@@ -889,17 +879,14 @@ func TestCgLatestEventStatus_MalformedShapes(t *testing.T) {
 	}
 }
 
-// TestCgWithUnfixedState_OnlyWhenThereIsNoFix asserts the synthesized range appears only for
-// entries that produced none, so an advisory carrying a real fix is never overwritten.
+// The synthesized range appears only for entries with no range, so a real fix is never overwritten.
 func TestCgWithUnfixedState_OnlyWhenThereIsNoFix(t *testing.T) {
 	t.Run("no ranges gains an inert range carrying the state", func(t *testing.T) {
 		got := cgAffectedPackages(cgVulnWith(cgAffectedWithStatus("", "fix_not_planned")), []string{"CVE-2026-1"})
 		require.Len(t, got, 1)
 		require.Equal(t, []db.Range{{Fix: &db.Fix{State: db.WontFixStatus}}}, got[0].BlobValue.Ranges)
 
-		// the synthesized range must carry no version opinion: getVersionConstraint only
-		// reads Type when Constraint is non-empty, so both being zero is what keeps the
-		// match behavior identical to emitting no range at all
+		// no Type or Constraint, so matching is the same as with no range
 		require.Equal(t, db.Version{}, got[0].BlobValue.Ranges[0].Version)
 		require.Empty(t, got[0].BlobValue.Ranges[0].Fix.Version)
 	})

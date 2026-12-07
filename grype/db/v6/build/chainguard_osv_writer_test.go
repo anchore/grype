@@ -23,8 +23,7 @@ import (
 
 const secdbCVE = "CVE-2026-0099"
 
-// secdbEntry is a chainguard secdb row as the os transformer writes it: under the chainguard OS, with
-// no qualifiers.
+// secdbEntry is a chainguard secdb row as the os transformer writes it.
 func secdbEntry(cve, pkgName string) transformers.RelatedEntries {
 	state := providerState("chainguard")
 	return transformers.RelatedEntries{
@@ -54,9 +53,7 @@ func searchRules(t *testing.T, dir string) []db.SearchRule {
 	return reader.GetSearchRules()
 }
 
-// redirectsIn describes the Chainguard OSV rules: the replace rule as "distro->distro@cga", the drop of
-// origin searches as "distro origin dropped". Other distros' rules (RapidFort's built-in drops of source
-// searches) are left out.
+// redirectsIn describes the Chainguard OSV rules as strings, leaving out other distros' rules.
 func redirectsIn(rules []db.SearchRule) []string {
 	var out []string
 	for _, r := range rules {
@@ -72,8 +69,7 @@ func redirectsIn(rules []db.SearchRule) []string {
 	return out
 }
 
-// The writer emits a distro's rules only when it wrote Chainguard OSV rows for it: a rule pointing at a
-// label with no rows would blank that distro for every client following it.
+// The writer emits a distro's rules only when it wrote Chainguard OSV rows for it.
 func TestWriter_ChainguardOSVRulesOnlyWithCGARows(t *testing.T) {
 	wolfiRecord := cgRecord("CGA-3333-3333-3333", "baz", cveA)
 	wolfiRecord.Affected[0].Package.Ecosystem = "Wolfi"
@@ -109,7 +105,7 @@ func TestWriter_ChainguardOSVRulesOnlyWithCGARows(t *testing.T) {
 					distros = append(distros, d)
 				}
 			}
-			// exactly the pair of each distro, as db.ChainguardOSVSearchRules defines it
+
 			var want, got []db.SearchRule
 			for _, d := range distros {
 				want = append(want, db.ChainguardOSVSearchRules()[d]...)
@@ -120,7 +116,7 @@ func TestWriter_ChainguardOSVRulesOnlyWithCGARows(t *testing.T) {
 				}
 			}
 			assert.ElementsMatch(t, want, got)
-			// the built-in rules are written to every DB, as before
+
 			for _, known := range db.KnownSearchRules() {
 				assert.Contains(t, rules, known)
 			}
@@ -134,9 +130,7 @@ func TestWriter_ChainguardOSVRulesOnlyWithCGARows(t *testing.T) {
 	}
 }
 
-// End to end through the real writer and the apk matcher: a DB holding chainguard's secdb rows and
-// its OSV rows. This client follows the DB's rules, so it reports only the OSV rows, under the rolling
-// namespace. On a secdb-only DB there are no rules, and it reports the secdb rows as today.
+// With OSV rows the apk matcher reports only the OSV rows, under the rolling namespace; without them, the secdb rows.
 func TestWriter_ChainguardOSVApkMatcher(t *testing.T) {
 	p := pkg.Package{
 		ID:      pkg.ID("foo"),
@@ -176,16 +170,9 @@ func TestWriter_ChainguardOSVApkMatcher(t *testing.T) {
 	}
 }
 
-// The secdb and OSV records of one CVE come from the same provider ("chainguard"), and the OSV
-// transformer renames CGAs to their CVE, so both handles have the same name and provider. The secdb
-// row under chainguard must still read exactly what a secdb-only build gives it (released clients read
-// it), whichever record arrives first; vunnel's results put the OSV records first (CGA- < CVE-).
-//
-// The store keys a handle on name, provider and blob, not dates. So:
-//   - blobs differ (the real feeds: OSV carries a description, references, severities): two handles.
-//   - blobs are identical: one handle. The name merger holds OSV entries until Close, so the secdb
-//     handle is always written first and is the one kept: the secdb row is unchanged, and the OSV row
-//     shares the secdb handle (losing only the OSV published date, which no matcher reads).
+// The secdb and OSV records of one CVE share a name and provider. The secdb row must read as in a
+// secdb-only build whichever arrives first: the name merger holds OSV entries until Close, so with
+// identical blobs the secdb handle is written first and kept.
 func TestWriter_ChainguardOSVSameCVEUnderOneProvider(t *testing.T) {
 	published := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	osvRecord := func(details string) unmarshal.OSVVulnerability {

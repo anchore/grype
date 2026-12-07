@@ -39,7 +39,6 @@ func mergeableEntry(name, provider, cga string, published, modified time.Time, a
 	}
 }
 
-// The core case: many records differing only in CGA and dates describe one CVE.
 func TestNameMerger_FoldsRecordsSharingAName(t *testing.T) {
 	m := newNameMerger()
 
@@ -74,8 +73,6 @@ func TestNameMerger_FoldsRecordsSharingAName(t *testing.T) {
 		"each package row keeps its own originating CGA rather than the union")
 }
 
-// The store's identity is name+provider+blob, so two providers publishing the same CVE are
-// legitimately separate rows.
 func TestNameMerger_KeepsProvidersApart(t *testing.T) {
 	m := newNameMerger()
 	now := time.Now().UTC()
@@ -89,8 +86,7 @@ func TestNameMerger_KeepsProvidersApart(t *testing.T) {
 	require.Equal(t, "wolfi", out[1].VulnerabilityHandle.ProviderID)
 }
 
-// Mirrors cacheKey's lowercasing: a merger stricter than the store would keep apart two
-// entries that then collide at write time, and one would be silently dropped.
+// A merger stricter than the store's cacheKey would let two entries collide at write time.
 func TestNameMerger_KeyIsCaseInsensitive(t *testing.T) {
 	m := newNameMerger()
 	now := time.Now().UTC()
@@ -103,7 +99,6 @@ func TestNameMerger_KeyIsCaseInsensitive(t *testing.T) {
 	require.Equal(t, "CVE-2026-1", out[0].VulnerabilityHandle.Name, "the first spelling seen wins")
 }
 
-// These two need a computed key: db.Reference holds a slice, db.Severity an interface.
 func TestNameMerger_UnionsReferencesAndSeverities(t *testing.T) {
 	m := newNameMerger()
 	now := time.Now().UTC()
@@ -126,8 +121,6 @@ func TestNameMerger_UnionsReferencesAndSeverities(t *testing.T) {
 		"disagreeing severities are unioned, not resolved arbitrarily, and sorted so Severities[0] is stable")
 }
 
-// grype shows Severities[0] and nothing downstream sorts them, so the merged order must not
-// depend on which record the feed delivered first.
 func TestNameMerger_SeverityOrderIsArrivalOrderIndependent(t *testing.T) {
 	now := time.Now().UTC()
 	critical := []db.Severity{{Scheme: db.SeveritySchemeCHML, Value: "critical"}}
@@ -145,8 +138,7 @@ func TestNameMerger_SeverityOrderIsArrivalOrderIndependent(t *testing.T) {
 	require.Equal(t, merge(critical, low), merge(low, critical))
 }
 
-// Mirrors CVE-2026-40217 in the feed: some CGAs carry a CVSS 3.1 vector only, others the same
-// 3.1 vector plus a 4.0 one. The 3.1 vector must stay first, as it was before sorting.
+// Some CGAs carry a CVSS 3.1 vector only, others 3.1 plus 4.0; the 3.1 vector must stay first.
 func TestNameMerger_SeveritySortKeepsOlderCVSSVersionFirst(t *testing.T) {
 	now := time.Now().UTC()
 	v31 := db.Severity{Scheme: db.SeveritySchemeCVSS, Value: db.CVSSSeverity{Vector: "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H", Version: "3.1"}}
@@ -200,7 +192,6 @@ func TestNameMerger_AdoptsBlobWhenFirstHasNone(t *testing.T) {
 	require.Len(t, out[0].Related, 3, "every record's package rows survive")
 }
 
-// The merger stays inert for providers that have not opted in.
 func TestNameMerger_IgnoresUnmarkedEntries(t *testing.T) {
 	m := newNameMerger()
 	now := time.Now().UTC()
@@ -215,7 +206,6 @@ func TestNameMerger_IgnoresUnmarkedEntries(t *testing.T) {
 	require.Nil(t, m.reconcile())
 }
 
-// TestNameMerger_ReconcileResets guards against a second Close re-emitting the same handles.
 func TestNameMerger_ReconcileResets(t *testing.T) {
 	m := newNameMerger()
 	now := time.Now().UTC()
@@ -225,9 +215,7 @@ func TestNameMerger_ReconcileResets(t *testing.T) {
 	require.Nil(t, m.reconcile())
 }
 
-// goMerge.hold claims any "GO-*" name with no provider guard, so it would swallow chainguard
-// apk advisories named for a govulndb id and reconcile them against Go modules. Reversing the
-// two hold calls in writeEntry makes this fail.
+// Fails if the two hold calls in writeEntry are reversed.
 func TestWriterPrefersNameMergeOverGoMerge(t *testing.T) {
 	w := &writer{
 		goMerge:   newGoVulnDBMerger(),
@@ -247,7 +235,7 @@ func TestWriterPrefersNameMergeOverGoMerge(t *testing.T) {
 		"it must be held by the name merger instead")
 }
 
-// archRow builds a row with an arch qualifier; no ranges is the "affected at every version" shape.
+// archRow builds a row with an arch qualifier; no fixed version means affected at every version.
 func archRow(pkgName, arch, fixedVersion string) db.AffectedPackageHandle {
 	var ranges []db.Range
 	if fixedVersion != "" {
@@ -267,10 +255,8 @@ func archRow(pkgName, arch, fixedVersion string) db.AffectedPackageHandle {
 	}
 }
 
-// Real shape from the feed: rook/CVE-2026-27140 is fixed on x86_64 but rangeless on aarch64.
-// The merge is what puts those rows under one handle, so it must keep them distinguishable.
-// Fails if anyone dedupes Related rows by (os, package), which would answer one architecture's
-// question with the other's data.
+// From the feed: rook/CVE-2026-27140 is fixed on x86_64 but has no range on aarch64. Related rows must
+// not be deduplicated by (os, package).
 func TestNameMerger_PreservesPerRowQualifiersAndRanges(t *testing.T) {
 	m := newNameMerger()
 	now := time.Now().UTC()
@@ -298,11 +284,9 @@ func TestNameMerger_PreservesPerRowQualifiersAndRanges(t *testing.T) {
 	require.ElementsMatch(t, []string{"x86_64", "aarch64"}, keysOf(byArch),
 		"the two architectures must remain separately addressable under the merged handle")
 
-	// the x86_64 row keeps its fix...
 	require.Equal(t, "< 1.19.4-r0", byArch["x86_64"].BlobValue.Ranges[0].Version.Constraint)
 	require.Equal(t, db.FixedStatus, byArch["x86_64"].BlobValue.Ranges[0].Fix.State)
 
-	// ...and must not have leaked onto the aarch64 row, which asserts the opposite
 	require.Empty(t, byArch["aarch64"].BlobValue.Ranges,
 		"the aarch64 row is affected at every version; inheriting the x86_64 fix would silently drop a real finding")
 }

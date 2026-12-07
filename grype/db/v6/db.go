@@ -63,11 +63,8 @@ const (
 	//         source. Not surfaced in vulnerability.Metadata or scan output; readable only via
 	//         Reader.GetSsvcs.
 	// 6.1.11: Add SearchRule table (search_rules): data-defined rules that rewrite how a package is searched
-	// 6.1.12: No table change. Marks clients whose apk matcher reads Chainguard OSV rows correctly (an
-	//         open entry keeps its findings over a NAK under a shared alias, and records of one
-	//         vulnerability resolve to one fix state). The Chainguard/Wolfi search rules sending apk
-	//         searches to those rows are gated to this addition (ChainguardOSVClientDBSchemas), so a 6.1.11
-	//         client, which reads search rules but lacks the fixes, ignores them and stays on the secdb rows.
+	// 6.1.12: No table change. Marks clients whose apk matcher reads Chainguard OSV rows correctly; the
+	//         Chainguard/Wolfi search rules are gated to it (ChainguardOSVClientDBSchemas)
 )
 
 const (

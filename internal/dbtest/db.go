@@ -99,7 +99,7 @@ func (db *DB) GetOperatingSystemEOL(d *distro.Distro) (eolDate, eoasDate *time.T
 	return nil, nil, nil
 }
 
-// SearchRules returns the search rules stored in the DB (all of them, whatever client they are gated to).
+// SearchRules returns every search rule stored in the DB, whatever client it is gated to.
 func (db *DB) SearchRules(t *testing.T) []v6.SearchRule {
 	t.Helper()
 	// read the table directly: a reader returns only the rules this client applies
@@ -119,8 +119,7 @@ type withoutSearchRules struct {
 	vulnerability.Provider
 }
 
-// MatchWithoutSearchRules is Match on this DB with its search rules ignored, as a client that does not
-// follow them (one before the rule's schema gate) searches it. OS overrides still apply.
+// MatchWithoutSearchRules is Match as a client that does not follow search rules; OS overrides still apply.
 func (db *DB) MatchWithoutSearchRules(t *testing.T, matcher Matcher, p grypePkg.Package) *FindingsAssertion {
 	t.Helper()
 	matches, ignores, err := matcher.Match(withoutSearchRules{db.provider}, p)

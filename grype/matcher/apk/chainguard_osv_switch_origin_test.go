@@ -17,23 +17,15 @@ import (
 	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
-// Requirement 3 of the switch from Chainguard's secdb feed to its OSV feed: a new client does not give a
-// Wolfi or Chainguard subpackage the findings of its origin package's records.
+// A new client does not give a subpackage the findings of its origin package's records.
 //
 // The chainguard-osv-origin fixture has the origin "ori" and its subpackage "ori-sub":
 //   - CGA-orig-0000-0001: ori x86_64, open, CVE-2026-62001
-//   - CGA-orig-0000-0002: ori-sub x86_64, open, CVE-2026-62002 (filed on the subpackage itself)
+//   - CGA-orig-0000-0002: ori-sub x86_64, open, CVE-2026-62002
 //   - CGA-orig-0000-0003: ori x86_64, fixed at 1.0.0-r2, CVE-2026-62003
-//   - CGA-orig-0000-0004: ori, open, CVE-2026-62004, with no arch in its purl (not a shape the feed has)
-//   - chainguard:rolling/CVE-2026-62001: today's secdb record, ori fixed at 1.0.0-r9
+//   - CGA-orig-0000-0004: ori, open, CVE-2026-62004, with no arch (not a shape the feed has)
+//   - chainguard:rolling/CVE-2026-62001: secdb record, ori fixed at 1.0.0-r9
 //   - NVD CVE-2026-62001 and CVE-2026-62003 on cpe:2.3:a:ori:ori
-//
-// The origin goes unsearched: the DB's drop rule for chainguard and wolfi (db.ChainguardOSVSearchRules,
-// match_architecture = "src") drops every distro search for an apk's origin, so none of the origin's
-// rows, whatever their arch, reaches the subpackage as a match, a fixed ignore or a NAK ignore. The drop
-// excludes CPE searches, so NVD is still searched by the origin's CPEs; an NVD result reached that way
-// is settled only by the subpackage's own records. On a DB without the rules (no OSV rows) the origin
-// is searched, as today.
 
 func oriSub(version string) *dbtest.PackageBuilder {
 	return dbtest.NewPackage("ori-sub", version, syftPkg.ApkPkg).
@@ -94,8 +86,6 @@ func (l *searchLog) match(t *testing.T, p pkg.Package) *dbtest.FindingsAssertion
 	return dbtest.AssertFindingsAndIgnores(t, matches, ignores, p)
 }
 
-// With the rules active, the origin is not searched in the distro feed at all: the subpackage gets only
-// the record filed on itself, no indirect match, and no fixed or NAK ignore from the origin's records.
 func TestChainguardOSVSwitch_Req3_OriginNotSearchedWithRule(t *testing.T) {
 	t.Run("origin open and fixed records", func(t *testing.T) {
 		dbtest.DBs(t, "chainguard-osv-origin").
@@ -104,7 +94,7 @@ func TestChainguardOSVSwitch_Req3_OriginNotSearchedWithRule(t *testing.T) {
 				require.True(t, hasOSVRedirect(t, d))
 				l := &searchLog{DB: d}
 
-				// at 1.0.0-r3 the origin's CGA-orig-0000-0003 is fixed: searched, it would be a fixed ignore
+				// the origin's CGA-orig-0000-0003 is fixed at this version; searched, it would be a fixed ignore
 				findings := l.match(t, oriSub("1.0.0-r3").Build())
 				findings.SelectMatch("CVE-2026-62002").
 					HasOnlyMatchTypes(match.ExactDirectMatch).
@@ -146,9 +136,7 @@ func TestChainguardOSVSwitch_Req3_OriginNotSearchedWithRule(t *testing.T) {
 		})
 }
 
-// An OSV row on the origin with no arch (not a shape the feed has) no longer reaches the subpackage.
-// When the origin copy was marked arch "src" to keep arch-qualified rows off subpackages, a row with no
-// arch passed that check and reached every subpackage; with the origin unsearched, nothing does.
+// Architecture scoping alone would let an archless origin row reach every subpackage.
 func TestChainguardOSVSwitch_Req3_ArchlessOriginOSVRowDoesNotReachSubpackage(t *testing.T) {
 	dbtest.DBs(t, "chainguard-osv-origin").
 		SelectOnly("CGA-orig-0000-0004").
@@ -160,10 +148,8 @@ func TestChainguardOSVSwitch_Req3_ArchlessOriginOSVRowDoesNotReachSubpackage(t *
 		})
 }
 
-// Contrast: today's secdb-only DB has no rules, so the subpackage's origin is searched and its secdb row
-// is reported as an indirect match. Same DB with the OSV records added: a client
-// following the rule gets only the subpackage's own OSV record; one ignoring the rule (a client before
-// the rule's schema gate) still gets the origin's secdb row. The rule is what changes the result.
+// Without the rule (secdb-only DB, or a client before the schema gate) the origin's secdb row is reported
+// as an indirect match.
 func TestChainguardOSVSwitch_Req3_WithoutRuleOriginSearchStillReachesSubpackage(t *testing.T) {
 	m := Matcher{}
 
@@ -203,10 +189,7 @@ func TestChainguardOSVSwitch_Req3_WithoutRuleOriginSearchStillReachesSubpackage(
 		})
 }
 
-// NVD discloses against the origin's name, and the matcher still searches NVD by the origin's CPEs (the
-// drop rule excludes CPE searches). With the origin unsearched in the distro feed, an NVD result reached
-// that way is settled only by the subpackage's own Chainguard records: the origin's fixed or NAK'd
-// record no longer settles it, and the NVD finding is reported.
+// NVD is still searched by the origin's CPEs; such a result is settled only by the subpackage's own records.
 func TestChainguardOSVSwitch_Req3_NVDViaOriginSettledOnlyBySubpackageRecords(t *testing.T) {
 	m := Matcher{}
 	withCPE := func(version string) pkg.Package {

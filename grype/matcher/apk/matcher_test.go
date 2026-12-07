@@ -542,9 +542,8 @@ func TestMatcherApk_NvdCanceledByUpstreamSecdbNak(t *testing.T) {
 //              GHSA-r354-f388-2fhh.
 //   - NVD:     CVE-2026-24398 flags cpe:2.3:a:langfuse:langfuse in [3.0.0, 4.0.0).
 //
-// The cg transformer names the distro record by its upstream CVE, so the two records now
-// share an id outright and the NVD CPE finding must never surface on its own - it is either
-// dropped (distro considers it fixed) or deduped into the distro match.
+// The distro record is named by its upstream CVE, so the NVD CPE finding never surfaces on its
+// own - it is either dropped (distro considers it fixed) or deduped into the distro match.
 
 // TestMatcherApk_UpstreamCveSuppressedByFixedAlias langfuse-3-worker is
 // past the distro fix (3.153.1-r0 > 3.153.0-r0), so the distro feed reports
@@ -569,8 +568,7 @@ func TestMatcherApk_UpstreamCveSuppressedByFixedAlias(t *testing.T) {
 		findings.DoesNotHaveAnyVulnerabilities("CVE-2026-24398")
 
 		// the distro fixed path still emits one distro-fixed ignore per
-		// identifier. The CGA is not among them: getRelatedVulnerabilities only
-		// surfaces CVE- and GHSA-prefixed ids.
+		// identifier; the CGA id is not among them.
 		findings.Ignores().
 			SelectRelatedPackageIgnores(ignorereasons.DistroFixed,
 				"CVE-2026-24398",
@@ -582,8 +580,8 @@ func TestMatcherApk_UpstreamCveSuppressedByFixedAlias(t *testing.T) {
 
 // TestMatcherApk_UpstreamCveDedupedByVulnerableAlias langfuse-3-worker is below the distro fix
 // (3.152.0-r0 < 3.153.0-r0), so both the distro record and the NVD CVE-2026-24398 CPE record
-// consider it vulnerable. Both are now named CVE-2026-24398, so the NVD finding is deduped
-// into the distro match. SelectMatch fatals on a duplicate id, so it is itself that assertion.
+// consider it vulnerable. Both are named CVE-2026-24398, so the NVD finding is deduped
+// into the distro match.
 func TestMatcherApk_UpstreamCveDedupedByVulnerableAlias(t *testing.T) {
 	dbtest.DBs(t, "chainguard-rolling").Run(func(t *testing.T, db *dbtest.DB) {
 		matcher := Matcher{}
@@ -632,18 +630,11 @@ func TestMatcherApk_UpstreamCveDedupedByIntroducedZeroAlias(t *testing.T) {
 	})
 }
 
-// The leak fixtures pair two chainguard records with one NVD record:
-//   - CGA-n0f2-x000-0001 (leakfoo) lists CVE-2026-31001 only.
-//   - CGA-n0f2-x000-0002 (leakbar) lists CVE-2026-31001 and CVE-2026-31002.
-//   - NVD flags CVE-2026-31002 for both packages' CPEs.
-//
-// Both CGAs merge into one CVE-2026-31001 handle. If that shared handle carried leakbar's sibling
-// CVE as an alias, leakfoo's CVE-2026-31001 result would claim to be CVE-2026-31002 too, and the
-// identity-based reconciliation would drop leakfoo's real NVD finding. Chainguard said nothing
-// about CVE-2026-31002 for leakfoo, so NVD must still count there.
+// The leak fixtures: CGA-n0f2-x000-0001 (leakfoo) lists CVE-2026-31001; CGA-n0f2-x000-0002 (leakbar)
+// lists CVE-2026-31001 and CVE-2026-31002; NVD flags CVE-2026-31002 for both. Both CGAs merge into one
+// CVE-2026-31001 handle, which must not make leakfoo's finding claim CVE-2026-31002 and drop its NVD match.
 
-// TestMatcherApk_SiblingCveDoesNotSuppressNvdWhenFixed: leakfoo is past its CGA fix, so its
-// CVE-2026-31001 lands in the fixed set the NVD results are reconciled against.
+// TestMatcherApk_SiblingCveDoesNotSuppressNvdWhenFixed: leakfoo is past its CGA fix.
 func TestMatcherApk_SiblingCveDoesNotSuppressNvdWhenFixed(t *testing.T) {
 	dbtest.DBs(t, "chainguard-rolling").Run(func(t *testing.T, db *dbtest.DB) {
 		matcher := Matcher{}
@@ -661,15 +652,13 @@ func TestMatcherApk_SiblingCveDoesNotSuppressNvdWhenFixed(t *testing.T) {
 			SelectDetailByType(match.CPEMatch).
 			AsCPESearch()
 
-		// completeness makes this exhaustive: a CVE-2026-31002 ignore would fail the test
 		findings.Ignores().
 			SelectRelatedPackageIgnores(ignorereasons.DistroFixed, "CVE-2026-31001").
 			ForPackage(pkgID)
 	})
 }
 
-// TestMatcherApk_SiblingCveDoesNotSuppressNvdWhenVulnerable: leakfoo is below its CGA fix, so the
-// distro match is reported and NVD results sharing its identity are folded into it.
+// TestMatcherApk_SiblingCveDoesNotSuppressNvdWhenVulnerable: leakfoo is below its CGA fix.
 func TestMatcherApk_SiblingCveDoesNotSuppressNvdWhenVulnerable(t *testing.T) {
 	dbtest.DBs(t, "chainguard-rolling").Run(func(t *testing.T, db *dbtest.DB) {
 		matcher := Matcher{}
@@ -691,7 +680,7 @@ func TestMatcherApk_SiblingCveDoesNotSuppressNvdWhenVulnerable(t *testing.T) {
 }
 
 // TestMatcherApk_RecordCveSuppressesNvdOnItsOwnPackage is the control: leakbar's own CGA lists
-// CVE-2026-31002 and is fixed, so the NVD finding is settled for leakbar.
+// CVE-2026-31002 and is fixed.
 func TestMatcherApk_RecordCveSuppressesNvdOnItsOwnPackage(t *testing.T) {
 	dbtest.DBs(t, "chainguard-rolling").Run(func(t *testing.T, db *dbtest.DB) {
 		matcher := Matcher{}
@@ -704,17 +693,13 @@ func TestMatcherApk_RecordCveSuppressesNvdOnItsOwnPackage(t *testing.T) {
 		findings := db.Match(t, &matcher, p)
 
 		findings.DoesNotHaveAnyVulnerabilities("CVE-2026-31002")
-		// both fixed results relate both CVEs, so each id is ignored twice; that duplication
-		// predates the merge and is not what this test is about
+		// both fixed results relate both CVEs, so each id is ignored twice
 		findings.Ignores().SkipCompleteness()
 	})
 }
 
-// TestMatcherApk_GoAliasNakProducesIgnore covers a Chainguard OSV record keyed by a CGA id that links
-// to the Go vulnerability database only through a GO- alias: CGA-4jff-p6pp-5mc2 marks spqr as not
-// affected ("< 0") by GO-2026-5932. A Go module finding on a binary the APK owns carries only the GO
-// id, so the ownership ignores must name GO-2026-5932 as well as the CGA id, or the advisory cannot
-// suppress that finding.
+// TestMatcherApk_GoAliasNakProducesIgnore: CGA-4jff-p6pp-5mc2 NAKs spqr for GO-2026-5932. A Go module
+// finding on an owned binary carries only the GO id, so the ignores must name it.
 func TestMatcherApk_GoAliasNakProducesIgnore(t *testing.T) {
 	dbtest.DBs(t, "chainguard-rolling").Run(func(t *testing.T, db *dbtest.DB) {
 		matcher := Matcher{}
@@ -820,9 +805,8 @@ func TestMatcherApk_NoDistroKeepsNvdFix(t *testing.T) {
 
 // === architecture filtering (CG OSV records) ===
 //
-// The chainguard-rolling fixture has CGA-22hv-wp9q-4779 - surfacing under its
-// upstream name CVE-2026-24398 - which emits AffectedPackageHandles with an
-// Architecture per row:
+// The chainguard-rolling fixture has CGA-22hv-wp9q-4779 (named CVE-2026-24398),
+// which emits AffectedPackageHandles with an Architecture per row:
 //   - langfuse-3-worker      / Chainguard / arch=x86_64   / fixed:3.153.0-r0
 //   - langfuse-fips-3-worker / Chainguard / arch=x86_64   / fixed:3.152.0-r0
 //   - langfuse-3-worker      / Wolfi      / arch=aarch64  / fixed:3.153.0-r0
@@ -928,8 +912,8 @@ func TestMatcherApk_ArchFilter_NoMatchThroughSiblingOrigin(t *testing.T) {
 // exits cpeDisclosures does: "no feed entry for this ID" strips, "feed says vulnerable at
 // this version" does not. What changed is identity. main keyed that lookup on the exact
 // vulnerability ID, so a CGA-keyed row could never match a CVE-keyed NVD record and every
-// NVD CVE on an OSV feed took the stripping exit. The cg transformer now names the distro
-// row by that same CVE, reaching the non-stripping exit for the first time.
+// NVD CVE on an OSV feed took the stripping exit. The cg transformer names the distro
+// row by that same CVE, reaching the non-stripping exit.
 //
 // So the question this raises is not "what did the port break" but what that second exit
 // should mean now that "the feed knows this vulnerability" can be true by alias: #2162's
@@ -945,8 +929,7 @@ func TestMatcherApk_NvdOnlyMatchGetsFixStripped(t *testing.T) {
 
 		findings := db.Match(t, &matcher, p)
 
-		// both records carry this id now, so SelectMatch fataling on duplicates is what pins
-		// "no distro match"; the namespace assertion pins which one survived
+		// both records carry this id; SelectMatch fails on duplicates, so this pins "no distro match"
 		finding := findings.SelectMatch("CVE-2026-24398").InNamespace("nvd:cpe")
 		finding.SelectDetailByCPE(
 			"cpe:2.3:a:langfuse:langfuse:3.152.0:*:*:*:*:*:*:*",

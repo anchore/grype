@@ -13,9 +13,8 @@ type RelatedEntries struct {
 	Provider            *db.Provider
 	Related             []any
 
-	// MergeByName asks the writer to fold this entry with others sharing its provider and
-	// name. Transformers set it when one advisory identity is spread across many source
-	// records; the store's write-once dedup is not sufficient. See name_merge.go.
+	// MergeByName asks the writer to merge this entry with others of the same provider and
+	// name, for advisories spread across many source records (see name_merge.go).
 	MergeByName bool
 }
 
@@ -36,8 +35,7 @@ type GoVulnDBAffectedPackage struct {
 	CustomRanges []db.Range
 }
 
-// NewEntries keeps only the last VulnerabilityHandle passed, so callers needing several
-// names must call it once per name and concatenate.
+// NewEntries keeps only the last VulnerabilityHandle passed; call it once per name.
 func NewEntries(models ...any) []data.Entry {
 	return newEntries(false, models...)
 }

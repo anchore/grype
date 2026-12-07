@@ -18,8 +18,7 @@ import (
 	"github.com/anchore/grype/grype/vulnerability"
 )
 
-// These drive the real chainguard transformer through NewWriter -> Write -> Close, so the merge
-// is exercised on the shapes the feed produces and read back the way a scan reads it.
+// These drive the real chainguard transformer through the writer and read back as a scan does.
 
 const (
 	cveA = "CVE-2026-0001"
@@ -84,9 +83,8 @@ func openProvider(t *testing.T, dir string) vulnerability.Provider {
 	return vp
 }
 
-// findChainguard searches Chainguard's OSV rows (label "cga") directly and exactly, as the search rule
-// does: the rule applies in the matchers, not to FindVulnerabilities, and a non-exact search would be
-// pinned to "rolling" by the chainguard override.
+// findChainguard searches the OSV rows (label "cga") exactly, as the search rule does; search rules
+// apply only in matchers, and a non-exact search would be pinned to "rolling".
 func findChainguard(t *testing.T, vp vulnerability.Provider, pkgName string) []vulnerability.Vulnerability {
 	t.Helper()
 	vulns, err := vp.FindVulnerabilities(
@@ -105,9 +103,7 @@ func relatedIDs(v vulnerability.Vulnerability) []string {
 	return ids
 }
 
-// foo's CGA lists only CVE-A; bar's lists CVE-A, CVE-B and a GHSA. Chainguard said nothing about
-// CVE-B for foo, so foo's CVE-A result must not claim it: the apk matcher removes NVD results
-// and emits DistroFixed ignores by that identity.
+// foo's CGA lists only CVE-A; bar's lists CVE-A, CVE-B and a GHSA. foo's CVE-A result must not claim CVE-B.
 func TestWriter_MergedHandleDoesNotLeakIDsAcrossPackages(t *testing.T) {
 	vp := openProvider(t, buildDB(t, cgEntries(t,
 		cgRecord("CGA-1111-1111-1111", "foo", cveA),
@@ -121,8 +117,7 @@ func TestWriter_MergedHandleDoesNotLeakIDsAcrossPackages(t *testing.T) {
 		"foo's CVE-A result carries its own CGA, and no id only bar's CGA listed")
 }
 
-// The converse: dropping handle aliases must not lose what a record does claim. bar's CGA ties
-// CVE-A and CVE-B together, and that one-hop link stays on bar's own rows.
+// bar's CGA links CVE-A and CVE-B, and that link stays on bar's own rows.
 func TestWriter_MergedHandleKeepsRecordLinksOnItsOwnRows(t *testing.T) {
 	dir := buildDB(t, cgEntries(t,
 		cgRecord("CGA-1111-1111-1111", "foo", cveA),
@@ -137,7 +132,7 @@ func TestWriter_MergedHandleKeepsRecordLinksOnItsOwnRows(t *testing.T) {
 	require.Len(t, byID, 2, "bar's two-CVE record fans out to both names")
 	require.Subset(t, relatedIDs(byID[cveA]), []string{cveB},
 		"bar's CVE-A result still relates the sibling CVE its own CGA listed")
-	// each row relates its own CGA (a PackageBlob CVE), never another record's
+	// each row relates its own CGA, never another record's
 	require.Contains(t, relatedIDs(byID[cveA]), "CGA-2222-2222-2222")
 	require.NotContains(t, relatedIDs(byID[cveA]), "CGA-1111-1111-1111")
 
@@ -148,7 +143,6 @@ func TestWriter_MergedHandleKeepsRecordLinksOnItsOwnRows(t *testing.T) {
 	require.Zero(t, aliases, "a merged chainguard handle should write no vulnerability_aliases rows")
 }
 
-// Two CGAs for the same CVE land as one vulnerability row with both package rows.
 func TestWriter_PersistsOneHandlePerMergedName(t *testing.T) {
 	dir := buildDB(t, cgEntries(t,
 		cgRecord("CGA-1111-1111-1111", "foo", cveA),
@@ -173,8 +167,7 @@ func TestWriter_PersistsOneHandlePerMergedName(t *testing.T) {
 	}
 }
 
-// KEV, EPSS and CWE decoration reads the handle's aliases. A sibling CVE in them would hang
-// CVE-B's exploitation status on every CVE-A finding.
+// KEV, EPSS and CWE decoration reads the handle's aliases, so a sibling CVE there would leak into every finding.
 func TestWriter_MergedHandleDoesNotBorrowSiblingKEV(t *testing.T) {
 	kevProvider := providerState("kev")
 	entries := append(cgEntries(t, cgRecord("CGA-2222-2222-2222", "bar", cveA, cveB)),

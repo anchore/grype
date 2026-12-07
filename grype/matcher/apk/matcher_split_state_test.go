@@ -11,11 +11,8 @@ import (
 	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
-// The chainguard-split-state fixture mirrors prometheus-3.7 / CVE-2026-39828 in the feed: one
-// package, one CVE, two CGAs for two bundled binaries. One says "detection" (triage unfinished,
-// fix state left unknown), the other "fix_not_planned" (wont-fix). Once both are named after the
-// CVE they collapse into one finding, and that finding must not be easier to ignore than the
-// "detection" record was on its own: `--ignore-states wont-fix` would drop it entirely.
+// One CVE, two CGAs: one "detection" (unknown), one "fix_not_planned" (wont-fix). The merged finding
+// must not be wont-fix, or `--ignore-states wont-fix` would drop the detection.
 func TestMatcherApk_SplitComponentStatusDoesNotPromoteToWontFix(t *testing.T) {
 	dbtest.DBs(t, "chainguard-split-state").Run(func(t *testing.T, db *dbtest.DB) {
 		matcher := Matcher{}

@@ -33,8 +33,7 @@ type searchRuleStore struct {
 	db        *gorm.DB
 	dbVersion schemaver.SchemaVer
 
-	// clientVersion is the client DB schema a rule's applicable_client_db_schemas is checked against:
-	// this build's, but tests pose as older clients with it
+	// clientVersion is checked against applicable_client_db_schemas; tests set it to pose as older clients
 	clientVersion *version.Version
 }
 
@@ -42,8 +41,7 @@ func newSearchRuleStore(db *gorm.DB, dbVersion schemaver.SchemaVer) *searchRuleS
 	return &searchRuleStore{db: db, dbVersion: dbVersion, clientVersion: currentClientVersion()}
 }
 
-// currentClientVersion is this build's DB schema version, the client version rules and overrides are
-// checked against.
+// currentClientVersion is this build's DB schema version.
 func currentClientVersion() *version.Version {
 	return version.New(fmt.Sprintf("%d.%d.%d", ModelVersion, Revision, Addition), version.SemanticFormat)
 }

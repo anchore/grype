@@ -27,19 +27,13 @@ func (chainguardStrategy) Matches(id string) bool {
 	return strings.HasPrefix(id, "CGA-")
 }
 
-// Strict on purpose: the feed carries "cve36" and CVE ids typed with U+2011 hyphens, which
-// must fall through to a later tier rather than become a wrong CVE name.
+// strict on purpose: the feed carries ids like "cve36" and CVEs typed with U+2011 hyphens
 var cveIDPattern = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
 
-// cgNames picks the name(s): every strict CVE, else the smallest GHSA, else the smallest GO,
-// else the CGA. Only `upstream` is read.
-//
-// Chainguard mints one CGA per (package x arch x bundled component), so one CVE spreads over
-// up to ~14k records identical in every rendered field. match.Fingerprint keys on the
-// vulnerability id, so CGA names both hide the searchable id and multiply findings. Only the
-// CVE tier fans out: two-CVE records were checked and are genuinely distinct issues. The
-// GHSA and GO tiers take the smallest id rather than the first, so two CGAs listing the same
-// ids in a different order still share one handle.
+// cgNames picks the vulnerability name(s) from `upstream`: every CVE, else the smallest GHSA, else
+// the smallest GO id, else the CGA. Chainguard mints one CGA per package, arch and bundled component,
+// so naming findings by CGA would hide the CVE and multiply findings. Taking the smallest id keeps
+// the name independent of the order ids are listed in.
 func cgNames(vuln unmarshal.OSVVulnerability) []string {
 	var cves, ghsas, gos []string
 	for _, id := range vuln.Upstream {
@@ -68,20 +62,17 @@ func cgNames(vuln unmarshal.OSVVulnerability) []string {
 }
 
 // Transform CG OSV records into grype DB entries. CG OSV records specify the range of vulnerable versions
-// for a given vulnerability. Entries are marked MergeByName because renaming alone would
-// leave one handle per CGA; see name_merge.go.
+// for a given vulnerability. Entries are marked MergeByName so records sharing a name become one handle.
 func (chainguardStrategy) Transform(vuln unmarshal.OSVVulnerability, state provider.State) ([]data.Entry, error) {
 	severities, err := getSeverities(vuln)
 	if err != nil {
 		return nil, fmt.Errorf("unable to obtain severities: %w", err)
 	}
 
-	// Every id this CGA carries lives on its own package rows, never in the shared handle's
-	// Aliases. `upstream` says what the CGA derives from, not that those ids are one
-	// vulnerability: a record listing [CVE-A, CVE-B] put into the merged CVE-A handle would make
-	// every other package's CVE-A finding claim CVE-B too (suppressing its NVD match and pulling
-	// in its KEV/EPSS). Row CVEs feed RelatedVulnerabilities, so the link stays scoped to this
-	// CGA's packages. `related` is ignored: it means "different", and row CVEs are identity.
+	// The record's ids go on its own package rows, not the shared handle's Aliases: `upstream` lists
+	// what the CGA derives from, not ids of one vulnerability, so on the merged handle a record listing
+	// [CVE-A, CVE-B] would make every CVE-A finding claim CVE-B too. `related` means "different", so
+	// it is ignored.
 	packageCVEs := dedupeIDs(slices.Concat(vuln.Aliases, vuln.Upstream, []string{vuln.ID}))
 
 	var entries []data.Entry
@@ -96,8 +87,7 @@ func (chainguardStrategy) Transform(vuln unmarshal.OSVVulnerability, state provi
 				ProviderID:    state.Provider,
 				Provider:      provider.Model(state),
 				BlobValue: &db.VulnerabilityBlob{
-					// must track Name: blobs dedupe by digest, so a per-record CGA here
-					// would keep every digest distinct and forfeit the collapse
+					// must track Name: a per-record CGA here would keep every blob digest distinct
 					ID:          vulnName,
 					Assigners:   nil,
 					Description: vuln.Details,
@@ -115,7 +105,7 @@ func (chainguardStrategy) Transform(vuln unmarshal.OSVVulnerability, state provi
 	return entries, nil
 }
 
-// dedupeIDs preserves first-seen (feed) order, so blob digests stay reproducible across builds.
+// dedupeIDs preserves feed order, so blob digests are reproducible.
 func dedupeIDs(ids []string) []string {
 	if len(ids) < 2 {
 		return ids
@@ -132,10 +122,8 @@ func dedupeIDs(ids []string) []string {
 	return out
 }
 
-// cgReferences convert OSV references into grype DB references.
-//
-// Reference.ID is left empty: stamping the CGA on ADVISORY refs mislabeled third-party URLs
-// (Red Hat errata) and re-injected per-record entropy into the blob, defeating the merge.
+// cgReferences convert OSV references into grype DB references. Reference.ID is left empty: ADVISORY
+// refs include third-party URLs (e.g. Red Hat errata), and a per-record CGA would defeat the merge.
 func cgReferences(vuln unmarshal.OSVVulnerability) []db.Reference {
 	var refs []db.Reference
 	for _, ref := range vuln.References {
@@ -181,8 +169,8 @@ func cgAffectedPackages(vuln unmarshal.OSVVulnerability, cves []string) []db.Aff
 	return aphs
 }
 
-// affected[].ecosystem_specific.components[].latest_event_status. The feed's other two values
-// ("fixed", and "false_positive_determination" = the apk NAK) already reach grype via the range.
+// values of affected[].ecosystem_specific.components[].latest_event_status. The other two, "fixed" and
+// "false_positive_determination" (a NAK), already reach grype through the range.
 const (
 	cgStatusFixNotPlanned   = "fix_not_planned"
 	cgStatusPendingUpstream = "pending_upstream_fix"
@@ -190,10 +178,8 @@ const (
 	cgStatusDetection       = "detection"
 )
 
-// cgLatestEventStatus requires unanimity rather than taking components[0]: zero affected
-// entries in the feed disagree, so insisting costs nothing and refuses to invent an answer
-// if that ever changes. A component with no status is not agreement: one component saying
-// fix_not_planned beside a silent sibling leaves the state unknown.
+// cgLatestEventStatus returns the status all components agree on, or "" (a component with no
+// status counts as disagreeing). No entry in the feed disagrees today.
 func cgLatestEventStatus(affected osvmodel.Affected) string {
 	components, ok := affected.EcosystemSpecific["components"].([]any)
 	if !ok {
@@ -215,9 +201,7 @@ func cgLatestEventStatus(affected osvmodel.Affected) string {
 	return status
 }
 
-// "detection" stays unknown deliberately: NotFixedStatus affirms "affected, no fix available",
-// which Chainguard has not said -- detection means triage is unfinished, and grype has no state
-// for that.
+// "detection" means triage is unfinished, not "affected, no fix", so it stays unknown.
 func cgUnfixedFixStatus(affected osvmodel.Affected) db.FixStatus {
 	switch cgLatestEventStatus(affected) {
 	case cgStatusFixNotPlanned:
@@ -230,9 +214,8 @@ func cgUnfixedFixStatus(affected osvmodel.Affected) db.FixStatus {
 	return db.UnknownFixStatus
 }
 
-// An entry whose only event is `introduced: "0"` produces no range, and a fix state has
-// nowhere to live but a Range. The synthesized one carries no version: getVersionConstraint
-// ignores a range's Type when its Constraint is empty, so matching is unchanged.
+// cgWithUnfixedState gives an entry with no range (only `introduced: "0"`) a versionless range to
+// carry its fix state; an empty constraint leaves matching unchanged.
 func cgWithUnfixedState(ranges []db.Range, affected osvmodel.Affected) []db.Range {
 	if len(ranges) > 0 {
 		return ranges
@@ -298,7 +281,7 @@ func cgOperatingSystem(ecosystem string) *db.OperatingSystem {
 		return &db.OperatingSystem{
 			Name:         lower,
 			ReleaseID:    lower,
-			LabelVersion: db.CGALabelVersion, // apart from the provider's secdb rows at "rolling" (see db.CGALabelVersion)
+			LabelVersion: db.CGALabelVersion, // apart from the secdb rows at "rolling"
 		}
 	}
 	return nil

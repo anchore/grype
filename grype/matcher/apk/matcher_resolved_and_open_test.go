@@ -11,10 +11,8 @@ import (
 	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
-// The chainguard-resolved-and-open fixture holds Chainguard OSV entries for the package "bar", one entry per
-// advisory. Chainguard's OSV feed publishes each advisory as its own entry, so one package can carry a resolved
-// entry (a false positive or a fix) about one of its files and an open entry about another file, both for the
-// same vulnerability.
+// The chainguard-resolved-and-open fixture gives the package "bar" a resolved entry (a false positive or a
+// fix) about one of its files and an open entry about another, for the same vulnerability.
 
 func barPackage(id pkg.ID) pkg.Package {
 	return dbtest.NewPackage("bar", "1.0.0-r2", syftPkg.ApkPkg).
@@ -24,8 +22,7 @@ func barPackage(id pkg.ID) pkg.Package {
 		Build()
 }
 
-// an open entry keeps the findings on files the package owns when a false positive for the same vulnerability
-// exists on the package: no ignore is built for that vulnerability
+// an open entry keeps the findings on owned files over a false positive for the same vulnerability
 func TestMatcherApk_OpenEntryKeepsOwnedFindingsOverFalsePositive(t *testing.T) {
 	dbtest.DBs(t, "chainguard-resolved-and-open").
 		SelectOnly("chainguard:rolling/CGA-res0-0000-0001", "chainguard:rolling/CGA-res0-0000-0002").
@@ -39,8 +36,7 @@ func TestMatcherApk_OpenEntryKeepsOwnedFindingsOverFalsePositive(t *testing.T) {
 		})
 }
 
-// an open entry keeps the findings on files the package owns when a fix for the same vulnerability exists on
-// the package
+// an open entry keeps the findings on owned files over a fix for the same vulnerability
 func TestMatcherApk_OpenEntryKeepsOwnedFindingsOverFix(t *testing.T) {
 	dbtest.DBs(t, "chainguard-resolved-and-open").
 		SelectOnly("chainguard:rolling/CGA-res0-0000-0004", "chainguard:rolling/CGA-res0-0000-0005").

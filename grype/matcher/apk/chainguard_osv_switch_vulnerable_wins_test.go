@@ -15,16 +15,8 @@ import (
 	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
-// Requirement 4 of the switch from Chainguard's secdb feed to its OSV feed, the rule of anchore/grype#3798:
-// when several entries share a vulnerability, vulnerable wins. The package is affected if any entry for
-// the vulnerability is open; a fixed or false-positive entry must not clear it while an open entry shares
+// Vulnerable wins: a fixed or false-positive entry must not clear a package while an open entry shares
 // its identifier or an alias.
-//
-// #3798's own tests are ported in matcher_resolved_and_open_test.go (fixture chainguard-resolved-and-open)
-// and grype/vulnerability_matcher_apk_resolved_and_open_test.go, with the finding ids moved from the CGA to
-// the CVE it is renamed to. The rows stay one per CGA under the CVE handle, and the rule is applied at match
-// time: FindResultsByDistro keeps an open row over a fixed one, nakIgnores builds no ignore from a false
-// positive sharing an open row's vulnerability, and resolveChainguardOSVFixStates reports one fix state for the finding.
 //
 // The chainguard-osv-vulnerable-wins fixture, all on vw/vwa x86_64:
 //   - CVE-2026-63001: CGA-vwin-0000-0001 open, CGA-vwin-0000-0002 false positive
@@ -42,7 +34,7 @@ func vwPackage(name, version string, id pkg.ID) pkg.Package {
 		Build()
 }
 
-// The ported #3798 fixture is built and searched in the label/redirect layout.
+// The chainguard-resolved-and-open fixture is built and searched in the OSV layout.
 func TestChainguardOSVSwitch_Req4_Ported3798FixtureUsesOSVLayout(t *testing.T) {
 	dbtest.DBs(t, "chainguard-resolved-and-open").Run(func(t *testing.T, d *dbtest.DB) {
 		assert.NotEmpty(t, dbtest.AssertChainguardOSVLayout(t, d))
@@ -51,9 +43,7 @@ func TestChainguardOSVSwitch_Req4_Ported3798FixtureUsesOSVLayout(t *testing.T) {
 	})
 }
 
-// Build time: two CGAs renamed to the same CVE for the same package and arch, one open and one fixed or
-// false positive, stay two rows under the CVE handle (no rollup), each carrying only its own CGA. Which
-// one wins is decided at match time (below).
+// Two CGAs for the same CVE, package and arch stay two rows under the CVE handle, each with its own CGA.
 func TestChainguardOSVSwitch_Req4_RecordsStaySeparateRowsUnderTheCVE(t *testing.T) {
 	dbtest.DBs(t, "chainguard-osv-vulnerable-wins").
 		SelectOnly("CGA-vwin-0000-0001", "CGA-vwin-0000-0002", "CGA-vwin-0000-0003", "CGA-vwin-0000-0004").
@@ -78,9 +68,8 @@ func TestChainguardOSVSwitch_Req4_RecordsStaySeparateRowsUnderTheCVE(t *testing.
 		})
 }
 
-// Match time: with an open Chainguard entry, the CVE is reported on the apk and the false positive or fix
-// beside it produces no ignore (which would clear the files the apk owns). The NVD CPE result for the same
-// CVE is folded into the Chainguard finding (cpeVulnerable.Remove(vulnerable) in Match), not dropped.
+// With an open entry the CVE is reported, the false positive or fix beside it produces no ignore, and the
+// NVD result is folded into the Chainguard finding.
 func TestChainguardOSVSwitch_Req4_OpenEntryNotClearedAtMatchTime(t *testing.T) {
 	dbtest.DBs(t, "chainguard-osv-vulnerable-wins").
 		SelectOnly("CGA-vwin-0000-0001", "CGA-vwin-0000-0002", "CGA-vwin-0000-0003", "CGA-vwin-0000-0004",
@@ -97,7 +86,7 @@ func TestChainguardOSVSwitch_Req4_OpenEntryNotClearedAtMatchTime(t *testing.T) {
 		})
 }
 
-// control for the match-time test: the NVD records do match vw by CPE on their own
+// control: the NVD records match vw by CPE on their own
 func TestChainguardOSVSwitch_Req4_ControlNVDMatchesByCPE(t *testing.T) {
 	dbtest.DBs(t, "chainguard-osv-vulnerable-wins").
 		SelectOnly("2026/cve-2026-63001", "2026/cve-2026-63002").

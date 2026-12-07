@@ -11,9 +11,7 @@ import (
 	"github.com/anchore/grype/internal/dbtest"
 )
 
-// Alias variant: the false positive is named after a GHSA that the open record (named after the CVE) also
-// lists. The names differ, so the build does not roll them up; the rule holds at match time, where
-// nakIgnores (matcher.go) drops any NAK sharing an identifier or alias with a vulnerable distro result.
+// The false positive is named after a GHSA that the open record (named after the CVE) also lists.
 func TestChainguardOSVSwitch_Req4_OpenEntryNotClearedByFalsePositiveUnderAlias(t *testing.T) {
 	dbtest.DBs(t, "chainguard-osv-vulnerable-wins").
 		SelectOnly("CGA-vwin-0000-0005", "CGA-vwin-0000-0006", "2026/cve-2026-63003").
@@ -29,7 +27,7 @@ func TestChainguardOSVSwitch_Req4_OpenEntryNotClearedByFalsePositiveUnderAlias(t
 			findings.SelectMatch("CVE-2026-63003").
 				SelectDetailByDistro("chainguard", db.CGALabelVersion).
 				HasMatchType(match.ExactDirectMatch)
-			// the rule: no ignore while the open entry shares the false positive's identifier
+			// no ignore while the open entry shares the false positive's identifier
 			findings.Ignores().IsEmpty()
 		})
 }

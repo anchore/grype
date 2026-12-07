@@ -12,8 +12,6 @@ import (
 	"github.com/anchore/grype/grype/vulnerability"
 )
 
-// resolveFix decides the fix of one finding made by several records (one package, one vulnerability),
-// e.g. several Chainguard OSV advisories the package is vulnerable to at its version.
 func TestResolveFix(t *testing.T) {
 	jan := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 	fixed := func(v string, available ...vulnerability.FixAvailable) vulnerability.Fix {
@@ -71,9 +69,7 @@ func TestResolveFix(t *testing.T) {
 	}
 }
 
-// The fix-state step applies only to results found in Chainguard's OSV rows (searched at label "cga"): a
-// group of records of one vulnerability from any other apk feed (alpine's secdb, say, or Chainguard's own
-// secdb rows at "rolling") keeps each record's fix.
+// Other apk feeds, including Chainguard's secdb rows, keep each record's fix.
 func TestResolveChainguardOSVFixStates_OnlyChainguardOSVRows(t *testing.T) {
 	assert.Equal(t, db.CGALabelVersion, chainguardOSVLabel, "the matcher must recognize the label the DB writes")
 

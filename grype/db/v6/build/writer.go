@@ -34,12 +34,11 @@ type writer struct {
 	// govulndb_merge.go.
 	goMerge *goVulnDBMerger
 
-	// nameMerge folds entries sharing a provider and name into one handle at Close time.
-	// See name_merge.go.
+	// nameMerge merges entries sharing a provider and name at Close time (see name_merge.go).
 	nameMerge *nameMerger
 
-	// cgaRows counts the Chainguard OSV package rows written per distro (e.g. chainguard at label "cga"),
-	// so Close emits a distro's search rules only when the DB holds those rows for it.
+	// cgaRows counts Chainguard OSV package rows per distro, so Close emits search rules only for
+	// distros that have them.
 	cgaRows map[string]int
 
 	// Two-tier batching: parent records (vulnerabilities + providers) and child records (related entries)
@@ -144,9 +143,8 @@ func (w *writer) Write(entries ...data.Entry) error {
 func (w *writer) writeEntry(entry transformers.RelatedEntries) error {
 	log.WithFields("entry", entry.String()).Trace("writing entry")
 
-	// Order is load-bearing: goMerge.hold claims any "GO-*" name with no provider or ecosystem
-	// guard, so it would swallow chainguard apk advisories whose only upstream id is a govulndb
-	// one and reconcile them against Go modules. A merge-by-name entry is never a govulndb record.
+	// must run before goMerge.hold, which claims any "GO-*" name regardless of provider and would
+	// swallow chainguard apk advisories whose only upstream id is a GO id.
 	if w.nameMerge.hold(entry) {
 		return nil
 	}
@@ -512,7 +510,6 @@ func (w *writer) Close() error {
 		}
 	}
 
-	// Runs after the govulndb reconciliation so both sets land through the same batching path.
 	for _, entry := range w.nameMerge.reconcile() {
 		if err := w.writeEntryToBatch(entry); err != nil {
 			return fmt.Errorf("unable to write merged entry %q: %w", entry.VulnerabilityHandle.Name, err)
@@ -556,10 +553,8 @@ func (w *writer) countCGARow(os *db.OperatingSystem) {
 	}
 }
 
-// writeChainguardOSVSearchRules writes the search rules sending a distro's apk searches to its Chainguard
-// OSV rows (and dropping its origin searches), only for a distro the DB holds those rows for. Rules with no
-// rows behind them would blank that distro for every client following them; with no rules, clients search
-// the distro's secdb rows, origin included, as before.
+// writeChainguardOSVSearchRules writes the Chainguard OSV search rules for each distro the DB holds OSV
+// rows for. Rules with no rows behind them would leave that distro with no data for clients following them.
 func (w *writer) writeChainguardOSVSearchRules() error {
 	rules := db.ChainguardOSVSearchRules()
 	names := make([]string, 0, len(rules))

@@ -842,9 +842,7 @@ func (s *SingleFindingAssertion) WithAdvisoryLink(id, link string) *SingleFindin
 	return s
 }
 
-// HasRelatedVulnerabilities asserts the match's vulnerability relates exactly the given ids (order
-// doesn't matter, but the count must match), e.g. the CVE, GHSA and Chainguard advisories of a
-// Chainguard OSV finding.
+// HasRelatedVulnerabilities asserts the match's vulnerability relates exactly the given ids, in any order.
 func (s *SingleFindingAssertion) HasRelatedVulnerabilities(ids ...string) *SingleFindingAssertion {
 	s.t.Helper()
 	got := make([]string, 0, len(s.match.Vulnerability.RelatedVulnerabilities))
@@ -1226,8 +1224,7 @@ func assertSearchedDistroMatchesPackage(t TestingT, p pkg.Package, searchedBy ma
 		return
 	}
 	assert.Equal(t, string(p.Distro.Type), searchedBy.Distro.Type, "unexpected distro type in SearchedBy")
-	// a distro whose OSV rows the DB keeps at their own label (e.g. chainguard at "cga") is searched
-	// there by the search rule the DB carries for it
+	// Chainguard OSV rows are searched at label "cga" by a search rule, not the package's version
 	if strings.EqualFold(searchedBy.Distro.Version, v6.CGALabelVersion) {
 		return
 	}
@@ -1361,8 +1358,7 @@ func (e *EcosystemDetailAssertion) HasMatchedSymbols(matchedSymbols ...string) *
 
 // Chainguard/Wolfi OSV layout //////////////////////////////////////////////////////////////////////
 
-// LabelRow is one affected or unaffected package row of a built DB, by content rather than by row id,
-// so the rows of two builds can be compared.
+// LabelRow is an affected or unaffected package row by content, so two builds can be compared.
 type LabelRow struct {
 	Table         string // "affected" or "unaffected"
 	OS            string // name@label, e.g. "chainguard@rolling"
@@ -1380,8 +1376,7 @@ func (r LabelRow) String() string {
 	return fmt.Sprintf("%s %s %s %s (%s) pkg=%s vuln=%s", r.Table, r.OS, r.Package, r.Vulnerability, r.Provider, r.PackageBlob, r.VulnBlob)
 }
 
-// RowsAtLabel returns every affected and unaffected package row of the DB under an OS at the given label
-// version (any OS name), sorted.
+// RowsAtLabel returns every affected and unaffected package row under an OS at the given label, sorted.
 func RowsAtLabel(t TestingT, db *DB, label string) []LabelRow {
 	t.Helper()
 	gdb, err := v6.NewLowLevelDB(v6.Config{DBDirPath: db.Path}.DBFilePath(), false, false, false)
@@ -1452,16 +1447,9 @@ func RowsAtLabel(t TestingT, db *DB, label string) []LabelRow {
 	return rows
 }
 
-// AssertChainguardOSVLayout checks the DB invariants that keep a client which does not follow the OSV
-// redirect search rule on today's Chainguard and Wolfi secdb rows (see grype/db/v6/osv_redirect.go):
-//
-//   - each of chainguard and wolfi has exactly one OS override row, pinned to label "rolling" with no
-//     client schema gate, so every client's lookup of those distros reaches label "rolling" only;
-//   - every row at label "cga" is a Chainguard OSV row: provider "chainguard", OS chainguard or wolfi,
-//     and a CGA among the row's ids. Anything else there (e.g. a wolfi-provider secdb row) is hidden
-//     from released clients and shown to new ones in place of the secdb rows.
-//
-// It returns the rows at label "cga".
+// AssertChainguardOSVLayout checks the invariants that keep clients not following the search rules on
+// the secdb rows (see grype/db/v6/osv_redirect.go): chainguard and wolfi each have one ungated override
+// pinned to "rolling", and every row at label "cga" is a Chainguard OSV row. It returns the "cga" rows.
 func AssertChainguardOSVLayout(t TestingT, db *DB) []LabelRow {
 	t.Helper()
 	gdb, err := v6.NewLowLevelDB(v6.Config{DBDirPath: db.Path}.DBFilePath(), false, false, false)
@@ -1501,10 +1489,8 @@ func AssertChainguardOSVLayout(t TestingT, db *DB) []LabelRow {
 	return osvRows
 }
 
-// AssertOSVRedirectRules checks that the rules a DB holds for chainguard and wolfi are exactly the OSV
-// redirect pair (v6.ChainguardOSVSearchRules) of each named distro and nothing else: a replace rule for
-// searches of the package itself, sending them to the distro's OSV rows, and a drop rule for searches of
-// its origin. A distro not named must have no rule, as for a DB without its OSV rows.
+// AssertOSVRedirectRules checks that the chainguard and wolfi rules are exactly
+// v6.ChainguardOSVSearchRules for the named distros, and that other distros have none.
 func AssertOSVRedirectRules(t TestingT, rules []v6.SearchRule, distros ...string) {
 	t.Helper()
 	var want []v6.SearchRule

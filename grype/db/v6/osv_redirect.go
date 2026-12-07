@@ -6,60 +6,41 @@ import (
 	"github.com/anchore/grype/grype/internal/architecture"
 )
 
-// Chainguard OSV routing: Chainguard publishes its advisories as a secdb feed and as an OSV feed. Released
-// grype mishandles the OSV rows on subpackages (it applies an origin's per-binary rows to every
-// subpackage), so the DB keeps today's secdb rows under the chainguard and wolfi OSs at label "rolling",
-// unchanged, and the OSV transformer puts the OSV rows under the same OSs at label "cga"
-// (CGALabelVersion).
+// Chainguard OSV routing. Released grype applies an origin's per-binary OSV rows to every subpackage, so
+// the DB keeps the secdb rows for chainguard and wolfi at label "rolling" and writes the OSV rows at label
+// "cga". The OS override in KnownOperatingSystemSpecifierOverrides (data.go) pins every client's lookup
+// to "rolling"; every v6 client honours replacement_label_version.
 //
-// A label alone hides nothing: an OS lookup with no label returns every label. What keeps clients on
-// "rolling" is the one OS override per distro in KnownOperatingSystemSpecifierOverrides (data.go), which
-// pins every chainguard and wolfi lookup to label "rolling". It is ungated: every v6 client honours
-// replacement_label_version, and with one row per alias no client depends on row order (no released
-// client orders the override query).
+// Clients that read search rules (ChainguardOSVSearchRules) replace apk searches of the package with an
+// exact search at label "cga" (exact searches skip the pin), and drop searches of the origin package
+// (architecture.ArchSource). Chainguard OSV files one record per binary apk, so an origin's records do
+// not apply to its subpackages. CPE searches are excluded from both rules so NVD is still searched.
 //
-// A client that reads search rules follows two rules from the DB per distro, both limited to apk
-// searches. One replaces its searches for the package itself with a search of the same distro at label
-// "cga"; it names the distro, so the search is exact, and an exact search skips OS overrides: the pin
-// does not apply to it. The other drops its distro searches for the package's origin (upstream) package,
-// which a matcher searches by the source architecture (architecture.ArchSource). Chainguard OSV files one
-// record per binary apk, so an origin's records are about the origin's binary, not its subpackages: a
-// subpackage gets only the records filed on itself.
-//
-// A CPE search carries the package's distro, ecosystem and architecture too (see splitSearch), so both
-// rules exclude every CPE product: NVD is still searched by the package's CPEs and by its origin's.
-//
-// The rules are not built in (they are not in KnownSearchRules, which is also the fallback for a DB
-// without a search_rules table): the DB writer emits a distro's rules only for a distro it wrote "cga"
-// rows to (see ChainguardOSVSearchRules). A DB without those rows has no rule, and the pin sends every
-// client to the secdb rows, origin search included.
+// The rules are not built in: the DB writer emits them only for a distro it wrote "cga" rows for.
 const (
 	chainguardDistro = "chainguard"
 	wolfiDistro      = "wolfi"
 
-	// CGALabelVersion is the label version of the OS rows holding a distro's Chainguard OSV (CGA) rows,
-	// as the Chainguard OSV transformer (transform_cg.go) writes them.
+	// CGALabelVersion is the label version of the OS rows holding Chainguard OSV (CGA) rows.
 	CGALabelVersion = "cga"
 
-	// secdbLabelVersion is the label version of today's secdb rows, which every client's lookup is pinned to.
+	// secdbLabelVersion is the label version of the secdb rows, which every client's lookup is pinned to.
 	secdbLabelVersion = "rolling"
 
 	// ChainguardOSVClientDBSchemas is the client schema constraint on the Chainguard/Wolfi search rules.
-	// Every field they use exists from 6.1.11, which introduced search rules, but reading the OSV rows
-	// correctly also needs the apk matcher fixes 6.1.12 marks (an open entry keeps its findings over a
-	// NAK under a shared alias; records of one vulnerability resolve to one fix state). A 6.1.11 client
-	// lacks them, so it ignores the rules and stays on the secdb rows through the pin.
+	// Search rules exist from 6.1.11, but reading the OSV rows correctly also needs the apk matcher fixes
+	// that ship with 6.1.12, so 6.1.11 clients ignore the rules and stay on the secdb rows.
 	ChainguardOSVClientDBSchemas = ">= 6.1.12"
 
-	// anyCPEProduct matches every CPE product; as an Exclude* pattern it passes only searches by no CPE.
+	// anyCPEProduct matches every CPE product, so as an exclude pattern it skips every CPE search.
 	anyCPEProduct = ".+"
 )
 
 // chainguardOSVDistros are the distros whose apk OSV rows live at label CGALabelVersion.
 var chainguardOSVDistros = []string{chainguardDistro, wolfiDistro}
 
-// IsChainguardOSVOS reports whether os holds a distro's Chainguard OSV rows, e.g. chainguard at label "cga",
-// and returns the lower-cased distro name.
+// IsChainguardOSVOS reports whether os holds Chainguard OSV rows (e.g. chainguard at label "cga") and
+// returns the lower-cased distro name.
 func IsChainguardOSVOS(os *OperatingSystem) (string, bool) {
 	if os == nil || !strings.EqualFold(os.LabelVersion, CGALabelVersion) {
 		return "", false
@@ -73,21 +54,10 @@ func IsChainguardOSVOS(os *OperatingSystem) (string, bool) {
 	return "", false
 }
 
-// ChainguardOSVSearchRules are the search rules that send apk searches of a distro to its Chainguard OSV
-// rows, keyed by distro. They are NOT built in: the DB writer emits a distro's rules only when it wrote
-// rows at label "cga" for it, so a client on a DB without those rows searches the secdb rows as before.
-// Every rule is gated to ChainguardOSVClientDBSchemas.
-//
-// Each distro has two rules, which no search matches both of (one excludes the source architecture, the
-// other requires it):
-//   - replace, for searches of the package itself: the same distro at label "cga" (version ""). Naming the
-//     distro makes the search exact, so the distro's override (pinned to "rolling") is skipped.
-//   - drop, for distro searches of the package's origin, searched by the source architecture: the
-//     origin's records do not apply to its subpackages.
-//
-// Both exclude CPE searches (see anyCPEProduct): a CPE search states the package's distro, so the replace
-// rule would confine an NVD search to the distro's rows, and the drop rule would drop the NVD search by
-// the origin's CPEs.
+// ChainguardOSVSearchRules returns, per distro, the search rules that send apk searches to the distro's
+// Chainguard OSV rows: replace searches of the package with its distro at label "cga", and drop searches
+// of the origin (source architecture). Both skip CPE searches, which carry the package's distro, so that
+// NVD is still searched by the package's and the origin's CPEs.
 func ChainguardOSVSearchRules() map[string][]SearchRule {
 	out := make(map[string][]SearchRule, len(chainguardOSVDistros))
 	for _, d := range chainguardOSVDistros {

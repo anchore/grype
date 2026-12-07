@@ -14,18 +14,9 @@ import (
 	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
-// Requirement 5 of the switch from Chainguard's secdb feed to its OSV feed: a new client still searches
-// NVD by CPE for Chainguard and Wolfi packages.
-//
-// Nothing drops it: the built-in rules (db.KnownSearchRules, grype/db/v6/data.go) drop the CPE search only
-// for rapidfort-alpine, and the redirect rule (db.ChainguardOSVSearchRules) has no CPE replacement, so for a
-// CPE search searchParts.cpeRuleSearch reports no change and the rule leaves the search as it is
-// (grype/db/v6/search_rewrite.go, rewrite and cpeRuleSearch). TestChainguardOSV_SearchRewrites covers that
-// rewrite on its own; this test runs the apk matcher on a built DB.
-//
-// The chainguard-osv-cpe fixture has NVD CVE-2026-64001..64003 on cpe:2.3:a:cpepkg:cpepkg, a Chainguard
-// record (with a Wolfi twin) fixing CVE-2026-64002 at 1.0.0-r1 for cpepkg x86_64, and one marking
-// CVE-2026-64003 a false positive.
+// A new client still searches NVD by CPE for Chainguard and Wolfi packages. The chainguard-osv-cpe fixture
+// has NVD CVE-2026-64001..64003 on cpe:2.3:a:cpepkg:cpepkg, a Chainguard record fixing CVE-2026-64002 at
+// 1.0.0-r1, and one marking CVE-2026-64003 a false positive.
 func TestChainguardOSVSwitch_Req5_NVDCPESearchedWithRedirectActive(t *testing.T) {
 	for _, d := range []*distro.Distro{dbtest.ChainguardRolling, dbtest.WolfiRolling} {
 		t.Run(string(d.Type), func(t *testing.T) {
@@ -54,7 +45,7 @@ func TestChainguardOSVSwitch_Req5_NVDCPESearchedWithRedirectActive(t *testing.T)
 					SelectDetailByType(match.CPEMatch).
 					AsCPESearch()
 
-				// settled: the Chainguard fix and false positive keep their NVD results from being reported
+				// settled by the Chainguard fix and false positive
 				findings.DoesNotHaveAnyVulnerabilities("CVE-2026-64002", "CVE-2026-64003")
 				ignores := findings.Ignores()
 				ignores.SelectRelatedPackageIgnores(ignorereasons.DistroFixed, "CVE-2026-64002", "CVE-2026-64003").
@@ -68,8 +59,7 @@ func TestChainguardOSVSwitch_Req5_NVDCPESearchedWithRedirectActive(t *testing.T)
 	}
 }
 
-// control: without the Chainguard records, all three NVD records are found by CPE (so the settled ones
-// above were found and then settled, not missed)
+// control: without the Chainguard records, all three NVD records are found by CPE
 func TestChainguardOSVSwitch_Req5_ControlNVDFindsAllThreeByCPE(t *testing.T) {
 	dbtest.DBs(t, "chainguard-osv-cpe").
 		SelectOnly("2026/cve-2026-64001", "2026/cve-2026-64002", "2026/cve-2026-64003").

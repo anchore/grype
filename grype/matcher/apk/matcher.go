@@ -97,11 +97,8 @@ func (m *Matcher) distroResults(vp vulnerability.Provider, p pkg.Package) (vulne
 // as ignore filters. NAK entries never produce matches; they only allow later rules to suppress the
 // same vulnerability on packages that overlap this one by location.
 //
-// A NAK that shares a vulnerability identifier or alias with an entry the feed still considers vulnerable
-// for this package (vulnerable) produces no ignore, the same way FindResultsByDistro drops a fixed entry
-// that overlaps a vulnerable one. A feed that publishes one entry per advisory (Chainguard's OSV feed) can
-// carry, for one package, a false positive about one of its files and an open advisory about another file;
-// the open advisory must keep its findings.
+// A NAK sharing an id or alias with a vulnerable entry for the package produces no ignore: Chainguard's
+// OSV feed can NAK one file of a package and keep an open advisory on another, which must keep its findings.
 func (m *Matcher) nakIgnores(vp vulnerability.Provider, p pkg.Package, vulnerable result.Set) ([]match.IgnoreFilter, error) {
 	if p.Distro == nil {
 		return nil, nil
@@ -198,10 +195,8 @@ func stripFixState(s result.Set) result.Set {
 	})
 }
 
-// withoutAdvisoryRefs drops related Chainguard advisory (CGA) ids from records about to become ownership
-// ignores. A Chainguard OSV row relates its own CGA so a finding can show which advisories made it, but no
-// record is found under a CGA id it only relates (a record without an upstream id is named after its CGA,
-// and its ID is kept), so an ignore for one would never apply.
+// withoutAdvisoryRefs drops related CGA ids from records about to become ownership ignores: no record is
+// found under a CGA id it only relates, so such an ignore would never apply.
 func withoutAdvisoryRefs(vulns []vulnerability.Vulnerability) []vulnerability.Vulnerability {
 	out := make([]vulnerability.Vulnerability, len(vulns))
 	for i, v := range vulns {
@@ -217,9 +212,7 @@ func isAdvisoryRef(r vulnerability.Reference) bool {
 	return len(r.ID) > len("CGA-") && strings.EqualFold(r.ID[:len("CGA-")], "CGA-")
 }
 
-// chainguardOSVLabel is the OS label version of Chainguard's OSV rows (db.CGALabelVersion), which a
-// client reaches only through the DB's search rule for chainguard and wolfi: a result found there was
-// searched at that label.
+// chainguardOSVLabel is the OS label version of Chainguard's OSV rows (db.CGALabelVersion).
 const chainguardOSVLabel = "cga"
 
 // isChainguardOSVResult reports whether r was found in Chainguard's OSV rows (see chainguardOSVLabel).
@@ -232,22 +225,12 @@ func isChainguardOSVResult(r result.Result) bool {
 	return false
 }
 
-// resolveChainguardOSVFixStates gives every record of one finding the same fix, so the match they fold into
-// reports the state of the package rather than whichever record ranked first. It applies only to results
-// found in Chainguard's OSV rows (see isChainguardOSVResult); every other apk feed's results are left as
-// they are.
-//
-// Chainguard's OSV feed publishes one advisory per bundled component and keeps each as its own row, and a
-// package can be vulnerable to more than one of them at its version. They become one finding
-// (match.Matches folds them by fingerprint), whose fix must be the package's:
-//   - an open entry (no fixed version) beats a fixed one: upgrading to the fixed version does not
-//     clear the open advisory, so the finding offers no fixed version;
-//   - among open entries, wont-fix only when every one is wont-fix (one detection or pending fix keeps
-//     the finding not fixed), and unknown only when every one is unknown;
-//   - with only fixed entries, the highest fixed version, the one that clears all of them.
-//
-// Records are grouped as matches are fingerprinted (vulnerability ID and namespace, the package being
-// fixed). A group holding one fix is left as it is.
+// resolveChainguardOSVFixStates gives every Chainguard OSV record of one finding (same ID and namespace)
+// the same fix. The feed has one record per bundled component, and a package can match several, which
+// fold into one match:
+//   - an open entry beats a fixed one, since upgrading does not clear the open advisory;
+//   - among open entries, wont-fix only if all are wont-fix, unknown only if all are unknown, else not fixed;
+//   - with only fixed entries, the highest fixed version.
 func resolveChainguardOSVFixStates(s result.Set) result.Set {
 	type groupKey struct{ id, namespace string }
 	groups := map[groupKey][]vulnerability.Fix{}
@@ -288,8 +271,7 @@ func resolveChainguardOSVFixStates(s result.Set) result.Set {
 	})
 }
 
-// resolveFix returns the one fix for a group of records of one finding (see resolveChainguardOSVFixStates),
-// and false when the records already agree.
+// resolveFix returns the fix for one finding's records, and false when they already agree.
 func resolveFix(fixes []vulnerability.Fix) (vulnerability.Fix, bool) {
 	if len(fixes) < 2 {
 		return vulnerability.Fix{}, false

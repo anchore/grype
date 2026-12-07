@@ -9,7 +9,7 @@ import (
 
 // CGA-sub0-0000-0003 in the chainguard-subpackages fixture is a false positive for "foo" on x86_64 only.
 
-// NAK entries respect the architecture qualifier: an x86_64 false positive does not clear an aarch64 package
+// an x86_64 false positive does not clear an aarch64 package
 func TestMatcherApk_ArchFilter_NakDoesNotApplyToOtherArch(t *testing.T) {
 	dbtest.DBs(t, "chainguard-subpackages").
 		SelectOnly("CGA-sub0-0000-0003").

@@ -53,10 +53,8 @@ func KnownOperatingSystemSpecifierOverrides() []OperatingSystemSpecifierOverride
 
 		// alpine family
 		{Alias: "alpine", VersionPattern: `.*_alpha.*`, ReplacementLabelVersion: strRef("edge"), Rolling: true},
-		// wolfi and chainguard keep today's secdb rows at label "rolling" and their Chainguard OSV rows at
-		// label "cga" (see osv_redirect.go). Every client is pinned to "rolling"; only one row per alias, so
-		// no client depends on row order. Clients reach "cga" through the DB's search rule, which names the
-		// distro: that makes the search exact, and an exact search skips these overrides.
+		// pin every client to the secdb rows at "rolling"; search rules reach the OSV rows at "cga"
+		// (see osv_redirect.go). Keep one row per alias: released clients do not order this query.
 		{Alias: wolfiDistro, Rolling: true, ReplacementLabelVersion: strRef(secdbLabelVersion)},
 		{Alias: chainguardDistro, Rolling: true, ReplacementLabelVersion: strRef(secdbLabelVersion)},
 		{Alias: "secureos", Rolling: true},

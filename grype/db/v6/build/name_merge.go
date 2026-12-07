@@ -12,32 +12,23 @@ import (
 	"github.com/anchore/grype/internal/log"
 )
 
-// This file folds entries that describe one vulnerability across many source records into a
-// single VulnerabilityHandle. A transformer opts in per entry via RelatedEntries.MergeByName.
+// This file merges entries that describe one vulnerability across many source records into a
+// single VulnerabilityHandle; transformers opt in with RelatedEntries.MergeByName. The store's
+// write-once dedup keeps only the first of differing blobs, losing dates; merging unions the facts
+// so the result does not depend on arrival order (except the order of references).
 //
-// The store's write-once dedup is not enough on its own. createRecordsWithCache keys on
-// name + provider + blobID, so it only collapses already byte-identical blobs and resolves
-// collisions by keeping the first writer. Measured on the chainguard feed that loses the dates
-// of 10,677 of 11,784 handles (spreads reaching 321 days), and still re-splits 22 handles whose
-// blobs differ. Merging unions the facts instead, so every rendered fact is arrival-order
-// independent: dates take the min/max, the description the smallest, and reconcile sorts the
-// severities. Only the order of references (and so the blob digest) follows arrival.
-//
-// Folding treats each handle-level fact as true of the NAME, because once merged every
-// package row of every folded record points at the one handle. Anything a transformer puts
-// in a MergeByName handle's Aliases must therefore hold for that name across every record it
-// will be folded with. A per-record fact ("this CGA derives from CVE-A and CVE-B") belongs on
-// that record's package rows, where it stays scoped to the packages the record covers.
+// Once merged, every record's package rows point at the one handle, so handle-level facts (e.g.
+// Aliases) must hold for the name across all records. Per-record facts, such as a record's own
+// CGA, belong on that record's package rows.
 
-// Provider is in the key because two providers may legitimately publish the same CVE. Both
-// parts are lowercased to match cacheKey, so the merger and the store agree on identity.
+// mergeKey includes the provider because two providers may publish the same CVE. Both parts are
+// lowercased to match the store's cacheKey.
 type mergeKey struct {
 	provider string
 	name     string
 }
 
-// The seen-sets live alongside the entry rather than being rebuilt per fold: chainguard folds
-// ~1M records carrying ~20 references each, and rebuilding would make that quadratic.
+// heldEntry keeps seen-sets alongside the entry so folding ~1M chainguard records is not quadratic.
 type heldEntry struct {
 	entry    transformers.RelatedEntries
 	aliases  *strset.Set
@@ -45,9 +36,7 @@ type heldEntry struct {
 	severity *strset.Set
 }
 
-// nameMerger folds entries marked MergeByName into the first entry seen for their
-// (provider, name). It owns none of the writer's concerns: the writer feeds it via hold and
-// writes back whatever reconcile returns.
+// nameMerger folds entries marked MergeByName into the first entry seen for their (provider, name).
 type nameMerger struct {
 	held   map[mergeKey]*heldEntry
 	order  []mergeKey
@@ -58,9 +47,7 @@ func newNameMerger() *nameMerger {
 	return &nameMerger{held: make(map[mergeKey]*heldEntry)}
 }
 
-// hold diverts an entry into the held set, returning true when the entry was held (and so must
-// not be batched yet). Entries without MergeByName, or without a vulnerability handle to key
-// on, are not held and stream through unchanged.
+// hold returns true when it took the entry, which must then not be written yet.
 func (m *nameMerger) hold(entry transformers.RelatedEntries) bool {
 	if !entry.MergeByName || entry.VulnerabilityHandle == nil {
 		return false
@@ -108,10 +95,8 @@ func (h *heldEntry) seed(blob *db.VulnerabilityBlob) {
 	}
 }
 
-// Related rows are appended, never deduplicated or rolled up: each keeps its own originating CGA in
-// PackageBlob.CVEs (the CVE handle's ids plus that one CGA, never another record's), so one package can
-// carry several rows for the name, one per CGA. Which of them wins (vulnerable over fixed or false
-// positive) is decided at match time by the apk matcher.
+// fold merges src into the held entry. Related rows are appended, not deduplicated: each carries its
+// own CGA, so a package can have one row per CGA, and the apk matcher decides between them.
 func (h *heldEntry) fold(src transformers.RelatedEntries) {
 	dst, s := h.entry.VulnerabilityHandle, src.VulnerabilityHandle
 
@@ -136,7 +121,7 @@ func (h *heldEntry) fold(src transformers.RelatedEntries) {
 		return
 	}
 
-	// the smallest non-empty description, so the choice does not depend on which record came first
+	// the smallest non-empty description, so the choice does not depend on arrival order
 	if d := s.BlobValue.Description; d != "" && (dst.BlobValue.Description == "" || d < dst.BlobValue.Description) {
 		dst.BlobValue.Description = d
 	}
@@ -165,8 +150,7 @@ func (h *heldEntry) fold(src transformers.RelatedEntries) {
 	}
 }
 
-// Neither db.Reference (Tags is a slice) nor db.Severity (Value is an interface) is safe to use
-// as a map key directly, so both are rendered to strings.
+// db.Reference and db.Severity are not comparable, so they are keyed by string.
 func referenceKey(ref db.Reference) string {
 	return ref.ID + "\x00" + ref.URL + "\x00" + strings.Join(ref.Tags, "\x00")
 }
@@ -175,8 +159,7 @@ func severityKey(sev db.Severity) string {
 	return fmt.Sprintf("%s\x00%v", sev.Scheme, sev.Value)
 }
 
-// reconcile returns the merged entries in first-appearance order and resets. The writer
-// persists them through its normal batching path, so severity fill and fix-date checks run.
+// reconcile returns the merged entries in first-appearance order and resets.
 func (m *nameMerger) reconcile() []transformers.RelatedEntries {
 	if len(m.order) == 0 {
 		return nil
@@ -201,12 +184,9 @@ func (m *nameMerger) reconcile() []transformers.RelatedEntries {
 	return out
 }
 
-// sortSeverities makes the shown severity (grype reads Severities[0]) independent of which
-// record arrived first. The key renders a CVSS value through CVSSSeverity.String, so within a
-// scheme the older version sorts first ("CVSS:3.1/..." < "CVSS:4.0/...").
-//
-// References are deliberately left in arrival order: the first one is shown as the data source,
-// and a lexical sort would put e.g. Red Hat errata ahead of the NVD page.
+// sortSeverities makes the shown severity (Severities[0]) independent of arrival order. References
+// are left in arrival order: the first is shown as the data source, and sorting would put e.g. Red Hat
+// errata ahead of the NVD page.
 func sortSeverities(blob *db.VulnerabilityBlob) {
 	if blob == nil {
 		return

@@ -17,9 +17,7 @@ import (
 	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
-// The rules must never be built in: a client on a DB without Chainguard OSV rows (today's secdb-only DB,
-// or one with no search_rules table) falls back to KnownSearchRules and must search chainguard and wolfi
-// as it does today.
+// The rules must not be built in: a DB without OSV rows or a search_rules table falls back to KnownSearchRules.
 func TestChainguardOSV_NotBuiltIn(t *testing.T) {
 	for _, r := range KnownSearchRules() {
 		for _, src := range chainguardOSVDistros {
@@ -49,9 +47,8 @@ func TestChainguardOSV_Sources(t *testing.T) {
 	}
 }
 
-// The override for each distro, as data.go writes it: exactly one row, ungated, rolling and pinned to
-// label "rolling". One row means no client depends on row order: no released client orders the override
-// query, and clients before v0.97.0 ignore applicable_client_db_schemas.
+// One ungated override per distro: released clients do not order the override query, and clients before
+// v0.97.0 ignore applicable_client_db_schemas.
 func TestChainguardOSV_Overrides(t *testing.T) {
 	for _, src := range chainguardOSVDistros {
 		var rows []OperatingSystemSpecifierOverride
@@ -168,8 +165,7 @@ func TestChainguardOSV_SearchRewrites(t *testing.T) { //nolint:funlen // one cas
 			want:   []searched{base("alpine@3.18+", "openssl")},
 		},
 		{
-			// a CPE search states the package's distro, and a drop rule applies to a CPE search; the
-			// drop excludes every CPE product, so NVD is still searched by the origin's CPEs
+			// NVD is still searched by the origin's CPEs
 			name:   "an origin CPE search is not dropped",
 			search: append(cpeSearch(searchOf("openssl", "3.0.0-r0", cg, apk)), search.ByArchitecture(architecture.ArchSource)),
 			want:   []searched{base("", "cpe:vendor:openssl")},
@@ -190,8 +186,7 @@ func TestChainguardOSV_SearchRewrites(t *testing.T) { //nolint:funlen // one cas
 			want:   []searched{base("", "cpe:vendor:openssl")},
 		},
 		{
-			// the replace rule matches by the package's distro, which a CPE search states; without the
-			// CPE exclusion it would confine the NVD search to the chainguard rows at label cga
+			// without the CPE exclusion the NVD search would be confined to the chainguard rows at label cga
 			name:   "a CPE search by a binary architecture is not redirected",
 			search: append(cpeSearch(searchOf("openssl", "3.0.0-r0", cg, apk)), search.ByArchitecture("x86_64")),
 			want:   []searched{base("", "cpe:vendor:openssl")},
@@ -204,8 +199,7 @@ func TestChainguardOSV_SearchRewrites(t *testing.T) { //nolint:funlen // one cas
 	}
 }
 
-// The rule names the distro, so the search is exact: OS overrides (the pin to "rolling") do not apply
-// to it, and the "cga" label reaches the OS lookup.
+// The rule names the distro, so the search is exact and skips the pin to "rolling".
 func TestChainguardOSV_SearchIsExact(t *testing.T) {
 	vp := rulesProvider(t, chainguardOSVRules()...)
 	searches := rewrites(vp, nameSearch(searchOf("openssl", "3.0.0-r0", *distro.New(distro.Chainguard, "20230214", ""), syftPkg.ApkPkg)))
@@ -224,10 +218,7 @@ func TestChainguardOSV_SearchIsExact(t *testing.T) {
 	assert.Equal(t, "cga", d.Distros[0].Codename)
 }
 
-// The rules are gated to 6.1.12: a 6.1.11 client reads search rules but lacks the apk matcher fixes the
-// OSV rows need (an open entry keeps its findings over a NAK under a shared alias; records of one
-// vulnerability resolve to one fix state), so it must ignore them, as a 6.1.10 client (which reads no
-// search rules) does.
+// A 6.1.11 client reads search rules but lacks the apk matcher fixes, so it must ignore these.
 func TestChainguardOSV_ClientGate(t *testing.T) {
 	current := fmt.Sprintf("%d.%d.%d", ModelVersion, Revision, Addition)
 	for _, tc := range []struct {
@@ -253,7 +244,7 @@ func TestChainguardOSV_Namespace(t *testing.T) {
 	vuln := &VulnerabilityHandle{Provider: &Provider{ID: "chainguard"}}
 	for _, tc := range []struct{ name, label, want string }{
 		{"chainguard", "cga", "chainguard:distro:chainguard:rolling"},
-		// Wolfi's secdb rows come from the wolfi provider, so its OSV rows report that prefix too
+		// Wolfi's secdb rows come from the wolfi provider
 		{"wolfi", "cga", "wolfi:distro:wolfi:rolling"},
 		{"chainguard", "rolling", "chainguard:distro:chainguard:rolling"},
 		{"alpine", "cga", "chainguard:distro:alpine:cga"},
@@ -266,8 +257,7 @@ func TestChainguardOSV_Namespace(t *testing.T) {
 	}
 }
 
-// The routing end to end on one DB holding both row sets: today's secdb rows at chainguard@rolling and
-// the OSV rows at chainguard@cga.
+// Routing on a DB holding both chainguard@rolling (secdb) and chainguard@cga (OSV) rows.
 func TestChainguardOSV_DB(t *testing.T) { //nolint:funlen // one case per client and DB shape
 	const (
 		secdbCVE = "CVE-2026-1001"
@@ -292,7 +282,6 @@ func TestChainguardOSV_DB(t *testing.T) { //nolint:funlen // one case per client
 		return dir
 	}
 
-	// found runs the searches the provider's rules make of p's own search, as a matcher does
 	found := func(t *testing.T, vp vulnerability.Provider) map[string]string {
 		cs := nameSearch(p)
 		searches := [][]vulnerability.Criteria{cs}
@@ -340,8 +329,6 @@ func TestChainguardOSV_DB(t *testing.T) { //nolint:funlen // one case per client
 		})
 	}
 
-	// a 6.1.11 client reads search rules but not these (they are gated to 6.1.12): on a DB holding both row
-	// sets and the rules, it stays pinned to the secdb rows, while a current client gets the OSV rows
 	t.Run("a 6.1.11 client ignores the gated rules", func(t *testing.T) {
 		dir := build(t, true, true)
 		oldStore := setupReadOnlyTestStore(t, dir)
@@ -352,8 +339,6 @@ func TestChainguardOSV_DB(t *testing.T) { //nolint:funlen // one case per client
 		assert.Equal(t, map[string]string{osvCVE: "chainguard:distro:chainguard:rolling"}, found(t, cur), "current client")
 	})
 
-	// clients before v0.97.0 ignore applicable_client_db_schemas and apply the first override row for the
-	// alias, unordered; with one row per alias there is no choice to make
 	t.Run("released clients see one row per alias, pinned", func(t *testing.T) {
 		s := setupReadOnlyTestStore(t, build(t, true, true))
 		for _, src := range chainguardOSVDistros {
@@ -369,7 +354,7 @@ func TestChainguardOSV_DB(t *testing.T) { //nolint:funlen // one case per client
 		require.Len(t, oss, 1, "the pinned lookup reaches the secdb OS only")
 	})
 
-	// a label alone hides nothing: the unpinned lookup reaches both labels, which is why the pin exists
+	// a label alone hides nothing, which is why the pin exists
 	t.Run("an unpinned lookup reaches both labels", func(t *testing.T) {
 		s := setupReadOnlyTestStore(t, build(t, true, true))
 		var n int64
@@ -378,11 +363,8 @@ func TestChainguardOSV_DB(t *testing.T) { //nolint:funlen // one case per client
 	})
 }
 
-// What the drop rule is for, on main's architecture scoping: an origin is searched by the source
-// architecture, and the replace rule excludes that architecture, so without the drop the origin search is
-// not redirected but pinned to "rolling", where the secdb rows (which carry no architecture) match it. The
-// subpackage would get its origin's secdb records beside its own OSV records. Architecture scoping keeps
-// the origin's per-arch OSV rows off the subpackage, but not the secdb rows.
+// Without the drop rule, the origin search (source architecture) is not redirected, so it reaches the
+// secdb rows at "rolling", which carry no architecture: the subpackage gets its origin's secdb records.
 func TestChainguardOSV_OriginSearchWithoutDropRule(t *testing.T) {
 	const (
 		secdbCVE = "CVE-2026-1001"
@@ -434,7 +416,6 @@ func chainguardOSVRules() []SearchRule {
 	return out
 }
 
-// addApkRow writes an open apk record for openssl < 3.0.1-r0 under the named OS at the given label.
 func addApkRow(t *testing.T, s *store, cve, osName, label string) {
 	t.Helper()
 	vuln := &VulnerabilityHandle{

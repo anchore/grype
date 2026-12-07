@@ -11,13 +11,10 @@ import (
 	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
-// The chainguard-subpackages fixture holds Chainguard OSV entries for the origin package "foo",
-// one for "bar", and one filed against the subpackage "foo-docs" itself. Every entry carries an
-// architecture, as every Chainguard OSV entry does. Some also set
-// database_specific.chainguard.applies_to_subpackages=false (from anchore/grype#3797); grype does
-// not read it. What keeps an origin's entries off its subpackages is the DB's search rule dropping the
-// origin's distro searches for chainguard and wolfi (db.ChainguardOSVSearchRules), which the fixture DB
-// carries since it has OSV rows. The NVD entries describe the "foo" CPE.
+// The chainguard-subpackages fixture holds Chainguard OSV entries for the origin package "foo", one for
+// "bar", and one filed on the subpackage "foo-docs". Every entry carries an architecture, as every
+// Chainguard OSV entry does. Some set applies_to_subpackages=false, which grype does not read: the search
+// rule dropping origin searches keeps an origin's entries off its subpackages. NVD describes the "foo" CPE.
 
 func subpackage(name, version, origin string) *dbtest.PackageBuilder {
 	return dbtest.NewPackage(name, version, syftPkg.ApkPkg).
@@ -59,8 +56,7 @@ func TestMatcherApk_UpstreamScope_OpenEntryStillMatchesOrigin(t *testing.T) {
 }
 
 // every Chainguard OSV entry names one binary apk, so even one without applies_to_subpackages stays
-// with that apk rather than reaching subpackages through the origin (anchore/grype#3797 kept these
-// reaching; here the origin is not searched)
+// with that apk
 func TestMatcherApk_UpstreamScope_ArchQualifiedEntryDoesNotReachSubpackage(t *testing.T) {
 	dbtest.DBs(t, "chainguard-subpackages").
 		SelectOnly("CGA-sub0-0000-0004").
@@ -139,8 +135,7 @@ func TestMatcherApk_UpstreamScope_NvdByOriginNameStillReported(t *testing.T) {
 		})
 }
 
-// with no entry of its own, the subpackage's NVD match is reported even though the origin package's
-// entry fixed it: the origin is not searched, so only the subpackage's own entries settle NVD results
+// the origin package's fix does not settle the subpackage's NVD match; only its own entries do
 func TestMatcherApk_UpstreamScope_NvdNotSettledByOriginFix(t *testing.T) {
 	dbtest.DBs(t, "chainguard-subpackages").
 		SelectOnly("CGA-sub0-0000-0002", "CVE-2026-41002").
@@ -199,8 +194,8 @@ func TestMatcherApk_UpstreamScope_NvdSettledBySubpackageOwnFix(t *testing.T) {
 		})
 }
 
-// a distro without the origin drop rule (alpine; or chainguard and wolfi on a DB without OSV rows)
-// still searches the origin: a subpackage with a real arch gets the origin's matches, fixes and NAKs
+// a distro without the origin drop rule (e.g. alpine) still gives a subpackage the origin's matches,
+// fixes and NAKs
 func TestMatcherApk_UpstreamScope_SecdbRowsStillReachSubpackage(t *testing.T) {
 	const x86 = "x86_64"
 

@@ -17,13 +17,9 @@ import (
 	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
-// Requirement 2 of the switch from Chainguard's secdb feed to its OSV feed: a new client tells
-// architecture-specific fixed versions apart.
-//
-// The chainguard-osv-arch fixture has, for CVE-2026-61001, a Chainguard OSV record for archpkg on x86_64
-// fixed at 1.0.0-r2 (A) and one on aarch64 fixed at 1.0.0-r5 (B). Both are renamed to the CVE at build
-// time. For CVE-2026-61002, rollpkg has two records per arch (x86_64: fixed at A and a false positive;
-// aarch64: fixed at B and fixed at 1.0.0-r1), each kept as its own row and settled at match time.
+// A new client tells architecture-specific fixed versions apart. The chainguard-osv-arch fixture has, for
+// CVE-2026-61001, archpkg fixed at 1.0.0-r2 (A) on x86_64 and at 1.0.0-r5 (B) on aarch64. For CVE-2026-61002,
+// rollpkg has two records per arch (x86_64: fixed at A and a false positive; aarch64: fixed at B and at 1.0.0-r1).
 
 const (
 	archFixA = "1.0.0-r2"
@@ -44,9 +40,8 @@ func archPackage(name, version, arch string, id pkg.ID) pkg.Package {
 	return b.Build()
 }
 
-// assertPerArchFixes runs the version-between-A-and-B and version-below-A cases for one package and CVE.
-// alsoIgnoredBy names ignore reasons expected beside the fixed one on x86_64 between A and B (e.g. a
-// false positive there adds a NAK ignore).
+// assertPerArchFixes runs the between-A-and-B and below-A cases. alsoIgnoredBy names ignore reasons
+// expected beside the fixed one on x86_64 between A and B.
 func assertPerArchFixes(t *testing.T, d *dbtest.DB, name, cve string, alsoIgnoredBy ...string) {
 	t.Helper()
 	m := Matcher{}
@@ -94,9 +89,7 @@ func TestChainguardOSVSwitch_Req2_ArchSpecificFixedVersions(t *testing.T) {
 		})
 }
 
-// Several records per arch, all renamed to one CVE: each record keeps its own row (no build-time
-// rollup), qualified by its own arch and carrying only its own CGA, and the matcher settles each arch
-// on its own at match time, never mixing the x86_64 and aarch64 rows.
+// Each record keeps its own row with its own arch and CGA, and each arch is settled separately.
 func TestChainguardOSVSwitch_Req2_ArchRowsStayPerRecord(t *testing.T) {
 	dbtest.DBs(t, "chainguard-osv-arch").
 		SelectOnly("CGA-arch-0000-0003", "CGA-arch-0000-0004", "CGA-arch-0000-0005", "CGA-arch-0000-0006").
@@ -126,12 +119,8 @@ func TestChainguardOSVSwitch_Req2_ArchRowsStayPerRecord(t *testing.T) {
 		})
 }
 
-// A package with no arch (e.g. from an SBOM without one) satisfies every arch qualifier (the qualifier is
-// inert when the package has no arch, grype/pkg/qualifier/architecture), so both rows apply. Current
-// behavior, pinned here: between A and B the version is still vulnerable to the aarch64 row and fixed by
-// the x86_64 row; a row the version is vulnerable to wins over a fixed one for the same vulnerability
-// (internal.SplitVulnerable), so the package is reported vulnerable with B, the later fix, and gets no
-// fixed ignore. This is the conservative answer for a package whose arch is unknown.
+// A package with no arch satisfies every arch qualifier, so both rows apply and vulnerable wins: between A
+// and B it is reported vulnerable with fix B. This is the conservative answer when the arch is unknown.
 func TestChainguardOSVSwitch_Req2_NoArchPackageGetsBothRowsVulnerableWithLaterFix(t *testing.T) {
 	dbtest.DBs(t, "chainguard-osv-arch").
 		SelectOnly("CGA-arch-0000-0001", "CGA-arch-0000-0002").

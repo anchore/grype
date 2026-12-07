@@ -18,19 +18,14 @@ import (
 	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
-// Chainguard's own examples of the OSV switch (the "Sample vulnerabilities to validate OSV migration"
-// SBOMs they sent), on real records from the Chainguard OSV feed. The chainguard-osv-examples fixture
-// holds, unedited:
+// Chainguard's sample vulnerabilities for the OSV migration, on unedited records from the feed:
 //   - go-1.25 x86_64, CVE-2026-97030: ten CGAs. Two are open (fix_not_planned): CGA-h4wr-wh7j-3f34 on the
-//     APK itself (/.PKGINFO) and CGA-9rx8-x8g9-2jc3 on the Go standard library in the cover tool. Eight are
-//     false positives ("< 0") on the standard library in the other Go binaries go-1.25 ships.
+//     APK itself and CGA-9rx8-x8g9-2jc3 on the Go stdlib in the cover tool. Eight are false positives on
+//     the stdlib in the other Go binaries.
 //   - libxslt x86_64: CGA-j6x2-xhvh-29pw (CVE-2025-7425) and CGA-9hjr-hrh5-323f (CVE-2025-10911), both
-//     open (pending_upstream_fix), with no fixed version.
+//     open (pending_upstream_fix).
 //   - binutils, CVE-2025-11840: CGA-7hrx-fpr7-mvvm fixed at 2.45.1-r0 on x86_64, CGA-fqr2-68mp-57xv fixed at
 //     2.45.1-r1 on aarch64.
-//
-// Each record names both distros (chainguard and wolfi); the merge renames it to its CVE, and each of its
-// package rows carries the CVE, its GHSA/GO aliases and its own CGA.
 
 var (
 	go125FalsePositiveCGAs = []string{
@@ -48,15 +43,10 @@ func examplePackage(name, version, arch string, id pkg.ID) pkg.Package {
 		Build()
 }
 
-// go-1.25 1.25.12-r1 on x86_64: the ten rows of CVE-2026-97030 make one finding. Both open rows are
-// fix_not_planned, so it is wont-fix with no fixed version; it relates the two open rows' CGAs and none
-// of the eight false positives'.
+// go-1.25: the ten rows of CVE-2026-97030 make one wont-fix finding relating only the open rows' CGAs.
 //
-// PENDING (question to Chainguard): because open rows exist for the CVE on go-1.25, the false positives
-// build no ownership ignore (vulnerable wins, anchore/grype#3798), so a Go stdlib finding for this CVE on
-// every Go binary go-1.25 owns stays reported, not only on the cover tool's. This pins that current
-// behaviour (no ignores) until Chainguard answers whether the per-binary false positives should clear
-// the other binaries.
+// Open question to Chainguard: since open rows exist, the false positives build no ownership ignore, so
+// Go stdlib findings on every binary go-1.25 owns stay reported. This pins that until they answer.
 func TestChainguardOSVSwitch_Go125_MultiCGAOneFindingWontFix_OwnedBinariesStillReportedPendingChainguard(t *testing.T) {
 	dbtest.DBs(t, "chainguard-osv-examples").
 		SelectOnly(append(append([]string{}, go125OpenCGAs...), go125FalsePositiveCGAs...)...).
@@ -70,13 +60,12 @@ func TestChainguardOSVSwitch_Go125_MultiCGAOneFindingWontFix_OwnedBinariesStillR
 				HasRelatedVulnerabilities("CVE-2026-97030", "GHSA-22jx-p735-qcpm", "GO-2026-6600",
 					"CGA-h4wr-wh7j-3f34", "CGA-9rx8-x8g9-2jc3")
 			f.SelectDetailByType(match.ExactDirectMatch).AsDistroSearch()
-			// no ignores: see PENDING above
+			// no ignores: see the open question above
 			findings.Ignores().IsEmpty()
 		})
 }
 
-// control: the eight false positives alone build ownership ignores for the CVE and its aliases (never
-// for a CGA id, which no finding is reported under), and no finding.
+// control: the false positives alone build ownership ignores for the CVE and its aliases, not the CGA ids.
 func TestChainguardOSVSwitch_Go125_FalsePositivesAloneClearOwnedFiles(t *testing.T) {
 	dbtest.DBs(t, "chainguard-osv-examples").
 		SelectOnly(go125FalsePositiveCGAs...).
@@ -93,9 +82,8 @@ func TestChainguardOSVSwitch_Go125_FalsePositivesAloneClearOwnedFiles(t *testing
 		})
 }
 
-// libxslt 1.1.45-r5: both open advisories are reported as not fixed on a new client, each relating its own
-// CGA; a client that does not follow the search rules (released clients) is pinned to the secdb rows
-// ("rolling"), which have no entry for an open advisory, so it reports nothing.
+// libxslt: both open advisories are reported on a new client; the secdb rows have no entry for them, so a
+// client not following the search rules reports nothing.
 func TestChainguardOSVSwitch_Libxslt_OpenAdvisoriesNewClientOnly(t *testing.T) {
 	dbtest.DBs(t, "chainguard-osv-examples").
 		SelectOnly("CGA-j6x2-xhvh-29pw", "CGA-9hjr-hrh5-323f").
@@ -123,8 +111,7 @@ func TestChainguardOSVSwitch_Libxslt_OpenAdvisoriesNewClientOnly(t *testing.T) {
 		})
 }
 
-// binutils 2.45.1-r0, CVE-2025-11840: fixed on x86_64 (fixed at 2.45.1-r0), still vulnerable on aarch64
-// (fixed at 2.45.1-r1), relating only that arch's CGA.
+// binutils 2.45.1-r0: fixed on x86_64, still vulnerable on aarch64, relating only that arch's CGA.
 func TestChainguardOSVSwitch_Binutils_ArchSplitFix(t *testing.T) {
 	dbtest.DBs(t, "chainguard-osv-examples").
 		SelectOnly("CGA-7hrx-fpr7-mvvm", "CGA-fqr2-68mp-57xv").
@@ -151,9 +138,7 @@ func TestChainguardOSVSwitch_Binutils_ArchSplitFix(t *testing.T) {
 		})
 }
 
-// Presenter level: in grype's JSON output a Chainguard OSV finding lists, under relatedVulnerabilities,
-// the CGAs of the rows that made it, each linked to its page on images.chainguard.dev, and not the CGAs
-// of rows that did not (the go-1.25 false positives).
+// In JSON output a finding relates only the CGAs of the rows that made it, each linked to its page.
 func TestChainguardOSVSwitch_JSONRelatedVulnerabilitiesLinkTheFindingsCGAs(t *testing.T) {
 	type related struct {
 		ID         string   `json:"id"`
