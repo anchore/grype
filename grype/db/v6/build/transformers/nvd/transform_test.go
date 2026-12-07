@@ -3249,11 +3249,12 @@ func TestTransform_withCNAIndexRecordsModifications(t *testing.T) {
 			}},
 		},
 		{
-			name: "anchoreadp package rows",
+			name: "anchoreadp CPE rows in place of NVD configurations, and anchoreadp package rows",
 			cve:  "CVE-2026-61487",
 			want: []db.Modification{{
 				URL: enriched + "2026/61/CVE-2026-61487.json",
 				Changes: []string{
+					"replaced NVD configurations with anchoreadp cpeApplicability",
 					// in the order of the affected[] entries
 					"added package java-archive:org.apache.activemq:activemq-broker from anchoreadp affected[]",
 					"added package java-archive:org.apache.activemq:activemq-all from anchoreadp affected[]",
@@ -3287,6 +3288,11 @@ func TestTransform_withCNAIndexRecordsModifications(t *testing.T) {
 				URL:     enriched + "2025/22/CVE-2025-22170.json",
 				Changes: []string{"replaced NVD configurations with anchoreadp cpeApplicability"},
 			}},
+		},
+		{
+			// both name google:chrome < 157.0.8103.38, and the anchoreadp affected[] names no package
+			name: "an anchoreadp cpeApplicability with the same vulnerable matches as NVD's records nothing",
+			cve:  "CVE-2026-121049",
 		},
 		{
 			name: "a CVE 5 record that adds no row",

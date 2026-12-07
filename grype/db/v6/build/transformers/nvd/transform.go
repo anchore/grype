@@ -273,12 +273,13 @@ func getVulnStatus(vuln unmarshal.NVDVulnerability) db.VulnerabilityStatus {
 	return db.UnknownVulnerabilityStatus
 }
 
-// getAffected builds CPE and package rows. CPE rows come from the NVD configurations when the key is present,
-// and otherwise from the CVE 5 record's cpeSource. CVE 5 package rows are added in either case. What the CVE 5
-// record changed is returned as modifications for the NVD record.
+// getAffected builds CPE and package rows. CPE rows come from the `anchoreadp` cpeApplicability when the CVE 5 record
+// has one, even one with only non-vulnerable matches, else from the NVD configurations when the key is present, else
+// from the CNA's cpeApplicability (see cpeSource). CVE 5 package rows are added in every case. What the CVE 5 record
+// changed is returned as modifications for the NVD record.
 func getAffected(cfg Config, vulnerability unmarshal.NVDVulnerability, cna *projection) ([]db.AffectedCPEHandle, []db.AffectedPackageHandle, []db.Modification) {
 	configurations := vulnerability.Configurations
-	fromCVE5 := configurations == nil && cna != nil
+	fromCVE5 := cna != nil && (configurations == nil || len(cna.adpCPE) > 0)
 	if fromCVE5 {
 		configurations = cna.cpeSource()
 	}
@@ -289,8 +290,15 @@ func getAffected(cfg Config, vulnerability unmarshal.NVDVulnerability, cna *proj
 	}
 
 	changes := make(map[string][]string)
-	if fromCVE5 && len(cpeHandles) > 0 {
-		c := cna.cpeContainer()
+	c := cna.cpeContainer()
+	switch {
+	case fromCVE5 && vulnerability.Configurations != nil:
+		// only the `anchoreadp` cpeApplicability replaces NVD configurations, and a change of AND structure alone
+		// is not reported
+		if vulnerableMatchesDiffer(vulnerability.Configurations, configurations) {
+			changes[c] = append(changes[c], fmt.Sprintf("replaced NVD configurations with %s cpeApplicability", c))
+		}
+	case fromCVE5 && len(cpeHandles) > 0:
 		changes[c] = append(changes[c], fmt.Sprintf("added CPE rows from %s cpeApplicability: the NVD record has no configurations", c))
 	}
 	packageHandles, packageChanges := withCNAPackages(packageHandles, cnaPackageHandles(*cna), cna.affectedFrom)

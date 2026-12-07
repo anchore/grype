@@ -3,6 +3,7 @@ package nvd
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -127,10 +128,10 @@ func enrichedRecordURL(id string) string {
 	return fmt.Sprintf("https://github.com/anchore/dataset-security-cve5-enriched/blob/main/data/%s/%d/%s.json", parts[1], seq/1000, id)
 }
 
-// cpeSource returns the cpeApplicability that supplies CPE rows when the NVD record has no configurations: the
-// `anchoreadp` container's when it has one, else the CNA's unless its assigner is excluded. The CNA's matches that
-// state no version range or bound the range by a commit hash are dropped, since neither says which released
-// versions are affected.
+// cpeSource returns the cpeApplicability that supplies CPE rows from the CVE 5 record: the `anchoreadp` container's
+// when it has one, which also wins over NVD configurations (see getAffected), else the CNA's unless its assigner is
+// excluded. The CNA's matches that state no version range or bound the range by a commit hash are dropped, since
+// neither says which released versions are affected.
 func (p projection) cpeSource() []nvd.Configuration {
 	if len(p.adpCPE) > 0 {
 		return p.adpCPE
@@ -139,6 +140,38 @@ func (p projection) cpeSource() []nvd.Configuration {
 		return nil
 	}
 	return filterCNAConfigurations(p.id, p.cnaCPE)
+}
+
+// cpeMatchKey is a vulnerable match as vulnerableMatchesDiffer compares it, an absent bound reading as empty.
+type cpeMatchKey struct {
+	criteria, startIncluding, startExcluding, endIncluding, endExcluding string
+}
+
+// vulnerableMatchesDiffer reports whether two configuration lists hold different sets of vulnerable matches, each
+// taken as its criteria and four version bounds. Non-vulnerable matches and the AND (running-on) structure are not
+// compared, so two lists whose rows differ only through that structure count as the same.
+func vulnerableMatchesDiffer(a, b []nvd.Configuration) bool {
+	return !maps.Equal(vulnerableMatchKeys(a), vulnerableMatchKeys(b))
+}
+
+func vulnerableMatchKeys(cfgs []nvd.Configuration) map[cpeMatchKey]bool {
+	str := func(s *string) string {
+		if s == nil {
+			return ""
+		}
+		return *s
+	}
+	keys := make(map[cpeMatchKey]bool)
+	for _, cfg := range cfgs {
+		for _, n := range cfg.Nodes {
+			for _, m := range n.CpeMatch {
+				if m.Vulnerable {
+					keys[cpeMatchKey{m.Criteria, str(m.VersionStartIncluding), str(m.VersionStartExcluding), str(m.VersionEndIncluding), str(m.VersionEndExcluding)}] = true
+				}
+			}
+		}
+	}
+	return keys
 }
 
 // commitHashBound is a git commit hash, which orders against no release version. A run of digits only is more
