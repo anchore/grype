@@ -24,6 +24,21 @@ func barPackage(id pkg.ID) pkg.Package {
 		Build()
 }
 
+// an open entry keeps the findings on files the package owns when a false positive for the same vulnerability
+// exists on the package: no ignore is built for that vulnerability
+func TestMatcherApk_OpenEntryKeepsOwnedFindingsOverFalsePositive(t *testing.T) {
+	dbtest.DBs(t, "chainguard-resolved-and-open").
+		SelectOnly("chainguard:rolling/CGA-res0-0000-0001", "chainguard:rolling/CGA-res0-0000-0002").
+		Run(func(t *testing.T, db *dbtest.DB) {
+			matcher := Matcher{}
+			findings := db.Match(t, &matcher, barPackage(pkg.ID("bar-fp-and-open")))
+			findings.SelectMatch("CVE-2026-42001").
+				SelectDetailByType(match.ExactDirectMatch).
+				AsDistroSearch()
+			findings.Ignores().IsEmpty()
+		})
+}
+
 // an open entry keeps the findings on files the package owns when a fix for the same vulnerability exists on
 // the package
 func TestMatcherApk_OpenEntryKeepsOwnedFindingsOverFix(t *testing.T) {

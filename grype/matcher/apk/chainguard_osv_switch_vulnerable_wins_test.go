@@ -24,7 +24,7 @@ import (
 // and grype/vulnerability_matcher_apk_resolved_and_open_test.go, with the finding ids moved from the CGA to
 // the CVE it is renamed to. The rows stay one per CGA under the CVE handle, and the rule is applied at match
 // time: FindResultsByDistro keeps an open row over a fixed one, nakIgnores builds no ignore from a false
-// positive sharing an open row's vulnerability, and resolveFixStates reports one fix state for the finding.
+// positive sharing an open row's vulnerability, and resolveChainguardOSVFixStates reports one fix state for the finding.
 //
 // The chainguard-osv-vulnerable-wins fixture, all on vw/vwa x86_64:
 //   - CVE-2026-63001: CGA-vwin-0000-0001 open, CGA-vwin-0000-0002 false positive
@@ -75,6 +75,25 @@ func TestChainguardOSVSwitch_Req4_RecordsStaySeparateRowsUnderTheCVE(t *testing.
 				"CVE-2026-63001": {"CGA-vwin-0000-0001", "CGA-vwin-0000-0002"},
 				"CVE-2026-63002": {"CGA-vwin-0000-0003", "CGA-vwin-0000-0004"},
 			}, got)
+		})
+}
+
+// Match time: with an open Chainguard entry, the CVE is reported on the apk and the false positive or fix
+// beside it produces no ignore (which would clear the files the apk owns). The NVD CPE result for the same
+// CVE is folded into the Chainguard finding (cpeVulnerable.Remove(vulnerable) in Match), not dropped.
+func TestChainguardOSVSwitch_Req4_OpenEntryNotClearedAtMatchTime(t *testing.T) {
+	dbtest.DBs(t, "chainguard-osv-vulnerable-wins").
+		SelectOnly("CGA-vwin-0000-0001", "CGA-vwin-0000-0002", "CGA-vwin-0000-0003", "CGA-vwin-0000-0004",
+			"2026/cve-2026-63001", "2026/cve-2026-63002").
+		Run(func(t *testing.T, d *dbtest.DB) {
+			m := Matcher{}
+			findings := d.Match(t, &m, vwPackage("vw", "1.0.0-r2", pkg.ID("vw")))
+			for _, cve := range []string{"CVE-2026-63001", "CVE-2026-63002"} {
+				findings.SelectMatch(cve).
+					SelectDetailByDistro("chainguard", db.CGALabelVersion).
+					HasMatchType(match.ExactDirectMatch)
+			}
+			findings.Ignores().IsEmpty()
 		})
 }
 

@@ -1,7 +1,11 @@
 package apk
 
 import (
+	"encoding/json"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	db "github.com/anchore/grype/grype/db/v6"
 	"github.com/anchore/grype/grype/internal/ignorereasons"
@@ -87,6 +91,38 @@ func TestChainguardOSVSwitch_Req2_ArchSpecificFixedVersions(t *testing.T) {
 		Run(func(t *testing.T, d *dbtest.DB) {
 			dbtest.AssertChainguardOSVLayout(t, d)
 			assertPerArchFixes(t, d, "archpkg", "CVE-2026-61001")
+		})
+}
+
+// Several records per arch, all renamed to one CVE: each record keeps its own row (no build-time
+// rollup), qualified by its own arch and carrying only its own CGA, and the matcher settles each arch
+// on its own at match time, never mixing the x86_64 and aarch64 rows.
+func TestChainguardOSVSwitch_Req2_ArchRowsStayPerRecord(t *testing.T) {
+	dbtest.DBs(t, "chainguard-osv-arch").
+		SelectOnly("CGA-arch-0000-0003", "CGA-arch-0000-0004", "CGA-arch-0000-0005", "CGA-arch-0000-0006").
+		Run(func(t *testing.T, d *dbtest.DB) {
+			got := map[string]string{} // CGA -> arch and constraint
+			for _, r := range dbtest.AssertChainguardOSVLayout(t, d) {
+				require.Equal(t, "apk/rollpkg", r.Package)
+				require.Equal(t, "CVE-2026-61002", r.Vulnerability)
+				var blob db.PackageBlob
+				require.NoError(t, json.Unmarshal([]byte(r.PackageBlob), &blob))
+				require.NotNil(t, blob.Qualifiers)
+				require.NotNil(t, blob.Qualifiers.Architecture)
+				require.Len(t, blob.Ranges, 1)
+				require.Len(t, blob.CVEs, 2, "the CVE and the row's own CGA, not the other records'")
+				require.Equal(t, "CVE-2026-61002", blob.CVEs[0])
+				got[blob.CVEs[1]] = *blob.Qualifiers.Architecture + " " + blob.Ranges[0].Version.Constraint
+			}
+			assert.Equal(t, map[string]string{
+				"CGA-arch-0000-0003": "x86_64 < " + archFixA,
+				"CGA-arch-0000-0004": "x86_64 < 0", // the false positive
+				"CGA-arch-0000-0005": "aarch64 < " + archFixB,
+				"CGA-arch-0000-0006": "aarch64 < 1.0.0-r1",
+			}, got)
+
+			// the x86_64 false positive also clears the files rollpkg owns there
+			assertPerArchFixes(t, d, "rollpkg", "CVE-2026-61002", ignorereasons.DistroNAK)
 		})
 }
 

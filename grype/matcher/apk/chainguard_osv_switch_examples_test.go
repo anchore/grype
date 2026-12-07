@@ -48,6 +48,33 @@ func examplePackage(name, version, arch string, id pkg.ID) pkg.Package {
 		Build()
 }
 
+// go-1.25 1.25.12-r1 on x86_64: the ten rows of CVE-2026-97030 make one finding. Both open rows are
+// fix_not_planned, so it is wont-fix with no fixed version; it relates the two open rows' CGAs and none
+// of the eight false positives'.
+//
+// PENDING (question to Chainguard): because open rows exist for the CVE on go-1.25, the false positives
+// build no ownership ignore (vulnerable wins, anchore/grype#3798), so a Go stdlib finding for this CVE on
+// every Go binary go-1.25 owns stays reported, not only on the cover tool's. This pins that current
+// behaviour (no ignores) until Chainguard answers whether the per-binary false positives should clear
+// the other binaries.
+func TestChainguardOSVSwitch_Go125_MultiCGAOneFindingWontFix_OwnedBinariesStillReportedPendingChainguard(t *testing.T) {
+	dbtest.DBs(t, "chainguard-osv-examples").
+		SelectOnly(append(append([]string{}, go125OpenCGAs...), go125FalsePositiveCGAs...)...).
+		Run(func(t *testing.T, d *dbtest.DB) {
+			m := Matcher{}
+			findings := d.Match(t, &m, examplePackage("go-1.25", "1.25.12-r1", "x86_64", pkg.ID("go-1.25")))
+			f := findings.SelectMatch("CVE-2026-97030").
+				InNamespace("wolfi:distro:wolfi:rolling").
+				HasFix(vulnerability.FixStateWontFix).
+				HasNoFixVersions().
+				HasRelatedVulnerabilities("CVE-2026-97030", "GHSA-22jx-p735-qcpm", "GO-2026-6600",
+					"CGA-h4wr-wh7j-3f34", "CGA-9rx8-x8g9-2jc3")
+			f.SelectDetailByType(match.ExactDirectMatch).AsDistroSearch()
+			// no ignores: see PENDING above
+			findings.Ignores().IsEmpty()
+		})
+}
+
 // control: the eight false positives alone build ownership ignores for the CVE and its aliases (never
 // for a CGA id, which no finding is reported under), and no finding.
 func TestChainguardOSVSwitch_Go125_FalsePositivesAloneClearOwnedFiles(t *testing.T) {
