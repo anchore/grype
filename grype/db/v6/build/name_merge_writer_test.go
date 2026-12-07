@@ -138,6 +138,9 @@ func TestWriter_MergedHandleKeepsRecordLinksOnItsOwnRows(t *testing.T) {
 
 	gdb, err := db.NewLowLevelDB(db.Config{DBDirPath: dir}.DBFilePath(), false, false, false)
 	require.NoError(t, err)
+	sqlDB, err := gdb.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 	var aliases int64
 	require.NoError(t, gdb.Model(&db.VulnerabilityAlias{}).Count(&aliases).Error)
 	require.Zero(t, aliases, "a merged chainguard handle should write no vulnerability_aliases rows")
