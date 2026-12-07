@@ -73,7 +73,7 @@ func TestBlobStore_attachBlobValue_batched(t *testing.T) {
 	for i := range sqliteMaxVariables {
 		ids = append(ids, nextID+ID(i))
 	}
-	require.Greater(t, len(ids), maxBlobIDsPerQuery)
+	require.Greater(t, len(ids), maxIDsPerQuery)
 
 	got, err := s.getBlobValues(ids...)
 	require.NoError(t, err)
