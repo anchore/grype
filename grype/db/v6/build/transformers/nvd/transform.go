@@ -292,6 +292,10 @@ func getAffected(cfg Config, vulnerability unmarshal.NVDVulnerability, cna *proj
 	fromCVE5 := cna != nil && (configurations == nil || cna.adpReplaces(configurations))
 	if fromCVE5 {
 		configurations = cna.cpeSource()
+		if vulnerability.Configurations != nil {
+			// set before the rows are built, so the CPE lookup package rows built from these matches carry it too
+			configurations = withEarlierNVDFixDates(configurations, vulnerability.Configurations)
+		}
 	}
 
 	cpeHandles, packageHandles := affectedFromConfigurations(cfg, vulnerability.ID, configurations)

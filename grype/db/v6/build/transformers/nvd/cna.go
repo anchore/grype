@@ -166,21 +166,91 @@ func withObservedFixDates(cfgs []nvd.Configuration, dates []unmarshal.CVE5Observ
 	if len(dates) == 0 {
 		return cfgs
 	}
+	return withVulnerableMatches(cfgs, func(m *nvd.CpeMatch) {
+		if m.VersionEndExcluding == nil {
+			return
+		}
+		for _, d := range dates {
+			if d.Criteria == m.Criteria && d.FixVersion == *m.VersionEndExcluding {
+				m.Fix = &nvd.FixInfo{Version: d.FixVersion, Date: d.Date, Kind: d.Kind}
+				return
+			}
+		}
+	})
+}
+
+// withEarlierNVDFixDates returns the `anchoreadp` matches that replace nvdConfigurations with each fix taking the date
+// of the NVD match with the same vendor, product and fix version when that one is earlier, where no date counts as the
+// latest. Both record when the same fix was first observed, and the nvd provider's history is older than the cve5
+// provider's. Other CPE fields such as target_sw are not compared. adp is never modified.
+func withEarlierNVDFixDates(adp, nvdConfigurations []nvd.Configuration) []nvd.Configuration {
+	earliest := make(map[fixKey]nvd.FixInfo)
+	for _, cfg := range nvdConfigurations {
+		for _, n := range cfg.Nodes {
+			for _, m := range n.CpeMatch {
+				if !m.Vulnerable || m.Fix == nil || m.Fix.Date == "" {
+					continue
+				}
+				k, ok := newFixKey(m.Criteria, m.Fix.Version)
+				if !ok {
+					continue
+				}
+				if e, seen := earliest[k]; !seen || dateBefore(m.Fix.Date, e.Date) {
+					earliest[k] = *m.Fix
+				}
+			}
+		}
+	}
+	if len(earliest) == 0 {
+		return adp
+	}
+	return withVulnerableMatches(adp, func(m *nvd.CpeMatch) {
+		if m.VersionEndExcluding == nil {
+			return
+		}
+		k, ok := newFixKey(m.Criteria, *m.VersionEndExcluding)
+		if !ok {
+			return
+		}
+		e, ok := earliest[k]
+		if !ok || (m.Fix != nil && !dateBefore(e.Date, m.Fix.Date)) {
+			return
+		}
+		e.Version = *m.VersionEndExcluding
+		m.Fix = &e
+	})
+}
+
+// fixKey is a fix version of a CPE's vendor and product, lowercased.
+type fixKey struct {
+	vendor, product, fixVersion string
+}
+
+func newFixKey(criteria, fixVersion string) (fixKey, bool) {
+	attrs, err := cpe.NewAttributes(criteria)
+	if err != nil {
+		return fixKey{}, false
+	}
+	return fixKey{strings.ToLower(attrs.Vendor), strings.ToLower(attrs.Product), fixVersion}, true
+}
+
+// dateBefore reports whether date a is set and date b is not, or is later.
+func dateBefore(a, b string) bool {
+	ta, tb := internal.ParseTime(a), internal.ParseTime(b)
+	return ta != nil && (tb == nil || ta.Before(*tb))
+}
+
+// withVulnerableMatches returns a copy of cfgs with f applied to each vulnerable match. cfgs is never modified, since
+// the index holds it for the NVD record that takes it.
+func withVulnerableMatches(cfgs []nvd.Configuration, f func(*nvd.CpeMatch)) []nvd.Configuration {
 	out := slices.Clone(cfgs)
 	for i := range out {
 		out[i].Nodes = slices.Clone(out[i].Nodes)
 		for j := range out[i].Nodes {
 			out[i].Nodes[j].CpeMatch = slices.Clone(out[i].Nodes[j].CpeMatch)
 			for k := range out[i].Nodes[j].CpeMatch {
-				m := &out[i].Nodes[j].CpeMatch[k]
-				if !m.Vulnerable || m.VersionEndExcluding == nil {
-					continue
-				}
-				for _, d := range dates {
-					if d.Criteria == m.Criteria && d.FixVersion == *m.VersionEndExcluding {
-						m.Fix = &nvd.FixInfo{Version: d.FixVersion, Date: d.Date, Kind: d.Kind}
-						break
-					}
+				if m := &out[i].Nodes[j].CpeMatch[k]; m.Vulnerable {
+					f(m)
 				}
 			}
 		}
