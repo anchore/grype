@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/gabriel-vasile/mimetype"
@@ -14,6 +15,8 @@ import (
 	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/internal"
 	"github.com/anchore/grype/internal/log"
+	"github.com/anchore/packageurl-go"
+	syftPkg "github.com/anchore/syft/syft/pkg"
 	"github.com/anchore/syft/syft/format"
 	"github.com/anchore/syft/syft/format/syftjson"
 	"github.com/anchore/syft/syft/sbom"
@@ -21,6 +24,18 @@ import (
 
 type SBOMFileMetadata struct {
 	Path string
+}
+
+func applyChannelsFromDetectedDistro(d *distro.Distro) Enhancer {
+	return func(out *Package, _ packageurl.PackageURL, _ syftPkg.Package) {
+		if d == nil || out.Distro == nil || len(d.Channels) == 0 {
+			return
+		}
+		if out.Distro.Type != d.Type || out.Distro.Version != d.Version {
+			return
+		}
+		out.Distro.Channels = slices.Clone(d.Channels)
+	}
 }
 
 func syftSBOMProvider(userInput string, config ProviderConfig, applyChannel func(*distro.Distro)) ([]*Package, Context, *sbom.SBOM, error) {
@@ -41,6 +56,7 @@ func syftSBOMProvider(userInput string, config ProviderConfig, applyChannel func
 	var enhancers []Enhancer
 	if fmtID != syftjson.ID {
 		enhancers = purlEnhancers(applyChannel)
+		enhancers = append(enhancers, applyChannelsFromDetectedDistro(d))
 	}
 
 	return FromCollection(s.Artifacts.Packages, s.Relationships, config.SynthesisConfig, enhancers...), Context{
@@ -61,6 +77,7 @@ func syftSBOMProviderFromReader(reader io.ReadSeeker, config ProviderConfig, app
 	var enhancers []Enhancer
 	if fmtID != syftjson.ID {
 		enhancers = purlEnhancers(applyChannel)
+		enhancers = append(enhancers, applyChannelsFromDetectedDistro(d))
 	}
 
 	src := s.Source
