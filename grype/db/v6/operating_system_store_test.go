@@ -317,6 +317,15 @@ func TestOperatingSystemStore_ResolveOperatingSystem(t *testing.T) {
 			expected: []OperatingSystem{*echo},
 		},
 		{
+			name: "echo rolling variant with a VERSION_CODENAME",
+			os: OSSpecifier{
+				Name:         "echo",
+				MajorVersion: "1",
+				LabelVersion: "nebula",
+			},
+			expected: []OperatingSystem{*echo},
+		},
+		{
 			name: "missing distro name",
 			os: OSSpecifier{
 				MajorVersion: "8",
