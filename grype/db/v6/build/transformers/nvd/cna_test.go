@@ -881,8 +881,8 @@ func cnaRangeSummary(purlType string, item unmarshal.CVE5Version) *wantRange {
 	return &wr
 }
 
-// the constraint parser skips "//" comments and strips quotes, and lenient formats read "~ ^ !" as operators and
-// accept any rune, so a bound outside the allowed characters is dropped in every ecosystem
+// the bound check allows only letters, digits and ". _ + -", so "/", quotes, "~ ^ !" and other runes the lenient
+// formats would accept are dropped in every ecosystem
 func TestCNARanges_boundCharacters(t *testing.T) {
 	item := func(v, lt, lte string, changes ...unmarshal.CVE5Change) unmarshal.CVE5Version {
 		return unmarshal.CVE5Version{Version: v, LessThan: lt, LessThanOrEqual: lte, Status: "affected", Changes: changes}

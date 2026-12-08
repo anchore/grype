@@ -377,9 +377,10 @@ func vulnerableMatchKeys(cfgs []nvd.Configuration) map[cpeMatchKey]bool {
 // likely a date or a version, so cnaBoundReason excludes the all-digits case.
 var commitHashBound = regexp.MustCompile(`(?i)^[0-9a-f]{7,64}$`)
 
-// boundCharacters are the characters a usable version bound is made of. The constraint parser reads others as syntax
-// ("//" starts a comment, quotes are stripped, "~ ^ !" are operators in lenient formats), and lenient formats accept
-// any rune, so a bound outside this set could admit versions it does not state.
+// boundCharacters are the characters a usable version bound is made of: letters, digits and ". _ + -". Anything else,
+// "/" included, is refused. The constraint parser reads some others as syntax (quotes are stripped, "~ ^ !" are
+// operators in lenient formats), and lenient formats accept any rune, so a bound outside this set could admit versions
+// it does not state.
 var boundCharacters = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]*$`)
 
 // cnaBoundReason is why a version bound from CNA data cannot be used, or empty when it can. Every bound on both the
