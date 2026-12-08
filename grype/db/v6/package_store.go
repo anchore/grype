@@ -344,6 +344,11 @@ func (s *packageStore) handleOSOptions(query *gorm.DB, configs []*OSSpecifier, t
 			}
 
 			hasSpecific = true
+			// distro unaffected records cannot apply broadly across distros -- in other words: none apply when a
+			// specifier resolves to several releases (e.g. distro=ubuntu with no version)
+			if len(curResolved) > 1 && tableName == "unaffected_package_handles" {
+				continue
+			}
 			for _, d := range curResolved {
 				ids[int64(d.ID)] = struct{}{}
 			}
