@@ -20,10 +20,10 @@
     <link rel="stylesheet" type='text/css' href="https://cdn.jsdelivr.net/gh/devicons/devicon@2.16.0/devicon.min.css" /> 
     
     <!-- Preload SVG icons used in CSS -->
-    <link rel="preload" href="https://api.iconify.design/noto:package.svg" as="image">
-    <link rel="preload" href="https://api.iconify.design/file-icons:alpine-linux.svg" as="image">
-    <link rel="preload" href="https://api.iconify.design/vscode-icons:file-type-excel.svg" as="image">
-    <link rel="preload" href="https://api.iconify.design/vscode-icons:file-type-pdf2.svg" as="image">
+    <link rel="preload" href="https://api.iconify.design/noto/package.svg" as="image">
+    <link rel="preload" href="https://api.iconify.design/file-icons/alpine-linux.svg" as="image">
+    <link rel="preload" href="https://api.iconify.design/vscode-icons/file-type-excel.svg" as="image">
+    <link rel="preload" href="https://api.iconify.design/vscode-icons/file-type-pdf2.svg" as="image">
 
     <!-- Font Awesome for search icon -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" integrity="sha512-Evv84Mr4kqVGRNSgIGL/F/aIDqQb7xQ2vcrdIwxfjThSH8CSR7PBEakCr51Ck+w+/U6swU2Im1vVX0SVk9ABhg==" crossorigin="anonymous" referrerpolicy="no-referrer" />
@@ -634,7 +634,7 @@
             background-repeat: no-repeat;
             background-size: contain;
             background-position: center;
-            background-image: url('https://api.iconify.design/noto:package.svg');
+            background-image: url('https://api.iconify.design/noto/package.svg');
         }
 
         /* Alpine Linux icon */
@@ -643,7 +643,7 @@
             width: 1.2em;
             height: 1.2em;
             background-color: #0d597f;
-            mask-image: url('https://api.iconify.design/file-icons:alpine-linux.svg');
+            mask-image: url('https://api.iconify.design/file-icons/alpine-linux.svg');
             mask-size: contain;
             mask-repeat: no-repeat;
             mask-position: center;
@@ -659,7 +659,7 @@
             background-repeat: no-repeat;
             background-size: contain;
             background-position: center;
-            background-image: url('https://api.iconify.design/vscode-icons:file-type-excel.svg');
+            background-image: url('https://api.iconify.design/vscode-icons/file-type-excel.svg');
         }
 
         /* PDF icon */
@@ -672,7 +672,7 @@
             background-repeat: no-repeat;
             background-size: contain;
             background-position: center;
-            background-image: url('https://api.iconify.design/vscode-icons:file-type-pdf2.svg');
+            background-image: url('https://api.iconify.design/vscode-icons/file-type-pdf2.svg');
         }
     </style>
 
@@ -738,15 +738,13 @@
                     <dd>{{ toJson .Descriptor.DB }}</dd>
                     {{- end -}}
 
+                    <dt>DB Built:</dt>
+                    <dd>{{ .Descriptor.DB.Status.Built }}</dd>
                     <dt>Date:</dt>
                     <dd>
                         <span id="dateElement">{{.Descriptor.Timestamp}}</span>
                         <span id="prettyDateElement" style="display: none;"></span>
                     </dd>
-                    <dt>Grype Version:</dt>
-                    <dd>{{ .Descriptor.Version }}</dd>
-                    <dt>DB Built:</dt>
-                    <dd>{{ .Descriptor.DB.Status.Built }}</dd>
                 </dl>
             </div>
             <div class="heading-right">
@@ -990,17 +988,24 @@
                 searchable: true,
                 responsivePriority: 1
             },
-            // Column 1: Version
+            // Column 1: Locations
+            {
+                name: 'Locations',
+                targets: 1,
+                searchable: true,
+                responsivePriority: 8
+            },
+            // Column 2: Version
             {
                 name: 'Version',
-                targets: 1,
+                targets: 2,
                 searchable: true,
                 responsivePriority: 5
             },
-            // Column 2: Type
+            // Column 3: Type
             {
                 name: 'Type',
-                targets: 2,
+                targets: 3,
                 render: function (data, type, row) { return data; },
                 createdCell: function (td, cellData, rowData, row, col) {
                     $(td).html(formatTypeCell(cellData));
@@ -1008,17 +1013,17 @@
                 searchable: false,
                 responsivePriority: 6
             },
-            // Column 3: Vulnerability ID
+            // Column 4: Vulnerability ID
             {
                 name: 'Vulnerability',
-                targets: 3,
+                targets: 4,
                 searchable: true,
                 responsivePriority: 2
             },
-            // Column 4: Severity
+            // Column 5: Severity
             {
                 name: 'Severity',
-                targets: 4,
+                targets: 5,
                 // Render raw data; formatting is handled by createdCell and renderChildRowDetails
                 render: function (data, type, row) { return data; },
                 // Apply pill formatting using helper function after cell is created
@@ -1028,10 +1033,10 @@
                 searchable: true,
                 responsivePriority: 3
             },
-            // Column 5: State
+            // Column 6: State
             {
                 name: 'State',
-                targets: 5,
+                targets: 6,
                  // Render raw data
                 render: function (data, type, row) { return data; },
                  // Apply pill formatting using helper function after cell is created
@@ -1041,10 +1046,10 @@
                 searchable: true,
                 responsivePriority: 4
             },
-            // Column 7: Fixed In Version(s)
+            // Column 10: Fixed In Version(s)
             {
                 name: 'Fixed In',
-                targets: 6,
+                targets: 10,
                  // Add class to apply styling
                 createdCell: function (td, cellData, rowData, row, col) {
                     $(td).addClass('fixed-in');
@@ -1106,13 +1111,13 @@
 
                 // Apply specific formatting based on the original column index
                 switch (index) {
-                    case 2: // Type
+                    case 3: // Type
                         contentHtml = formatTypeCell(data);
                         break;
-                    case 4: // Severity
+                    case 5: // Severity
                         contentHtml = formatPill(data, 'severity');
                         break;
-                    case 5: // State
+                    case 6: // State
                         contentHtml = formatPill(data, 'state');
                         break;
                      case 7: // Description

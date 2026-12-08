@@ -1,6 +1,7 @@
 package v6
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,6 +32,52 @@ func TestBlobWriter_AddBlobs(t *testing.T) {
 	var result2 Blob
 	require.NoError(t, db.Where("id = ?", blob2.ID).First(&result2).Error)
 	assert.Equal(t, blob2.Value, result2.Value)
+}
+
+func TestBlobStore_attachBlobValue_batched(t *testing.T) {
+	db := setupTestStore(t).db
+	s := newBlobStore(db)
+
+	cveIDs := []string{"CVE-1", "CVE-2", "CVE-3", "CVE-4", "CVE-5"}
+	var blobs []*Blob
+	for _, cveID := range cveIDs {
+		blobs = append(blobs, newBlob(VulnerabilityBlob{ID: cveID}))
+	}
+	require.NoError(t, s.addBlobs(blobs...))
+
+	// include handles that share a blob to exercise ID deduplication
+	expected := append(slices.Clone(cveIDs), cveIDs[0], cveIDs[3])
+	var handles []*VulnerabilityHandle
+	var bs []blobable
+	for _, b := range append(blobs, blobs[0], blobs[3]) {
+		h := &VulnerabilityHandle{BlobID: b.ID}
+		handles = append(handles, h)
+		bs = append(bs, h)
+	}
+
+	require.NoError(t, s.attachBlobValue(bs...))
+
+	for i, h := range handles {
+		require.NotNil(t, h.BlobValue, "handle %d missing blob value", i)
+		assert.Equal(t, expected[i], h.BlobValue.ID)
+	}
+
+	// query more IDs than SQLite allows bind parameters for (SQLITE_MAX_VARIABLE_NUMBER = 32766),
+	// the extra IDs don't need to exist in the db
+	const sqliteMaxVariables = 32766
+	var ids []ID
+	for _, b := range blobs {
+		ids = append(ids, b.ID)
+	}
+	nextID := blobs[len(blobs)-1].ID + 1
+	for i := range sqliteMaxVariables {
+		ids = append(ids, nextID+ID(i))
+	}
+	require.Greater(t, len(ids), maxIDsPerQuery)
+
+	got, err := s.getBlobValues(ids...)
+	require.NoError(t, err)
+	assert.Len(t, got, len(blobs))
 }
 
 func TestBlob_computeDigest(t *testing.T) {

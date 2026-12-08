@@ -1,6 +1,9 @@
+//nolint:goconst
 package v6
 
 import (
+	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -62,7 +65,7 @@ func KnownOperatingSystemSpecifierOverrides() []OperatingSystemSpecifierOverride
 		{Alias: "oraclelinux", ReplacementName: strRef("ol")},                // non-standard, but common (dockerhub uses "oraclelinux")
 		{Alias: "amazon", ReplacementName: strRef("amzn")},                   // non-standard, but common
 		{Alias: "amazonlinux", ReplacementName: strRef("amzn")},              // non-standard, but common (dockerhub uses "amazonlinux")
-		{Alias: "echo", Rolling: true},
+		{Alias: "echo", Rolling: true, ReplacementLabelVersion: strRef("")},
 		// TODO: forky is a placeholder for now, but should be updated to sid when the time comes
 		// this needs to be automated, but isn't clear how to do so since you'll see things like this:
 		//
@@ -109,6 +112,120 @@ func KnownOperatingSystemSpecifierOverrides() []OperatingSystemSpecifierOverride
 		// primary key properties set breaks matching against the above release mappings
 		{Alias: postmarketOSDistro, VersionPattern: "^$", ReplacementName: strRef("alpine")},
 	}
+}
+
+const (
+	rapidfortAlpineDistro = "rapidfort-alpine"
+	rapidfortDebianDistro = "rapidfort-debian"
+	rapidfortUbuntuDistro = "rapidfort-ubuntu"
+
+	apkEcosystem = string(pkg.ApkPkg)
+	debEcosystem = string(pkg.DebPkg)
+	rpmEcosystem = string(pkg.RpmPkg)
+
+	highPriority    = 10
+	higherPriority  = 20
+	highestPriority = 30
+
+	// `rfubu` appears on debian rebuilds too; `~` is dpkg's pre-release marker (e.g. `1.2-4rfdebian~rf.1`)
+	rapidfortDpkgRebuildMarker = `.*(?:rfubu|rfdeb).*|.*[.+~-]rf(?:[._].*)?`
+
+	rapidfortRPMRebuildMarker = `.*\.rf(?:[._~-].*)?`
+
+	// lazy wildcard so the group binds the first dist tag (`1.2-3.fc31.fc43` -> fc31)
+	fedoraDistTag = `.*?\.fc(?P<fedora>\d+)(?:[._~-].*)?`
+
+	// 6.1.11 introduced search rules; the rules seeded into a DB are those for clients from it on
+	afterSearchRules = ">= 6.1.11"
+)
+
+// rapidfortRPMDistros are the RapidFort rpm distros, each with the dist tag of its own releases' builds
+// (`.el9`, `.amzn2023`) and the releases the feed publishes; onboarding one, or a release, is an entry
+// here.
+var rapidfortRPMDistros = []struct {
+	name, releaseTag string
+	releases         []string
+}{
+	{name: "rapidfort-redhat", releaseTag: "el", releases: []string{"9", "10"}},
+	{name: "rapidfort-rockylinux", releaseTag: "el", releases: []string{"8", "9", "10"}},
+	{name: "rapidfort-almalinux", releaseTag: "el", releases: []string{"8", "9", "10"}},
+	{name: "rapidfort-oraclelinux", releaseTag: "el", releases: []string{"9", "10"}},
+	{name: "rapidfort-amazonlinux", releaseTag: "amzn", releases: []string{"2023"}},
+}
+
+// rapidfortAlpineReleases are the rapidfort-alpine releases the feed publishes
+var rapidfortAlpineReleases = []string{"3.20", "3.21", "3.22", "3.23", "3.24"}
+
+// publishedReleases matches the distro version of one of releases, or of a point release of one (`9.7`).
+// A rule is limited to the releases the feed publishes: any other falls back to its base distro (see
+// vulnerabilityProvider.resolveDistros), whose searches a drop rule must not drop, and a rule's own search
+// does not fall back, so a rerouted search would find nothing.
+func publishedReleases(releases []string) string {
+	quoted := make([]string, len(releases))
+	for i, r := range releases {
+		quoted[i] = regexp.QuoteMeta(r)
+	}
+	return fmt.Sprintf(`(?:%s)(?:\..*)?`, strings.Join(quoted, "|"))
+}
+
+// rapidfortRPMRules route each rpm to the release stream its version names: the channel-less rows hold
+// the image release's own builds, and every other stream (a RapidFort rebuild, a Fedora build, a build
+// for another release) is a channel.
+//
+// RapidFort keys its rpm data by binary package, so on a published release the searches of a package's
+// upstream (source rpm) are dropped: they would match a sibling binary's records. The routing rules
+// exclude those searches too, as a rule's search is not dropped with the search it rewrites.
+func rapidfortRPMRules(applicable string) []SearchRule {
+	var rules []SearchRule
+	for _, d := range rapidfortRPMDistros {
+		published := publishedReleases(d.releases)
+		releaseTagged := fmt.Sprintf(`.*?\.%s(?P<release>\d+)(?:[._~-].*)?`, d.releaseTag)
+		rules = append(rules,
+			SearchRule{Action: SearchRuleDrop, ApplicableClientDBSchemas: applicable, MatchDistroName: d.name,
+				MatchDistroVersion: published, MatchEcosystem: rpmEcosystem, MatchArchitecture: architecture.ArchSource},
+
+			SearchRule{Action: SearchRuleReplace, ApplicableClientDBSchemas: applicable, MatchDistroName: d.name,
+				MatchDistroVersion: published, MatchEcosystem: rpmEcosystem, MatchPackageVersion: rapidfortRPMRebuildMarker, ExcludeArchitecture: architecture.ArchSource,
+				ReplacementChannel: new("rf"), Priority: highestPriority},
+
+			// a rebuild of a Fedora build (`1.2-3.fc43.rf`) is in the rf stream alone
+			SearchRule{Action: SearchRuleReplace, ApplicableClientDBSchemas: applicable, MatchDistroName: d.name,
+				MatchDistroVersion: published, MatchEcosystem: rpmEcosystem, MatchPackageVersion: fedoraDistTag, ExcludePackageVersion: rapidfortRPMRebuildMarker,
+				ExcludeArchitecture: architecture.ArchSource, ReplacementChannel: new("fc${fedora}"), Priority: higherPriority},
+
+			// the image release's own builds are channel-less, so this adds a search: of no rows for those, and
+			// of that release's channel for a build for another release (an el9 build in a RHEL 10 image),
+			// whose records then outrank the channel-less ones
+			SearchRule{Action: SearchRuleAdd, ApplicableClientDBSchemas: applicable, MatchDistroName: d.name,
+				MatchDistroVersion: published, MatchEcosystem: rpmEcosystem, MatchPackageVersion: releaseTagged, ExcludePackageVersion: rapidfortRPMRebuildMarker,
+				ExcludeArchitecture: architecture.ArchSource, ReplacementChannel: new(d.releaseTag + "${release}"), Priority: higherPriority},
+
+			// rf- name fallback for a version naming no stream: neither the release's nor a Fedora dist tag, nor
+			// a rebuild's
+			SearchRule{Action: SearchRuleReplace, ApplicableClientDBSchemas: applicable, MatchDistroName: d.name,
+				MatchDistroVersion: published, MatchEcosystem: rpmEcosystem, MatchPackageName: `rf-.*`, ExcludePackageVersion: fmt.Sprintf(`.*\.(?:%s\d+|fc\d+|rf)(?:[._~-].*)?`, d.releaseTag),
+				ExcludeArchitecture: architecture.ArchSource, ReplacementChannel: new("rf"), Priority: highPriority},
+		)
+	}
+	return rules
+}
+
+// KnownSearchRules are the search rules seeded into a newly built DB. A client applies them itself only
+// to a DB from 6.1.11 on whose table is missing or unreadable; a DB with the table is authoritative,
+// even when it has no rules, and an older DB gets none. Patterns are anchored, so partial matches need an explicit
+// `.*`.
+func KnownSearchRules() []SearchRule {
+	return append(rapidfortRPMRules(afterSearchRules), []SearchRule{
+		// no rf- name rule for dpkg: rf- names appear in both streams
+		{Action: SearchRuleReplace, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortUbuntuDistro,
+			MatchEcosystem: debEcosystem, MatchPackageVersion: rapidfortDpkgRebuildMarker, ReplacementChannel: new("rf"), Priority: highestPriority},
+		{Action: SearchRuleReplace, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortDebianDistro,
+			MatchEcosystem: debEcosystem, MatchPackageVersion: rapidfortDpkgRebuildMarker, ReplacementChannel: new("rf"), Priority: highestPriority},
+
+		// rapidfort-alpine data is complete, so its packages are not searched by CPE
+		{Action: SearchRuleDrop, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortAlpineDistro,
+			MatchDistroVersion: publishedReleases(rapidfortAlpineReleases), MatchEcosystem: apkEcosystem, MatchCPEProduct: `.*`},
+	}...)
 }
 
 func KnownPackageSpecifierOverrides() []PackageSpecifierOverride {
