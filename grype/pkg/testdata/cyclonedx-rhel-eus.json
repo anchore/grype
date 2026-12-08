@@ -1,0 +1,25 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": { "component": { "type": "container", "name": "rhel", "version": "9.4" } },
+  "components": [
+    {
+      "type": "operating-system",
+      "bom-ref": "os:rhel@9.4",
+      "name": "rhel",
+      "version": "9.4",
+      "properties": [
+        { "name": "syft:distro:extendedSupport", "value": "true" },
+        { "name": "syft:distro:id", "value": "rhel" },
+        { "name": "syft:distro:versionID", "value": "9.4" }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "kernel",
+      "version": "5.14.0-427.42.1.el9_4",
+      "purl": "pkg:rpm/rhel/kernel@5.14.0-427.42.1.el9_4?arch=x86_64&distro=rhel-9.4&upstream=kernel"
+    }
+  ]
+}
