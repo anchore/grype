@@ -4,9 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
-
-	"github.com/scylladb/go-set/strset"
 
 	"github.com/anchore/grype/grype/internal/ignorereasons"
 	"github.com/anchore/grype/grype/match"
@@ -48,6 +45,10 @@ func (m *Matcher) Type() match.MatcherType {
 // A nil distro is not an error: the distro-feed and NAK paths simply contribute nothing, and the
 // package is still matched against NVD.
 func (m *Matcher) Match(vp vulnerability.Provider, p pkg.Package) ([]match.Match, []match.IgnoreFilter, error) {
+	if shouldUseChainguardMatching(p.Distro) {
+		return m.matchChainguard(vp, p)
+	}
+
 	// the distro feed is the authority for an apk. What it considers this version vulnerable to
 	// becomes matches; the rest -- already fixed at this version, explicitly unaffected, or NAK'd --
 	// is what the other sources reconcile against, and becomes ignores for packages overlapping this
@@ -56,7 +57,6 @@ func (m *Matcher) Match(vp vulnerability.Provider, p pkg.Package) ([]match.Match
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to find distro matches for apk pkg=%q: %w", p.Name, err)
 	}
-	vulnerable = resolveChainguardOSVFixStates(vulnerable)
 
 	// NVD counts only where the feed is silent: a record the feed considers vulnerable is already
 	// reported as the authoritative distro match, and one the feed has settled needs no second opinion.
@@ -64,11 +64,10 @@ func (m *Matcher) Match(vp vulnerability.Provider, p pkg.Package) ([]match.Match
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to find nvd matches for apk pkg=%q: %w", p.Name, err)
 	}
-	distroVulnerable := vulnerable
 	vulnerable = vulnerable.Merge(cpeVulnerable.Remove(vulnerable).Remove(allFixed))
 
 	// NAK entries never produce matches of their own, only ignores
-	nakIgnores, err := m.nakIgnores(vp, p, distroVulnerable)
+	nakIgnores, err := m.nakIgnores(vp, p)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to find naks for apk pkg=%q: %w", p.Name, err)
 	}
@@ -76,7 +75,7 @@ func (m *Matcher) Match(vp vulnerability.Provider, p pkg.Package) ([]match.Match
 	ignores := slices.Concat(
 		cpeIgnores,
 		nakIgnores,
-		internal.OwnershipIgnores(p, ignorereasons.DistroFixed, withoutAdvisoryRefs(allFixed.Vulnerabilities())...),
+		internal.OwnershipIgnores(p, ignorereasons.DistroFixed, allFixed.Vulnerabilities()...),
 	)
 
 	return vulnerable.ToMatches(p), ignores, nil
@@ -96,10 +95,16 @@ func (m *Matcher) distroResults(vp vulnerability.Provider, p pkg.Package) (vulne
 // nakIgnores collects explicit NAK ("< 0") entries for the package and its upstreams and returns them
 // as ignore filters. NAK entries never produce matches; they only allow later rules to suppress the
 // same vulnerability on packages that overlap this one by location.
-//
-// A NAK sharing an id or alias with a vulnerable entry for the package produces no ignore: Chainguard's
-// OSV feed can NAK one file of a package and keep an open advisory on another, which must keep its findings.
-func (m *Matcher) nakIgnores(vp vulnerability.Provider, p pkg.Package, vulnerable result.Set) ([]match.IgnoreFilter, error) {
+func (m *Matcher) nakIgnores(vp vulnerability.Provider, p pkg.Package) ([]match.IgnoreFilter, error) {
+	naks, err := m.naks(vp, p)
+	if err != nil {
+		return nil, err
+	}
+	return internal.OwnershipIgnores(p, ignorereasons.DistroNAK, naks.Vulnerabilities()...), nil
+}
+
+// naks finds the explicit NAK ("< 0") entries for the package and its upstreams.
+func (m *Matcher) naks(vp vulnerability.Provider, p pkg.Package) (result.Set, error) {
 	if p.Distro == nil {
 		return nil, nil
 	}
@@ -135,7 +140,7 @@ func (m *Matcher) nakIgnores(vp vulnerability.Provider, p pkg.Package, vulnerabl
 		naks = naks.Merge(upstreamNaks)
 	}
 
-	return internal.OwnershipIgnores(p, ignorereasons.DistroNAK, withoutAdvisoryRefs(naks.Remove(vulnerable).Vulnerabilities())...), nil
+	return naks, nil
 }
 
 // cpeResults finds NVD (CPE-indexed) results for the package itself and for each of its
@@ -193,154 +198,4 @@ func stripFixState(s result.Set) result.Set {
 		}
 		r.Vulnerabilities = vulns
 	})
-}
-
-// withoutAdvisoryRefs drops related CGA ids from records about to become ownership ignores: no record is
-// found under a CGA id it only relates, so such an ignore would never apply.
-func withoutAdvisoryRefs(vulns []vulnerability.Vulnerability) []vulnerability.Vulnerability {
-	out := make([]vulnerability.Vulnerability, len(vulns))
-	for i, v := range vulns {
-		if slices.ContainsFunc(v.RelatedVulnerabilities, isAdvisoryRef) {
-			v.RelatedVulnerabilities = slices.DeleteFunc(slices.Clone(v.RelatedVulnerabilities), isAdvisoryRef)
-		}
-		out[i] = v
-	}
-	return out
-}
-
-func isAdvisoryRef(r vulnerability.Reference) bool {
-	return len(r.ID) > len("CGA-") && strings.EqualFold(r.ID[:len("CGA-")], "CGA-")
-}
-
-// chainguardOSVLabel is the OS label version of Chainguard's OSV rows (db.CGALabelVersion).
-const chainguardOSVLabel = "cga"
-
-// isChainguardOSVResult reports whether r was found in Chainguard's OSV rows (see chainguardOSVLabel).
-func isChainguardOSVResult(r result.Result) bool {
-	for _, d := range r.Details {
-		if params, ok := d.SearchedBy.(match.DistroParameters); ok && strings.EqualFold(params.Distro.Version, chainguardOSVLabel) {
-			return true
-		}
-	}
-	return false
-}
-
-// resolveChainguardOSVFixStates gives every Chainguard OSV record of one finding (same ID and namespace)
-// the same fix. The feed has one record per bundled component, and a package can match several, which
-// fold into one match:
-//   - an open entry beats a fixed one, since upgrading does not clear the open advisory;
-//   - among open entries, wont-fix only if all are wont-fix, unknown only if all are unknown, else not fixed;
-//   - with only fixed entries, the highest fixed version.
-func resolveChainguardOSVFixStates(s result.Set) result.Set {
-	type groupKey struct{ id, namespace string }
-	groups := map[groupKey][]vulnerability.Fix{}
-	for _, results := range s {
-		for _, r := range results {
-			if !isChainguardOSVResult(r) {
-				continue
-			}
-			for _, v := range r.Vulnerabilities {
-				k := groupKey{v.ID, v.Namespace}
-				groups[k] = append(groups[k], v.Fix)
-			}
-		}
-	}
-
-	resolved := map[groupKey]vulnerability.Fix{}
-	for k, fixes := range groups {
-		if fix, ok := resolveFix(fixes); ok {
-			resolved[k] = fix
-		}
-	}
-	if len(resolved) == 0 {
-		return s
-	}
-
-	return s.Map(func(r *result.Result) {
-		if !isChainguardOSVResult(*r) {
-			return
-		}
-		vulns := make([]vulnerability.Vulnerability, len(r.Vulnerabilities))
-		for i, v := range r.Vulnerabilities {
-			if fix, ok := resolved[groupKey{v.ID, v.Namespace}]; ok {
-				v.Fix = fix
-			}
-			vulns[i] = v
-		}
-		r.Vulnerabilities = vulns
-	})
-}
-
-// resolveFix returns the fix for one finding's records, and false when they already agree.
-func resolveFix(fixes []vulnerability.Fix) (vulnerability.Fix, bool) {
-	if len(fixes) < 2 {
-		return vulnerability.Fix{}, false
-	}
-
-	var open []vulnerability.FixState
-	var fixed []vulnerability.Fix
-	distinct := strset.New()
-	for _, f := range fixes {
-		distinct.Add(fmt.Sprintf("%s|%v", f.State, f.Versions))
-		if f.State == vulnerability.FixStateFixed && len(f.Versions) > 0 {
-			fixed = append(fixed, f)
-			continue
-		}
-		open = append(open, f.State)
-	}
-	if distinct.Size() < 2 {
-		return vulnerability.Fix{}, false
-	}
-
-	if len(open) > 0 {
-		return vulnerability.Fix{State: openFixState(open)}, true
-	}
-	return highestFix(fixed), true
-}
-
-func openFixState(states []vulnerability.FixState) vulnerability.FixState {
-	allWontFix, allUnknown := true, true
-	for _, st := range states {
-		if st != vulnerability.FixStateWontFix {
-			allWontFix = false
-		}
-		if st != "" && st != vulnerability.FixStateUnknown {
-			allUnknown = false
-		}
-	}
-	switch {
-	case allWontFix:
-		return vulnerability.FixStateWontFix
-	case allUnknown:
-		return vulnerability.FixStateUnknown
-	}
-	return vulnerability.FixStateNotFixed
-}
-
-// highestFix keeps the highest fixed version across the records, with its availability.
-func highestFix(fixes []vulnerability.Fix) vulnerability.Fix {
-	var best string
-	var bestV *version.Version
-	for _, f := range fixes {
-		for _, raw := range f.Versions {
-			v := version.New(raw, version.ApkFormat)
-			if bestV == nil {
-				best, bestV = raw, v
-				continue
-			}
-			if c, err := v.Compare(bestV); err == nil && c > 0 {
-				best, bestV = raw, v
-			}
-		}
-	}
-
-	out := vulnerability.Fix{State: vulnerability.FixStateFixed, Versions: []string{best}}
-	for _, f := range fixes {
-		for _, a := range f.Available {
-			if a.Version == best && !slices.Contains(out.Available, a) {
-				out.Available = append(out.Available, a)
-			}
-		}
-	}
-	return out
 }
