@@ -163,7 +163,7 @@ func shouldUseRedhatEUSMatching(d *distro.Distro) bool {
 // Any disclosure that does not apply to the original package version (e.g. a fix was found) at this point has been removed.
 //
 // The final step is to render the final matches from the merged collection.
-func redhatEUSMatches(provider result.Provider, searchPkg pkg.Package, missingEpochStrategy version.MissingEpochStrategy) ([]match.Match, []match.IgnoreFilter, error) {
+func redhatEUSMatches(provider result.Provider, target, searchPkg pkg.Package, missingEpochStrategy version.MissingEpochStrategy, requireArch bool) ([]match.Match, []match.IgnoreFilter, error) {
 	distroWithoutEUS := *searchPkg.Distro
 	distroWithoutEUS.Channels = nil // clear the EUS channel so that we can search for the base distro
 
@@ -180,7 +180,8 @@ func redhatEUSMatches(provider result.Provider, searchPkg pkg.Package, missingEp
 		search.ByPackageName(searchPkg.Name),
 		search.ByDistro(distroWithoutEUS), // e.g.  >= 9.0 && < 10 (no EUS channel)
 		internal.OnlyQualifiedPackages(searchPkg),
-		internal.OnlyVulnerableVersions(pkgVersion), // if these records indicate the version of the package is not vulnerable, do not include them
+		search.ByArchitecture(searchPkg.Arch).WithRequired(requireArch),
+		internal.OnlyVulnerableVersions(pkgVersion), //nolint:staticcheck // if these records indicate the version of the package is not vulnerable, do not include them
 	}
 
 	// find all disclosures for the package in the base distro (e.g. '>= 9.0 && < 10')
@@ -197,6 +198,7 @@ func redhatEUSMatches(provider result.Provider, searchPkg pkg.Package, missingEp
 		search.ByPackageName(searchPkg.Name),
 		search.ByDistro(distroWithoutEUS, *searchPkg.Distro), // e.g.  (>= 9.0 && < 10) || 9.4+eus
 		internal.OnlyQualifiedPackages(searchPkg),
+		search.ByArchitecture(searchPkg.Arch).WithRequired(requireArch),
 		// note: we do **not** apply any version criteria to the search as to raise up all possible fixes
 		// and combine within the collection. If we do filter on a fix version, it could result in
 		// false positives (missing EUS fixes that resolve a disclosure).
@@ -222,7 +224,7 @@ func redhatEUSMatches(provider result.Provider, searchPkg pkg.Package, missingEp
 	// Note: we pass searchPkg.Distro (the EUS distro) to filter out fixes not reachable for this EUS version
 	remaining = remaining.Merge(resolutions, mergeEUSAdvisoriesIntoMainDisclosures(pkgVersion, searchPkg.Distro))
 
-	return remaining.ToMatches(), internal.OwnershipIgnores(searchPkg, IgnoreReasonDistroNotVulnerable, eusFixes.Vulnerabilities()...), err
+	return remaining.ToMatches(target), internal.OwnershipIgnores(searchPkg, IgnoreReasonDistroNotVulnerable, eusFixes.Vulnerabilities()...), err
 }
 
 // mergeEUSAdvisoriesIntoMainDisclosures returns a function that will filter disclosures based on the provided advisory information (by fix version only).
@@ -268,6 +270,7 @@ func mergeEUSAdvisoryIntoSingleDisclosure(v *version.Version, disclosure vulnera
 	var constraints []version.Constraint
 	var state vulnerability.FixState
 	var allAdvisoryDetails match.Details
+	var fixAvailability []vulnerability.FixAvailable
 
 	// check if we're vulnerable to the original disclosure
 	if isVulnerableVersion(v, disclosure.Constraint, disclosure.ID) {
@@ -276,7 +279,7 @@ func mergeEUSAdvisoryIntoSingleDisclosure(v *version.Version, disclosure vulnera
 
 	// process advisory overlays, incorporating new fix versions and updating the version constraints
 	for _, advisoryOverlay := range advisoryOverlays {
-		collectMatchingConstraintsDetailsAndFixState(v, advisoryOverlay, fixVersions, &constraints, &state, &allAdvisoryDetails, eusDistro)
+		collectMatchingConstraintsDetailsAndFixState(v, advisoryOverlay, fixVersions, &constraints, &state, &allAdvisoryDetails, &fixAvailability, eusDistro)
 	}
 
 	if len(constraints) == 0 {
@@ -284,12 +287,12 @@ func mergeEUSAdvisoryIntoSingleDisclosure(v *version.Version, disclosure vulnera
 		return nil, nil
 	}
 
-	patchedRecord := buildPatchedVulnerabilityRecord(v, disclosure, fixVersions, constraints, state)
+	patchedRecord := buildPatchedVulnerabilityRecord(v, disclosure, fixVersions, constraints, state, fixAvailability)
 	return &patchedRecord, allAdvisoryDetails
 }
 
-// collectMatchingConstraintsDetailsAndFixState processes vulnerabilities from advisory overlays, applying any new fix versions and updating the given fix state / constraints.
-func collectMatchingConstraintsDetailsAndFixState(v *version.Version, advisoryResult result.Result, fixVersions *version.Set, constraints *[]version.Constraint, state *vulnerability.FixState, allAdvisoryDetails *match.Details, eusDistro *distro.Distro) {
+// collectMatchingConstraintsDetailsAndFixState processes vulnerabilities from advisory overlays, applying any new fix versions and updating the given fix state / constraints / fix availability.
+func collectMatchingConstraintsDetailsAndFixState(v *version.Version, advisoryResult result.Result, fixVersions *version.Set, constraints *[]version.Constraint, state *vulnerability.FixState, allAdvisoryDetails *match.Details, fixAvailability *[]vulnerability.FixAvailable, eusDistro *distro.Distro) {
 	advisories := advisoryResult.Vulnerabilities
 	var keepDetails bool
 	for _, advisory := range advisories {
@@ -318,6 +321,7 @@ func collectMatchingConstraintsDetailsAndFixState(v *version.Version, advisoryRe
 		// we're vulnerable! keep any fix versions that could have been applied
 		*constraints = append(*constraints, advisory.Constraint)
 		fixVersions.Add(applicableFixes...)
+		*fixAvailability = append(*fixAvailability, advisory.Fix.Available...)
 		if *state != vulnerability.FixStateFixed {
 			*state = advisory.Fix.State
 		}
@@ -331,7 +335,7 @@ func collectMatchingConstraintsDetailsAndFixState(v *version.Version, advisoryRe
 }
 
 // buildPatchedVulnerabilityRecord creates the final patched vulnerability record from the original disclosure and fix/constraint information from applicable advisories.
-func buildPatchedVulnerabilityRecord(v *version.Version, disclosure vulnerability.Vulnerability, fixVersions *version.Set, constraints []version.Constraint, state vulnerability.FixState) vulnerability.Vulnerability {
+func buildPatchedVulnerabilityRecord(v *version.Version, disclosure vulnerability.Vulnerability, fixVersions *version.Set, constraints []version.Constraint, state vulnerability.FixState, fixAvailability []vulnerability.FixAvailable) vulnerability.Vulnerability {
 	patchedRecord := disclosure
 
 	if state == vulnerability.FixStateFixed {
@@ -345,6 +349,8 @@ func buildPatchedVulnerabilityRecord(v *version.Version, disclosure vulnerabilit
 			}
 			constraints = append(constraints, fixConstraint)
 		}
+		// the fix versions were replaced, so the availability must describe the new versions (not the disclosure's)
+		patchedRecord.Fix.Available = internal.FixAvailabilityForVersions(patchedRecord.Fix.Versions, fixAvailability)
 	}
 
 	patchedRecord.Fix.State = finalizeFixState(disclosure, state)

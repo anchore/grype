@@ -2,6 +2,7 @@ package distro
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -411,6 +412,17 @@ func Test_NewDistroFromRelease_Coverage(t *testing.T) {
 	// possible to comply with this test unless it is added manually to the "observed distros"
 	definedDistros.Remove(string(Windows))
 
+	// RapidFort distro types are never detected from /etc/os-release; they are applied via
+	// source-metadata distro identifiers (the base image keeps its real os-release)
+	definedDistros.Remove(string(RapidFortUbuntu))
+	definedDistros.Remove(string(RapidFortAlpine))
+	definedDistros.Remove(string(RapidFortDebian))
+	definedDistros.Remove(string(RapidFortRedHat))
+	definedDistros.Remove(string(RapidFortRockyLinux))
+	definedDistros.Remove(string(RapidFortAlmaLinux))
+	definedDistros.Remove(string(RapidFortOracleLinux))
+	definedDistros.Remove(string(RapidFortAmazonLinux))
+
 	tests := []struct {
 		Name         string
 		Type         Type
@@ -421,6 +433,16 @@ func Test_NewDistroFromRelease_Coverage(t *testing.T) {
 			Name:    "testdata/os/alpine",
 			Type:    Alpine,
 			Version: "3.11.6",
+		},
+		{
+			Name:    "testdata/os/dhi",
+			Type:    DHI,
+			Version: "3.24",
+		},
+		{
+			Name:    "testdata/os/dhi-debian",
+			Type:    DHI,
+			Version: "13",
 		},
 		{
 			Name:    "testdata/os/alpine-edge",
@@ -794,6 +816,30 @@ func TestParseDistroString(t *testing.T) {
 			expectedVersion: "15.2",
 		},
 		{
+			name:            "rapidfort-ubuntu with colon separator",
+			input:           "rapidfort-ubuntu:20.04",
+			expectedName:    "rapidfort-ubuntu",
+			expectedVersion: "20.04",
+		},
+		{
+			name:            "rapidfort-redhat with at separator and channel",
+			input:           "rapidfort-redhat@9+fc43",
+			expectedName:    "rapidfort-redhat",
+			expectedVersion: "9+fc43",
+		},
+		{
+			name:            "rapidfort-debian with hyphen separator",
+			input:           "rapidfort-debian-12",
+			expectedName:    "rapidfort-debian",
+			expectedVersion: "12",
+		},
+		{
+			name:            "rapidfort-alpine without version",
+			input:           "rapidfort-alpine",
+			expectedName:    "rapidfort-alpine",
+			expectedVersion: "",
+		},
+		{
 			name:            "empty string",
 			input:           "",
 			expectedName:    "",
@@ -958,6 +1004,43 @@ func Test_NewFromNameVersion_channels(t *testing.T) {
 			if d := cmp.Diff(tt.expectedChannels, d.Channels, cmpopts.EquateEmpty()); d != "" {
 				assert.Fail(t, "unexpected channels", d)
 			}
+		})
+	}
+}
+
+func Test_NewFromRelease_supportEnd(t *testing.T) {
+	supportEnd := time.Date(2024, 5, 14, 0, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name     string
+		release  linux.Release
+		expected *time.Time
+	}{
+		{
+			name:     "parses the SUPPORT_END date",
+			release:  linux.Release{ID: "fedora", VersionID: "38", SupportEnd: "2024-05-14"},
+			expected: &supportEnd,
+		},
+		{
+			name:     "tolerates surrounding whitespace",
+			release:  linux.Release{ID: "fedora", VersionID: "38", SupportEnd: "  2024-05-14  "},
+			expected: &supportEnd,
+		},
+		{
+			name:    "absent SUPPORT_END",
+			release: linux.Release{ID: "fedora", VersionID: "38"},
+		},
+		{
+			name:    "malformed SUPPORT_END is ignored",
+			release: linux.Release{ID: "fedora", VersionID: "38", SupportEnd: "May 2024"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, err := NewFromRelease(tt.release, testFixChannels())
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, d.SupportEnd)
 		})
 	}
 }

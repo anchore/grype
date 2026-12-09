@@ -650,6 +650,53 @@ func (m *MultipleFindingAssertion) WithDetailType(detailType match.Type) *Single
 	return newSingleFindingAssertion(m.t, m.parent.pkg, &m.parent.matches[matchIdx], matchIdx, tracker)
 }
 
+// HasCount asserts how many matches share the selected vulnerability ID.
+func (m *MultipleFindingAssertion) HasCount(count int) *MultipleFindingAssertion {
+	m.t.Helper()
+	var got []string
+	for _, idx := range m.indices {
+		got = append(got, m.parent.matches[idx].Vulnerability.Namespace)
+	}
+	assert.Len(m.t, m.indices, count, "unexpected number of matches for %s (namespaces: %v)", m.vulnID, got)
+	return m
+}
+
+// WithNamespace selects the single match in namespace, failing on zero or several. The match is
+// tracked for completeness.
+func (m *MultipleFindingAssertion) WithNamespace(namespace string) *SingleFindingAssertion {
+	m.t.Helper()
+
+	matchIdx := -1
+	var got []string
+	for _, idx := range m.indices {
+		ns := m.parent.matches[idx].Vulnerability.Namespace
+		got = append(got, ns)
+		if ns != namespace {
+			continue
+		}
+		if matchIdx != -1 {
+			m.t.Fatalf("SelectMatches(%q).WithNamespace(%q) expected exactly one match in that namespace, but found multiple", m.vulnID, namespace)
+			return nil
+		}
+		matchIdx = idx
+	}
+	if matchIdx == -1 {
+		m.t.Fatalf("SelectMatches(%q).WithNamespace(%q) found no match in that namespace (have %v)", m.vulnID, namespace, got)
+		return nil
+	}
+
+	tracker := m.parent.assertedMatches[matchIdx]
+	if tracker == nil {
+		tracker = &singleFindingTracker{
+			selectedDetails:  make(map[int]bool),
+			completedDetails: make(map[int]bool),
+		}
+		m.parent.assertedMatches[matchIdx] = tracker
+	}
+
+	return newSingleFindingAssertion(m.t, m.parent.pkg, &m.parent.matches[matchIdx], matchIdx, tracker)
+}
+
 // SingleFindingAssertion provides detailed string-based assertions on a single
 // finding. There is intentionally no Match() accessor returning the underlying
 // match.Match: the assertion API is a façade so that the internal struct
@@ -725,6 +772,27 @@ func (s *SingleFindingAssertion) HasFix(state vulnerability.FixState, versions .
 	if len(versions) > 0 {
 		assert.Equal(s.t, versions, s.match.Vulnerability.Fix.Versions, "unexpected fix versions")
 	}
+	return s
+}
+
+// HasFixAvailable asserts the match's vulnerability carries exactly one fix availability entry
+// with the given version, date (YYYY-MM-DD, UTC) and kind.
+func (s *SingleFindingAssertion) HasFixAvailable(version, date, kind string) *SingleFindingAssertion {
+	s.t.Helper()
+	if !assert.Len(s.t, s.match.Vulnerability.Fix.Available, 1, "unexpected fix availability entries") {
+		return s
+	}
+	got := s.match.Vulnerability.Fix.Available[0]
+	assert.Equal(s.t, version, got.Version, "unexpected fix availability version")
+	assert.Equal(s.t, date, got.Date.UTC().Format("2006-01-02"), "unexpected fix availability date")
+	assert.Equal(s.t, kind, got.Kind, "unexpected fix availability kind")
+	return s
+}
+
+// HasNoFixAvailable asserts the match's vulnerability carries no fix availability entries.
+func (s *SingleFindingAssertion) HasNoFixAvailable() *SingleFindingAssertion {
+	s.t.Helper()
+	assert.Empty(s.t, s.match.Vulnerability.Fix.Available, "expected no fix availability entries")
 	return s
 }
 

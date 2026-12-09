@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
 
       - name: Bootstrap environment
-        uses: ./.github/actions/bootstrap
+        uses: $/.github/actions/bootstrap
 
       - name: Run static analysis
         run: make static-analysis
@@ -30,6 +30,25 @@ jobs:
   Unit-Test:
     # Note: changing this job name requires making the same update in the .github/workflows/release.yaml pipeline
     name: "Unit tests"
+    runs-on: ubuntu-latest
+    needs: [Unit-Test-Linux, Unit-Test-Windows]
+    # a skipped job satisfies a required check, so this job must always run and fail explicitly
+    # unless every dependency succeeded (otherwise a failing PR can still be auto-merged)
+    if: ${{ always() }}
+    permissions: {}
+    steps:
+      - name: Require all unit test jobs to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -e 'length > 0 and all(.[]; .result == "success")' > /dev/null || {
+            echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+            exit 1
+          }
+          echo All unit tests passed!
+
+  Unit-Test-Linux:
+    name: "Unit tests (Linux)"
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -39,49 +58,129 @@ jobs:
           persist-credentials: false
 
       - name: Bootstrap environment
-        uses: ./.github/actions/bootstrap
+        uses: $/.github/actions/bootstrap
         with:
           cache-test-fixtures: true
 
       - name: Run unit tests
         run: make unit
 
-  Quality-Test:
-    # Note: changing this job name requires making the same update in the .github/workflows/release.yaml pipeline
-    name: "Quality tests"
-    runs-on: ubuntu-22.04-4core-16gb
+  Unit-Test-Windows:
+    name: "Unit tests (Windows)"
+    runs-on: windows-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: true
+          persist-credentials: false
+
+      # go-make's setup only (not ./.github/actions/bootstrap): no apt, binny tools, or fixture cache are needed
+      - name: Setup go + go-make tooling
+        uses: anchore/go-make/.github/actions/setup@cf465259f4c9f0b0b0bcb35164ede11f7dc6d9f6 # v0.9.6
+
+      - name: Run unit tests
+        run: make unit
+
+  Integration-Test:
+    # Note: changing this job name requires making the same update in the .github/workflows/release.yaml pipeline
+    name: "Integration tests"
+    runs-on: ubuntu-latest
+    needs: [Integration-Test-Suite]
+    # a skipped job satisfies a required check, so this job must always run and fail explicitly
+    # unless every dependency succeeded (otherwise a failing PR can still be auto-merged)
+    if: ${{ always() }}
+    permissions: {}
+    steps:
+      - name: Require every integration suite to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -e 'length > 0 and all(.[]; .result == "success")' > /dev/null || {
+            echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+            exit 1
+          }
+          echo All integration suites passed!
+
+  Integration-Test-Suite:
+    name: "Integration tests (${{ matrix.suite }})"
+    runs-on: ubuntu-22.04-4core-16gb
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # yardstick's cache: the imported DB, grype@latest, claims and every scan (keyed by grype binary, DB,
+          # config and SBOM, so the reference scans are reused until the next grype release or DB bump)
+          - suite: quality
+            cache: ~/.cache/yardstick
+          # the DB the api tests import
+          - suite: api
+            cache: test/integration/.cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           persist-credentials: false
 
       - name: Bootstrap environment
-        uses: ./.github/actions/bootstrap
-        with:
-          cache-test-fixtures: true
-          python-version: "3.11"
+        uses: $/.github/actions/bootstrap
 
-      - name: Run quality tests
-        run: make quality
+      - name: Compute the integration cache key
+        id: integration-cache-key
+        # the api cache only holds the pinned DB, so the DB alone keys it. The quality cache also holds scans that
+        # change every run, so each save gets a new key and a restore takes the newest under the prefix.
+        run: |
+          prefix="integration-$SUITE-$(grep -o -m1 'sha256:[0-9a-f]\{64\}' test/integration/gates/pr.yaml)"
+          key="$prefix"
+          if [ "$SUITE" = quality ]; then key="$prefix-$GITHUB_RUN_ID"; fi
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
         env:
+          SUITE: ${{ matrix.suite }}
+
+      - name: Restore the integration cache
+        id: integration-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ matrix.cache }}
+          key: ${{ steps.integration-cache-key.outputs.key }}
+          restore-keys: ${{ steps.integration-cache-key.outputs.prefix }}-
+
+      - name: Run the ${{ matrix.suite }} suite
+        run: make "integration:$SUITE"
+        env:
+          SUITE: ${{ matrix.suite }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Archive the provider state
-        if: ${{ failure() }}
-        run: tar -czvf qg-capture-state.tar.gz -C test/quality --exclude tools --exclude labels .yardstick.yaml .yardstick
+      # every reuse touches an entry, so what this run did not use (old grype releases, old DBs, scans of an older
+      # main) goes before saving
+      - name: Prune the yardstick cache
+        if: ${{ !cancelled() && matrix.suite == 'quality' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        run: .tool/yardstick cache delete --older-than 6h
 
-      - name: Upload the provider state archive
-        if: ${{ failure() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      # saved only on the default branch, so untrusted runs cannot pollute the cache (same as the test fixture cache)
+      - name: Save the integration cache
+        if: ${{ !cancelled() && steps.integration-cache.outputs.cache-hit != 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ matrix.cache }}
+          key: ${{ steps.integration-cache-key.outputs.key }}
+
+      - name: Archive the gate state
+        if: ${{ failure() && matrix.suite == 'quality' }}
+        # a run that fails before scanning leaves no .yardstick/runs; archive the gates anyway
+        run: tar -czvf qg-capture-state.tar.gz --ignore-failed-read -C test/integration .yardstick.yaml gates .yardstick/runs
+
+      - name: Upload the gate state archive
+        if: ${{ failure() && matrix.suite == 'quality' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qg-capture-state
           path: qg-capture-state.tar.gz
 
       - name: Show instructions to debug
-        if: ${{ failure() }}
+        if: ${{ failure() && matrix.suite == 'quality' }}
         run: |
           ARCHIVE_BASENAME=qg-capture-state
           ARCHIVE_NAME=$ARCHIVE_BASENAME.zip
@@ -91,25 +190,27 @@ jobs:
 
           Download the artifact from this workflow run: \`$ARCHIVE_NAME\`
 
-          Then run the following commands to debug:
+          It holds the gate files and their scans, which re-score without the DB or new scans. Artifacts from fork PRs are untrusted, so extract it into a new, empty directory outside your checkout and run the yardstick from your own checkout (\`make integration:quality\` installs it in \`.tool/\`):
           \`\`\`bash
-          # copy the archive to the tests/quality directory
-          cd test/quality
-          unzip $ARCHIVE_NAME && tar -xzf $ARCHIVE_BASENAME.tar.gz
+          GRYPE=/path/to/your/grype/checkout
+          mkdir /tmp/$ARCHIVE_BASENAME && cd /tmp/$ARCHIVE_BASENAME
+          unzip ~/Downloads/$ARCHIVE_NAME
+          # expect only .yardstick.yaml, gates/ and .yardstick/runs/
+          tar -tzf $ARCHIVE_BASENAME.tar.gz
+          tar -xzf $ARCHIVE_BASENAME.tar.gz
+          "\$GRYPE/.tool/yardstick" score gates/*.yaml --claims "\$GRYPE/test/integration/additional-claims"
           \`\`\`
 
-          Now you can debug the with yardstick:
+          Now you can label what changed in the UI. New labels are written to \`test/integration/additional-claims\` in your checkout:
           \`\`\`bash
-          poetry shell
-          yardstick result list
-          yardstick label explore
+          "\$GRYPE/.tool/yardstick" claims serve gates/pr.yaml --open --claims "\$GRYPE/test/integration/additional-claims"
+          "\$GRYPE/.tool/yardstick" score gates/*.yaml --claims "\$GRYPE/test/integration/additional-claims"
           \`\`\`
           EOF
 
-
-  Integration-Test:
+  Smoke-Test:
     # Note: changing this job name requires making the same update in the .github/workflows/release.yaml pipeline
-    name: "Integration tests"
+    name: "Smoke tests"
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -119,18 +220,10 @@ jobs:
           persist-credentials: false
 
       - name: Bootstrap environment
-        uses: ./.github/actions/bootstrap
-        with:
-          cache-test-fixtures: true
+        uses: $/.github/actions/bootstrap
 
-      - name: Restore integration test cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 #v6.1.0
-        with:
-          path: ${{ github.workspace }}/test/integration/testdata/cache
-          key: ${{ runner.os }}-integration-test-cache-${{ hashFiles('test/integration/testdata/cache.fingerprint') }}
-
-      - name: Run integration tests
-        run: make integration
+      - name: Run smoke tests
+        run: make smoke-test
 
   Build-Snapshot-Artifacts:
     name: "Build snapshot artifacts"
@@ -143,7 +236,7 @@ jobs:
           persist-credentials: false
 
       - name: Bootstrap environment
-        uses: ./.github/actions/bootstrap
+        uses: $/.github/actions/bootstrap
         with:
           # why have another build cache key? We don't want unit/integration/etc test build caches to replace
           # the snapshot build cache, which includes builds for all OSs and architectures. As long as this key is
@@ -157,11 +250,52 @@ jobs:
         run: make snapshot
 
       - name: Upload snapshot artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a #v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
         with:
           name: snapshot
           path: snapshot/
           retention-days: 30
+
+  Containers-Storage:
+    # Note: changing this job name requires making the same update in the .github/workflows/release.yaml pipeline
+    name: "Containers-storage tests (${{ matrix.label }})"
+    needs: [Build-Snapshot-Artifacts]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - builder: podman
+            label: Podman
+          - builder: buildah
+            label: Buildah
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snapshot
+          path: snapshot
+
+      # go-make's setup only (not ./.github/actions/bootstrap): the test only needs make + the snapshot binary
+      - name: Setup go + go-make tooling
+        uses: anchore/go-make/.github/actions/setup@cf465259f4c9f0b0b0bcb35164ede11f7dc6d9f6 # v0.9.6
+
+      - name: Install image builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y "$BUILDER" jq uidmap
+        env:
+          BUILDER: ${{ matrix.builder }}
+
+      - name: Scan image from the builder's local store
+        run: make containers-storage-test
+        env:
+          BUILDER: ${{ matrix.builder }}
 
   Acceptance-Linux:
     # Note: changing this job name requires making the same update in the .github/workflows/release.yaml pipeline
@@ -177,13 +311,13 @@ jobs:
 
       # only need go to drive the make-shim into go-make; skip tool install + apt
       - name: Bootstrap environment
-        uses: ./.github/actions/bootstrap
+        uses: $/.github/actions/bootstrap
         with:
           tools: "false"
           bootstrap-apt-packages: ""
 
       - name: Download snapshot build
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c #v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 #v8.0.2
         with:
           name: snapshot
           path: snapshot
@@ -218,7 +352,7 @@ jobs:
       contents: read
     steps:
       - name: Install Cosign
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 #v4.1.2
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab #v4.1.4
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
         with:
@@ -226,13 +360,13 @@ jobs:
 
       # only need go to drive the make-shim into go-make; skip tool install + apt
       - name: Bootstrap environment
-        uses: ./.github/actions/bootstrap
+        uses: $/.github/actions/bootstrap
         with:
           tools: "false"
           bootstrap-apt-packages: ""
 
       - name: Download snapshot build
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c #v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 #v8.0.2
         with:
           name: snapshot
           path: snapshot
@@ -264,7 +398,7 @@ jobs:
           persist-credentials: false
 
       - name: Bootstrap environment
-        uses: ./.github/actions/bootstrap
+        uses: $/.github/actions/bootstrap
         with:
           cache-test-fixtures: true
 
@@ -275,7 +409,7 @@ jobs:
           key: ${{ runner.os }}-cli-test-cache-${{ hashFiles('test/cli/testdata/cache.fingerprint') }}
 
       - name: Download snapshot build
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c #v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 #v8.0.2
         with:
           name: snapshot
           path: snapshot

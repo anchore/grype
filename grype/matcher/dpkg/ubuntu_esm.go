@@ -52,7 +52,10 @@ func shouldUseUbuntuESMMatching(d *distro.Distro) bool {
 // Unlike RHEL EUS there is no cross-minor reachability problem: Ubuntu ESM is one line per LTS release and the
 // resolution search only pulls same-minor 'ubuntu:XX.YY' and 'ubuntu:XX.YY+esm' rows, so every '+esm' fix pulled
 // is reachable by construction.
-func ubuntuESMMatches(provider result.Provider, searchPkg pkg.Package, missingEpochStrategy version.MissingEpochStrategy, extra ...vulnerability.Criteria) ([]match.Match, []match.IgnoreFilter, error) {
+//
+// requireArch is set when searchPkg is the cataloged package's own source (see internal.IsSameUpstream): it then only
+// matches records that specify an architecture, as the cataloged package's own search already finds those that don't.
+func ubuntuESMMatches(provider result.Provider, target, searchPkg pkg.Package, missingEpochStrategy version.MissingEpochStrategy, requireArch bool, extra ...vulnerability.Criteria) ([]match.Match, []match.IgnoreFilter, error) {
 	distroWithoutESM := *searchPkg.Distro
 	distroWithoutESM.Channels = nil // clear the ESM channel so that we can search for the base distro
 
@@ -68,7 +71,9 @@ func ubuntuESMMatches(provider result.Provider, searchPkg pkg.Package, missingEp
 		search.ByPackageName(searchPkg.Name),
 		search.ByDistro(distroWithoutESM), // e.g. ubuntu:16.04 (no ESM channel)
 		internal.OnlyQualifiedPackages(searchPkg),
-		internal.OnlyVulnerableVersions(pkgVersion),
+		search.ByArchitecture(searchPkg.Arch).WithRequired(requireArch),
+		search.WithPackage(searchPkg),
+		internal.OnlyVulnerableVersions(pkgVersion), //nolint:staticcheck
 	}
 	disclosureCriteria = append(disclosureCriteria, extra...)
 
@@ -86,6 +91,8 @@ func ubuntuESMMatches(provider result.Provider, searchPkg pkg.Package, missingEp
 		search.ByPackageName(searchPkg.Name),
 		search.ByDistro(distroWithoutESM, *searchPkg.Distro), // e.g. ubuntu:16.04 || ubuntu:16.04+esm
 		internal.OnlyQualifiedPackages(searchPkg),
+		search.ByArchitecture(searchPkg.Arch).WithRequired(requireArch),
+		search.WithPackage(searchPkg),
 		// note: we do **not** apply any version criteria to the search as to raise up all possible fixes
 		// and combine within the collection. If we do filter on a fix version, it could result in
 		// false positives (missing ESM fixes that resolve a disclosure).
@@ -110,7 +117,7 @@ func ubuntuESMMatches(provider result.Provider, searchPkg pkg.Package, missingEp
 	//    final set of vulnerabilities is a fused set of disclosures and fixes together.
 	remaining = remaining.Merge(resolutions, mergeESMAdvisoriesIntoMainDisclosures(pkgVersion))
 
-	return remaining.ToMatches(), internal.OwnershipIgnores(searchPkg, IgnoreReasonDistroNotVulnerable, esmFixes.Vulnerabilities()...), nil
+	return remaining.ToMatches(target), internal.OwnershipIgnores(searchPkg, IgnoreReasonDistroNotVulnerable, esmFixes.Vulnerabilities()...), nil
 }
 
 // mergeESMAdvisoriesIntoMainDisclosures returns a function that filters disclosures based on the provided advisory
@@ -156,6 +163,7 @@ func mergeESMAdvisoryIntoSingleDisclosure(v *version.Version, disclosure vulnera
 	var constraints []version.Constraint
 	var state vulnerability.FixState
 	var allAdvisoryDetails match.Details
+	var fixAvailability []vulnerability.FixAvailable
 
 	// check if we're vulnerable to the original disclosure
 	if isVulnerableVersion(v, disclosure.Constraint, disclosure.ID) {
@@ -164,7 +172,7 @@ func mergeESMAdvisoryIntoSingleDisclosure(v *version.Version, disclosure vulnera
 
 	// process advisory overlays, incorporating new fix versions and updating the version constraints
 	for _, advisoryOverlay := range advisoryOverlays {
-		collectMatchingConstraintsDetailsAndFixState(v, advisoryOverlay, fixVersions, &constraints, &state, &allAdvisoryDetails)
+		collectMatchingConstraintsDetailsAndFixState(v, advisoryOverlay, fixVersions, &constraints, &state, &allAdvisoryDetails, &fixAvailability)
 	}
 
 	if len(constraints) == 0 {
@@ -172,13 +180,13 @@ func mergeESMAdvisoryIntoSingleDisclosure(v *version.Version, disclosure vulnera
 		return nil, nil
 	}
 
-	patchedRecord := buildPatchedVulnerabilityRecord(v, disclosure, fixVersions, constraints, state)
+	patchedRecord := buildPatchedVulnerabilityRecord(v, disclosure, fixVersions, constraints, state, fixAvailability)
 	return &patchedRecord, allAdvisoryDetails
 }
 
 // collectMatchingConstraintsDetailsAndFixState processes vulnerabilities from advisory overlays, applying any new fix
-// versions and updating the given fix state / constraints.
-func collectMatchingConstraintsDetailsAndFixState(v *version.Version, advisoryResult result.Result, fixVersions *version.Set, constraints *[]version.Constraint, state *vulnerability.FixState, allAdvisoryDetails *match.Details) {
+// versions and updating the given fix state / constraints / fix availability.
+func collectMatchingConstraintsDetailsAndFixState(v *version.Version, advisoryResult result.Result, fixVersions *version.Set, constraints *[]version.Constraint, state *vulnerability.FixState, allAdvisoryDetails *match.Details, fixAvailability *[]vulnerability.FixAvailable) {
 	advisories := advisoryResult.Vulnerabilities
 	var keepDetails bool
 	for _, advisory := range advisories {
@@ -199,6 +207,7 @@ func collectMatchingConstraintsDetailsAndFixState(v *version.Version, advisoryRe
 		// we're vulnerable! keep any fix versions that could have been applied
 		*constraints = append(*constraints, advisory.Constraint)
 		fixVersions.Add(applicableFixes...)
+		*fixAvailability = append(*fixAvailability, advisory.Fix.Available...)
 		if *state != vulnerability.FixStateFixed {
 			*state = advisory.Fix.State
 		}
@@ -213,7 +222,7 @@ func collectMatchingConstraintsDetailsAndFixState(v *version.Version, advisoryRe
 
 // buildPatchedVulnerabilityRecord creates the final patched vulnerability record from the original disclosure and
 // fix/constraint information from applicable advisories.
-func buildPatchedVulnerabilityRecord(v *version.Version, disclosure vulnerability.Vulnerability, fixVersions *version.Set, constraints []version.Constraint, state vulnerability.FixState) vulnerability.Vulnerability {
+func buildPatchedVulnerabilityRecord(v *version.Version, disclosure vulnerability.Vulnerability, fixVersions *version.Set, constraints []version.Constraint, state vulnerability.FixState, fixAvailability []vulnerability.FixAvailable) vulnerability.Vulnerability {
 	patchedRecord := disclosure
 
 	if state == vulnerability.FixStateFixed {
@@ -227,6 +236,8 @@ func buildPatchedVulnerabilityRecord(v *version.Version, disclosure vulnerabilit
 			}
 			constraints = append(constraints, fixConstraint)
 		}
+		// the fix versions were replaced, so the availability must describe the new versions (not the disclosure's)
+		patchedRecord.Fix.Available = internal.FixAvailabilityForVersions(patchedRecord.Fix.Versions, fixAvailability)
 	}
 
 	patchedRecord.Fix.State = finalizeFixState(disclosure, state)

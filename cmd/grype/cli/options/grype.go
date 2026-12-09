@@ -41,6 +41,7 @@ type Grype struct {
 	VexAdd                     []string           `yaml:"vex-add" json:"vex-add" mapstructure:"vex-add"`                                                                   // GRYPE_VEX_ADD
 	MatchUpstreamKernelHeaders bool               `yaml:"match-upstream-kernel-headers" json:"match-upstream-kernel-headers" mapstructure:"match-upstream-kernel-headers"` // Show matches on kernel-headers packages where the match is on kernel upstream instead of marking them as ignored, default=false
 	FixChannel                 FixChannels        `yaml:"fix-channel" json:"fix-channel" mapstructure:"fix-channel"`                                                       // the fix channels to apply to the distro when matching
+	DistroIdentifier           DistroIdentifiers  `yaml:"distro-identifier" json:"distro-identifier" mapstructure:"distro-identifier"`                                     // distro identifiers driven by source evidence (e.g. vendor-curated images)
 	Timestamp                  bool               `yaml:"timestamp" json:"timestamp" mapstructure:"timestamp"`
 	Alerts                     Alerts             `yaml:"alerts" json:"alerts" mapstructure:"alerts"`
 	DatabaseCommand            `yaml:",inline" json:",inline" mapstructure:",squash"`
@@ -62,8 +63,9 @@ var _ interface {
 
 func DefaultGrype(id clio.Identification) *Grype {
 	return &Grype{
-		Search:     defaultSearch(source.SquashedScope),
-		FixChannel: DefaultFixChannels(),
+		Search:           defaultSearch(source.SquashedScope),
+		FixChannel:       DefaultFixChannels(),
+		DistroIdentifier: DefaultDistroIdentifiers(),
 		DatabaseCommand: DatabaseCommand{
 			DB: DefaultDatabase(id),
 		},
@@ -157,7 +159,7 @@ func (o *Grype) AddFlags(flags clio.FlagSet) {
 
 	flags.StringArrayVarP(&o.From,
 		"from", "",
-		"specify the source behavior to use (e.g. docker, registry, podman, oci-dir, ...)",
+		"specify the source behavior to use (e.g. docker, registry, podman, containers-storage, oci-dir, ...)",
 	)
 
 	flags.StringArrayVarP(&o.VexDocuments,
@@ -181,7 +183,7 @@ func (o *Grype) PostLoad() error {
 func (o *Grype) DescribeFields(descriptions clio.FieldDescriptionSet) {
 	descriptions.Add(&o.CheckForAppUpdate, `enable/disable checking for application updates on startup`)
 	descriptions.Add(&o.DefaultImagePullSource, `allows users to specify which image source should be used to generate the sbom
-valid values are: registry, docker, podman`)
+valid values are: registry, docker, podman, containers-storage`)
 	descriptions.Add(&o.Name, `same as --name; set the name of the target being analyzed`)
 	descriptions.Add(&o.Exclusions, `a list of globs to exclude from scanning, for example:
   - '/etc/**'

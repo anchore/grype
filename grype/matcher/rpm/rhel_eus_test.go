@@ -2,6 +2,7 @@ package rpm
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -746,6 +747,70 @@ func TestResolveEUSDisclosures(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:           "EUS fix replaces the mainline fix availability with that of the EUS advisory",
+			packageVersion: "1.0.0",
+			disclosures: []result.Result{
+				{
+					ID: "CVE-2021-1",
+					Vulnerabilities: []vulnerability.Vulnerability{
+						{
+							Reference:  vulnerability.Reference{ID: "CVE-2021-1"},
+							Constraint: version.MustGetConstraint("< 1.6.0", version.RpmFormat),
+							Fix: vulnerability.Fix{
+								State:    vulnerability.FixStateFixed,
+								Versions: []string{"1.6.0"}, // mainline fix
+								Available: []vulnerability.FixAvailable{
+									{Version: "1.6.0", Date: time.Date(2025, 2, 13, 0, 0, 0, 0, time.UTC), Kind: "first-observed"}, // important! must not survive
+								},
+							},
+						},
+					},
+					Details: []match.Detail{{Type: match.ExactDirectMatch}},
+				},
+			},
+			advisoryOverlay: []result.Result{
+				{
+					ID: "CVE-2021-1",
+					Vulnerabilities: []vulnerability.Vulnerability{
+						{
+							Reference:  vulnerability.Reference{ID: "CVE-2021-1"},
+							Constraint: version.MustGetConstraint("< 1.5.0", version.RpmFormat),
+							Fix: vulnerability.Fix{
+								State:    vulnerability.FixStateFixed,
+								Versions: []string{"1.5.0"}, // EUS fix
+								Available: []vulnerability.FixAvailable{
+									{Version: "1.5.0", Date: time.Date(2026, 4, 22, 0, 0, 0, 0, time.UTC), Kind: "first-observed"}, // important!
+								},
+							},
+						},
+					},
+					Details: []match.Detail{{Type: match.ExactDirectMatch}},
+				},
+			},
+			want: []result.Result{
+				{
+					ID: "CVE-2021-1",
+					Vulnerabilities: []vulnerability.Vulnerability{
+						{
+							Reference: vulnerability.Reference{ID: "CVE-2021-1"},
+							Constraint: version.CombineConstraints(
+								version.MustGetConstraint("< 1.6.0", version.RpmFormat), // from disclosure
+								version.MustGetConstraint("< 1.5.0", version.RpmFormat), // from advisory
+							),
+							Fix: vulnerability.Fix{
+								State:    vulnerability.FixStateFixed,
+								Versions: []string{"1.5.0"},
+								Available: []vulnerability.FixAvailable{
+									{Version: "1.5.0", Date: time.Date(2026, 4, 22, 0, 0, 0, 0, time.UTC), Kind: "first-observed"}, // important! from advisory, not the disclosure
+								},
+							},
+						},
+					},
+					Details: []match.Detail{{Type: match.ExactDirectMatch}, {Type: match.ExactDirectMatch}},
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -809,7 +874,7 @@ func TestRedhatEUSMatches_VulnerableOnEUS(t *testing.T) {
 			p := dbtest.NewPackage("kernel", "0:5.14.0-100.el9_4", syftPkg.RpmPkg).
 				WithArchitecture("x86_64").
 				WithDistro(newEUSDistro("9.4")).
-				WithMetadata(pkg.RpmMetadata{Epoch: intPtr(0)}).
+				WithMetadata(pkg.RpmMetadata{Epoch: new(0)}).
 				Build()
 
 			findings := db.Match(t, &matcher, p)
@@ -837,7 +902,7 @@ func TestRedhatEUSMatches_IndirectMatchBySource(t *testing.T) {
 				WithArchitecture("aarch64").
 				WithDistro(newEUSDistro("9.4")).
 				WithUpstream("kernel", "0:5.14.0-100.el9_4").
-				WithMetadata(pkg.RpmMetadata{Epoch: intPtr(0)}).
+				WithMetadata(pkg.RpmMetadata{Epoch: new(0)}).
 				Build()
 
 			findings := db.Match(t, &matcher, p)
@@ -859,7 +924,7 @@ func TestRedhatEUSMatches_FixedOnEUS(t *testing.T) {
 			p := dbtest.NewPackage("kernel", "0:5.14.0-427.68.1.el9_4", syftPkg.RpmPkg).
 				WithArchitecture("x86_64").
 				WithDistro(newEUSDistro("9.4")).
-				WithMetadata(pkg.RpmMetadata{Epoch: intPtr(0)}).
+				WithMetadata(pkg.RpmMetadata{Epoch: new(0)}).
 				Build()
 
 			db.Match(t, &matcher, p).Ignores().
@@ -880,7 +945,7 @@ func TestRedhatEUSMatches_BetweenEUSAndMainFix(t *testing.T) {
 			p := dbtest.NewPackage("kernel", "0:5.14.0-450.el9_4", syftPkg.RpmPkg).
 				WithArchitecture("x86_64").
 				WithDistro(newEUSDistro("9.4")).
-				WithMetadata(pkg.RpmMetadata{Epoch: intPtr(0)}).
+				WithMetadata(pkg.RpmMetadata{Epoch: new(0)}).
 				Build()
 
 			db.Match(t, &matcher, p).Ignores().
@@ -899,7 +964,7 @@ func TestRedhatEUSMatches_MultipleCVEsAllVulnerable(t *testing.T) {
 		p := dbtest.NewPackage("kernel", "0:5.14.0-300.el9_4", syftPkg.RpmPkg).
 			WithArchitecture("aarch64").
 			WithDistro(newEUSDistro("9.4")).
-			WithMetadata(pkg.RpmMetadata{Epoch: intPtr(0)}).
+			WithMetadata(pkg.RpmMetadata{Epoch: new(0)}).
 			Build()
 
 		findings := db.Match(t, &matcher, p)
@@ -927,7 +992,7 @@ func TestRedhatEUSMatches_MultipleCVEsAllIgnored(t *testing.T) {
 			WithArchitecture("x86_64").
 			WithID(pkgID).
 			WithDistro(newEUSDistro("9.4")).
-			WithMetadata(pkg.RpmMetadata{Epoch: intPtr(0)}).
+			WithMetadata(pkg.RpmMetadata{Epoch: new(0)}).
 			Build()
 
 		findings := db.Match(t, &matcher, p)
@@ -952,7 +1017,7 @@ func TestRedhatEUSIgnoreFilters_FixedProducesIgnore(t *testing.T) {
 				WithArchitecture("x86_64").
 				WithID(pkgID).
 				WithDistro(newEUSDistro("9.4")).
-				WithMetadata(pkg.RpmMetadata{Epoch: intPtr(0)}).
+				WithMetadata(pkg.RpmMetadata{Epoch: new(0)}).
 				Build()
 
 			findings := db.Match(t, &matcher, p)
@@ -972,7 +1037,7 @@ func TestRedhatEUSIgnoreFilters_VulnerablePackageNoIgnores(t *testing.T) {
 			p := dbtest.NewPackage("kernel", "0:5.14.0-200.el9_4", syftPkg.RpmPkg).
 				WithArchitecture("aarch64").
 				WithDistro(newEUSDistro("9.4")).
-				WithMetadata(pkg.RpmMetadata{Epoch: intPtr(0)}).
+				WithMetadata(pkg.RpmMetadata{Epoch: new(0)}).
 				Build()
 
 			findings := db.Match(t, &matcher, p)
@@ -1001,7 +1066,7 @@ func TestRedhatEUSMatches_HigherMinorOnlyFixStaysVulnerable(t *testing.T) {
 			// pkg at 3.1.3-19 < 3.1.3-23 → vulnerable, and the fix must not clear it
 			p := dbtest.NewPackage("rsync", "0:3.1.3-19.el8", syftPkg.RpmPkg).
 				WithDistro(newEUSDistro("8.4")).
-				WithMetadata(pkg.RpmMetadata{Epoch: intPtr(0)}).
+				WithMetadata(pkg.RpmMetadata{Epoch: new(0)}).
 				Build()
 
 			findings := db.Match(t, &matcher, p)
@@ -1043,7 +1108,7 @@ func TestRedhatEUSMatches_LowerReachableFixResolvesDespiteHigherFix(t *testing.T
 			p := dbtest.NewPackage("nodejs", "1:14.18.2-2.module+el8.4.0+13643+6c0ebf22", syftPkg.RpmPkg).
 				WithID(pkgID).
 				WithDistro(newEUSDistro("8.4")).
-				WithMetadata(pkg.RpmMetadata{Epoch: intPtr(1), ModularityLabel: strRef("nodejs:14")}).
+				WithMetadata(pkg.RpmMetadata{Epoch: new(1), ModularityLabel: new("nodejs:14")}).
 				Build()
 
 			findings := db.Match(t, &matcher, p)

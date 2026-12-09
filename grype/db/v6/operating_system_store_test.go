@@ -317,6 +317,15 @@ func TestOperatingSystemStore_ResolveOperatingSystem(t *testing.T) {
 			expected: []OperatingSystem{*echo},
 		},
 		{
+			name: "echo rolling variant with a VERSION_CODENAME",
+			os: OSSpecifier{
+				Name:         "echo",
+				MajorVersion: "1",
+				LabelVersion: "nebula",
+			},
+			expected: []OperatingSystem{*echo},
+		},
+		{
 			name: "missing distro name",
 			os: OSSpecifier{
 				MajorVersion: "8",
@@ -353,6 +362,14 @@ func TestOperatingSystemStore_ResolveOperatingSystem(t *testing.T) {
 				MajorVersion:    "3",
 				MinorVersion:    "99", // doesn't exist
 				DisableFallback: true, // should NOT fall back
+			},
+			expected: nil,
+		},
+		{
+			name: "no version with RequireVersion returns nothing",
+			os: OSSpecifier{
+				Name:           "alpine",
+				RequireVersion: true,
 			},
 			expected: nil,
 		},
