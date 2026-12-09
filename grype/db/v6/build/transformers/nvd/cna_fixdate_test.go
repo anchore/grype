@@ -84,6 +84,8 @@ func entryFixes(t *testing.T, entries []data.Entry) (cpes, pkgs []string) {
 			cpes = append(cpes, rangeFixes(h.BlobValue)...)
 		case db.AffectedPackageHandle:
 			pkgs = append(pkgs, rangeFixes(h.BlobValue)...)
+		case transformers.CNAAffectedPackage:
+			pkgs = append(pkgs, rangeFixes(h.Handle.BlobValue)...)
 		}
 	}
 	return cpes, pkgs

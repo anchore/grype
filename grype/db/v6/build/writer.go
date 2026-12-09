@@ -216,6 +216,9 @@ func (w *writer) writeRelatedEntry(vulnHandle *db.VulnerabilityHandle, related a
 	switch row := related.(type) {
 	case db.AffectedPackageHandle:
 		return w.writeAffectedPackage(vulnHandle, row)
+	case transformers.CNAAffectedPackage:
+		// the nvd package merge unwraps these; without it they are written as they are
+		return w.writeAffectedPackage(vulnHandle, row.Handle)
 	case db.AffectedCPEHandle:
 		return w.writeAffectedCPE(vulnHandle, row)
 	case db.KnownExploitedVulnerabilityHandle:

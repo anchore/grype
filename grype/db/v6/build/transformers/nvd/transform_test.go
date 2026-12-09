@@ -3021,6 +3021,8 @@ func affectedRows(t *testing.T, entries []data.Entry) (vuln *db.VulnerabilityHan
 			cpes = append(cpes, h.String())
 		case db.AffectedPackageHandle:
 			pkgs = append(pkgs, h.String())
+		case transformers.CNAAffectedPackage:
+			pkgs = append(pkgs, h.Handle.String())
 		}
 	}
 	return re.VulnerabilityHandle, cpes, pkgs

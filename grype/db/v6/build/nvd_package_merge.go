@@ -10,10 +10,15 @@ import (
 	"github.com/anchore/grype/grype/db/v6/build/transformers"
 )
 
-// this file drops the package rows an `nvd` entry gets from CNA data (and from the curated CPE mappings) when
-// an advisory provider (github, bitnami or govulndb) already has a row for the same package, so a CVE and a GHSA
-// that alias it do not both report the same package. GHSA records are the usual other side: they name the same
-// packages and carry reviewed ranges.
+// this file drops the package rows an `nvd` entry gets from CNA data when an advisory provider (github, bitnami or
+// govulndb) already has a row for the same package, so a CVE and a GHSA that alias it do not both report the same
+// package. GHSA records are the usual other side: they name the same packages and carry reviewed ranges.
+//
+// Only rows built from the CVE 5 record's affected[] entries (transformers.CNAAffectedPackage) are dropped. The rows
+// the curated CPE lookup makes from NVD's configurations are written as they are without CNA reconciliation: the
+// package name alone does not show that a GHSA covers them, since NVD can state versions the GHSA does not (NVD
+// says "= 3.2" for cryptography in CVE-2020-25659, where GHSA-hggm-jpg3-v476 says "< 3.2"), and dropping such a row
+// removes the only row that reaches those versions.
 //
 // the decision is made in Close, after every entry has been seen, so the result does not depend on the order in which
 // providers are processed:
@@ -23,8 +28,8 @@ import (
 //     before the govulndb merge holds Go entries, and unwraps the govulndb handle wrapper for the read only.
 //   - hold keeps back every nvd entry that has package handles. The entry itself is held unchanged, so the govulndb
 //     merge still sees the entries it sees today.
-//   - reconcile removes the held entries' package handles that were observed, and records each drop on the
-//     vulnerability's modifications. Vulnerability and CPE handles are always kept.
+//   - reconcile removes the held entries' CNA package handles that were observed, unwraps the rest, and records each
+//     drop on the vulnerability's modifications. Vulnerability, CPE and CPE lookup package handles are always kept.
 
 // nvdPackageKey identifies a package of a CVE. All fields are lowercase, matching how packages are compared at
 // match time (collate nocase).
@@ -107,7 +112,8 @@ func (m *nvdPackageMerger) hold(entry transformers.RelatedEntries) bool {
 		return false
 	}
 	for _, rel := range entry.Related {
-		if _, ok := rel.(db.AffectedPackageHandle); ok {
+		switch rel.(type) {
+		case db.AffectedPackageHandle, transformers.CNAAffectedPackage:
 			m.held = append(m.held, &entry)
 			return true
 		}
@@ -115,8 +121,8 @@ func (m *nvdPackageMerger) hold(entry transformers.RelatedEntries) bool {
 	return false
 }
 
-// reconcile returns the held entries, in arrival order, without the package handles another provider covers. The
-// merger's state is reset before returning.
+// reconcile returns the held entries, in arrival order, without the CNA package handles another provider covers and
+// with the other CNA package handles unwrapped. The merger's state is reset before returning.
 func (m *nvdPackageMerger) reconcile() []transformers.RelatedEntries {
 	out := make([]transformers.RelatedEntries, 0, len(m.held))
 	for _, entry := range m.held {
@@ -133,25 +139,27 @@ func (m *nvdPackageMerger) dropCovered(entry *transformers.RelatedEntries) {
 	handle := entry.VulnerabilityHandle
 	cve := strings.ToLower(handle.Name)
 
-	var kept []any
+	kept := make([]any, 0, len(entry.Related))
 	changesBy := make(map[string][]string)
 	for _, rel := range entry.Related {
-		if aph, ok := rel.(db.AffectedPackageHandle); ok && aph.Package != nil {
+		wrapped, ok := rel.(transformers.CNAAffectedPackage)
+		if !ok {
+			kept = append(kept, rel)
+			continue
+		}
+		aph := wrapped.Handle
+		if aph.Package != nil {
 			key := nvdPackageKey{cve: cve, ecosystem: strings.ToLower(aph.Package.Ecosystem), name: strings.ToLower(aph.Package.Name)}
 			if by, covered := m.covered[key]; covered {
 				changesBy[by] = append(changesBy[by], fmt.Sprintf("dropped %s:%s: covered by %s", aph.Package.Ecosystem, aph.Package.Name, by))
 				continue
 			}
 		}
-		kept = append(kept, rel)
-	}
-
-	if len(changesBy) == 0 {
-		return
+		kept = append(kept, aph)
 	}
 	entry.Related = kept
 
-	if handle.BlobValue == nil {
+	if len(changesBy) == 0 || handle.BlobValue == nil {
 		return
 	}
 	byIDs := make([]string, 0, len(changesBy))

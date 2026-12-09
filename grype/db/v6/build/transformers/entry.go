@@ -14,6 +14,13 @@ type RelatedEntries struct {
 	Related             []any
 }
 
+// CNAAffectedPackage wraps an affected package the nvd transformer built from a CVE 5 record's affected[] entries,
+// so the nvd package merge can tell it from the rows NVD's own configurations produce through the CPE lookup. Only
+// these rows are dropped when another provider covers the package; the writer writes the handle unchanged.
+type CNAAffectedPackage struct {
+	Handle db.AffectedPackageHandle
+}
+
 // GoVulnDBAffectedPackage wraps an affected package emitted by the govulndb transformer with
 // ranges and PseudoVersion fixes(see the goVulnDBMerger's handleEntry).
 type GoVulnDBAffectedPackage struct {
@@ -41,7 +48,7 @@ func NewEntries(models ...any) []data.Entry {
 			entry.VulnerabilityHandle = &m
 		case db.AffectedPackageHandle, db.UnaffectedPackageHandle, db.AffectedCPEHandle,
 			db.UnaffectedCPEHandle, db.KnownExploitedVulnerabilityHandle, db.EpssHandle, db.CWEHandle,
-			db.SsvcHandle, db.OperatingSystemEOLHandle, GoVulnDBAffectedPackage:
+			db.SsvcHandle, db.OperatingSystemEOLHandle, GoVulnDBAffectedPackage, CNAAffectedPackage:
 			entry.Related = append(entry.Related, m)
 		case db.Provider:
 			entry.Provider = &m
@@ -65,6 +72,8 @@ func (re RelatedEntries) String() string {
 		case db.AffectedPackageHandle:
 			pkgs = append(pkgs, v.Package.String())
 		case GoVulnDBAffectedPackage:
+			pkgs = append(pkgs, v.Handle.Package.String())
+		case CNAAffectedPackage:
 			pkgs = append(pkgs, v.Handle.Package.String())
 		case db.AffectedCPEHandle:
 			pkgs = append(pkgs, fmt.Sprintf("%s/%s", v.CPE.Vendor, v.CPE.Product))

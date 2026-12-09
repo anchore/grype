@@ -130,14 +130,24 @@ func transformResult(t *testing.T, processors []data.Processor, providerName, id
 	return transformers.RelatedEntries{}
 }
 
+// affectedPackage returns the affected package handle of a related row, unwrapping the CNA and govulndb wrappers.
+func affectedPackage(rel any) (db.AffectedPackageHandle, bool) {
+	switch r := rel.(type) {
+	case db.AffectedPackageHandle:
+		return r, true
+	case transformers.CNAAffectedPackage:
+		return r.Handle, true
+	case transformers.GoVulnDBAffectedPackage:
+		return r.Handle, true
+	}
+	return db.AffectedPackageHandle{}, false
+}
+
 func packageNames(entry transformers.RelatedEntries) []string {
 	var names []string
 	for _, rel := range entry.Related {
-		switch r := rel.(type) {
-		case db.AffectedPackageHandle:
-			names = append(names, r.Package.Name)
-		case transformers.GoVulnDBAffectedPackage:
-			names = append(names, r.Handle.Package.Name)
+		if aph, ok := affectedPackage(rel); ok {
+			names = append(names, aph.Package.Name)
 		}
 	}
 	sort.Strings(names)
@@ -159,7 +169,7 @@ func cpeCount(entry transformers.RelatedEntries) int {
 func withoutPackages(entry transformers.RelatedEntries, drop ...string) transformers.RelatedEntries {
 	var kept []any
 	for _, rel := range entry.Related {
-		if aph, ok := rel.(db.AffectedPackageHandle); ok && (len(drop) == 0 || contains(drop, aph.Package.Name)) {
+		if aph, ok := affectedPackage(rel); ok && (len(drop) == 0 || contains(drop, aph.Package.Name)) {
 			continue
 		}
 		kept = append(kept, rel)
@@ -171,7 +181,7 @@ func withoutPackages(entry transformers.RelatedEntries, drop ...string) transfor
 func onlyPackages(entry transformers.RelatedEntries, keep ...string) transformers.RelatedEntries {
 	var kept []any
 	for _, rel := range entry.Related {
-		if aph, ok := rel.(db.AffectedPackageHandle); ok && !contains(keep, aph.Package.Name) {
+		if aph, ok := affectedPackage(rel); ok && !contains(keep, aph.Package.Name) {
 			continue
 		}
 		kept = append(kept, rel)

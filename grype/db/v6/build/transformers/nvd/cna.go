@@ -722,6 +722,14 @@ func withCNAPackages(lookup, cna []db.AffectedPackageHandle, container string) (
 	return append(out, cna...), changes
 }
 
+// splitCNAPackages is withCNAPackages with its result split into the lookup handles it keeps and the CNA handles,
+// which it appends after them, so the CNA handles can be written as transformers.CNAAffectedPackage.
+func splitCNAPackages(lookup, cna []db.AffectedPackageHandle, container string) (kept, added []db.AffectedPackageHandle, changes []string) {
+	all, changes := withCNAPackages(lookup, cna, container)
+	n := len(all) - len(cna)
+	return all[:n:n], all[n:], changes
+}
+
 // packageLabel names a handle's package as <ecosystem>:<name>, as the modification lines do.
 func packageLabel(h db.AffectedPackageHandle) string {
 	return h.Package.Ecosystem + ":" + h.Package.Name
