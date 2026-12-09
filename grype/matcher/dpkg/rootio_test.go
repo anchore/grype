@@ -3,6 +3,7 @@ package dpkg
 import (
 	"testing"
 
+	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/grype/internal/ignorereasons"
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/grype/pkg"
@@ -11,12 +12,14 @@ import (
 )
 
 // TestMatcherDpkg_RootIO_Ubuntu drives rootio matching against a DB that
-// mixes rootio NAK records and the matching Ubuntu 22.04 disclosures.
+// mixes rootio NAK records (in Root IO's `rootio-ubuntu` 22.04 release) and
+// the matching Ubuntu 22.04 disclosures.
 // Each scenario exercises one of the load-bearing properties of the design:
 //
-//  1. The PackageSearchNames fanout finds upstream disclosures stored under
-//     the bare name (e.g. "gnupg2") when a rootio-prefixed package
-//     (e.g. "rootio-gnupg2") gets scanned. The match comes back as
+//  1. Search rules replace a rootio-prefixed package's (e.g. "rootio-gnupg2")
+//     own search with one of its name in `rootio-ubuntu` and one of the bare
+//     name (e.g. "gnupg2") in `ubuntu`, finding the upstream disclosures
+//     stored under it. The match comes back as
 //     ExactIndirectMatch because the cataloged name and the searched name
 //     differ — the same shape syft uses for binary→source indirection.
 //
@@ -28,11 +31,10 @@ import (
 //     emits two ignores per CVE (alias unwind): the rootio record ID
 //     (ROOT-OS-UBUNTU-2204-CVE-*) and the upstream CVE alias.
 //
-//  3. A non-rootio package scan never sees the rootio NAK — rootio packages
-//     have both a name prefix and a version suffix, so a regular upstream
-//     package fails IsRootIOPackage and PackageSearchNames returns only the
-//     bare name. The NAK keyed under the rootio-prefixed name stays out of
-//     reach.
+//  3. A non-rootio package scan never sees the rootio NAK — the search rules
+//     route a package to `rootio-ubuntu` only when it carries the prefix or a
+//     rootio version (`.root.io.`), so a regular upstream package is searched
+//     in `ubuntu` alone, and Root IO's release stays out of reach.
 //
 // The fixture combines rootio fix records and Ubuntu 22.04 disclosures for
 // four CVEs across four packages (gnupg2, patch, binutils, libgcrypt20),
@@ -86,7 +88,7 @@ func TestMatcherDpkg_RootIO_Ubuntu(t *testing.T) {
 		},
 		{
 			// A regular gnupg2 below the upstream fix matches the upstream
-			// disclosure directly (no rootio fanout, no NAK).
+			// disclosure directly (no search rule applies, no NAK).
 			name:       "regular gnupg2 below upstream fix: direct upstream match",
 			pkgName:    "gnupg2",
 			pkgVersion: "2.2.27-3ubuntu2.3",
@@ -148,6 +150,24 @@ func TestMatcherDpkg_RootIO_Ubuntu(t *testing.T) {
 			expectFixedCVEs: []string{"CVE-2025-1180", "ROOT-OS-UBUNTU-2204-CVE-2025-1180"},
 		},
 		{
+			// Root IO also ships its builds under the upstream name, marked
+			// by the `.root.io.` version alone. A search rule searches the
+			// prefixed name for the NAK, ranked above the package's own
+			// search, so the NAK denies the upstream disclosure found
+			// directly under the bare name.
+			name:            "upstream-named gnupg2 at rootio fix: NAK suppresses upstream disclosure",
+			pkgName:         "gnupg2",
+			pkgVersion:      "2.2.27-3ubuntu2.4.root.io.1",
+			expectFixedCVEs: []string{"CVE-2025-68973", "ROOT-OS-UBUNTU-2204-CVE-2025-68973"},
+		},
+		{
+			name:       "upstream-named gnupg2 below rootio fix: upstream disclosure flags it",
+			pkgName:    "gnupg2",
+			pkgVersion: "2.2.27-3ubuntu2.3",
+			expectCVE:  "CVE-2025-68973",
+			expectType: match.ExactDirectMatch,
+		},
+		{
 			// An entirely unrelated package gets nothing — no rootio
 			// contamination spills into other names.
 			name:       "unrelated package: nothing",
@@ -187,13 +207,30 @@ func TestMatcherDpkg_RootIO_Ubuntu(t *testing.T) {
 				}
 			})
 		}
+
+		// An image's OS release carries its codename; Root IO's release of the
+		// OS is searched at the version alone.
+		t.Run("rootio-gnupg2 at rootio fix on a codenamed release: NAK suppresses", func(t *testing.T) {
+			pkgID := pkg.ID("rootio-gnupg2-on-jammy")
+			p := dbtest.NewPackage("rootio-gnupg2", "2.2.27-3ubuntu2.4.root.io.1", syftPkg.DebPkg).
+				WithID(pkgID).
+				WithDistro(distro.New(distro.Ubuntu, "22.04", "jammy")).
+				Build()
+
+			findings := db.Match(t, matcher, p)
+			findings.DoesNotHaveAnyVulnerabilities("CVE-2025-68973")
+			findings.Ignores().
+				SelectRelatedPackageIgnores(ignorereasons.DistroFixed, "CVE-2025-68973", "ROOT-OS-UBUNTU-2204-CVE-2025-68973").
+				ForPackage(pkgID)
+		})
 	})
 }
 
 // TestMatcherDpkg_RootIO_Debian exercises the same mechanism against the
-// Debian 12 namespace. Two CVEs cover the load-bearing scenarios: rootio
-// publishes fixes for postgresql-15 and jq that suppress the upstream
-// Debian disclosures via the bare-name fanout + NAK identity match.
+// Debian 12 namespace (Root IO's records in `rootio-debian` 12). Two CVEs
+// cover the load-bearing scenarios: rootio publishes fixes for postgresql-15
+// and jq that suppress the upstream Debian disclosures via the search rules'
+// bare-name search + NAK identity match.
 func TestMatcherDpkg_RootIO_Debian(t *testing.T) {
 	tests := []struct {
 		name            string

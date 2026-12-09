@@ -22,7 +22,8 @@ func MatchPackageByLanguage(store vulnerability.Provider, p pkg.Package, matcher
 	provider := result.NewProvider(store, p, matcherType)
 	pkgVersion := version.New(p.Version, pkg.VersionFormat(p))
 
-	// split once across names so a NAK under `rootio-foo` denies a disclosure under `foo`
+	// split once across names, and the searches search rules add, so a NAK under one name (e.g. Root IO's
+	// `rootio-foo`) denies a disclosure under another (`foo`)
 	applicable := result.Set{}
 	for _, name := range store.PackageSearchNames(p) {
 		searched := p

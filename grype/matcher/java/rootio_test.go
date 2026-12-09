@@ -11,7 +11,8 @@ import (
 
 // TestMatcherJava_RootIO drives rootio matching for Maven packages through
 // a DB that mixes a rootio NAK record (keyed under
-// `io.root.org.springframework:spring-core`) and the matching GHSA
+// `io.root.org.springframework:spring-core` in Root IO's
+// `rootio:java-archive` ecosystem) and the matching GHSA
 // disclosure (keyed under `org.springframework:spring-core`).
 //
 // Realistic Syft shape is critical here: Syft puts the artifactID alone in
@@ -44,7 +45,7 @@ func TestMatcherJava_RootIO(t *testing.T) {
 		matcher := NewJavaMatcher(MatcherConfig{})
 
 		// Control: vanilla upstream Spring at a vulnerable version matches the
-		// GHSA directly. No fanout, no rootio detection — just the existing
+		// GHSA directly. No search rule applies — just the existing
 		// Java matcher path.
 		t.Run("vanilla spring-core 5.3.39 matches upstream GHSA", func(t *testing.T) {
 			db.Match(t, matcher, mk("org.springframework", "5.3.39")).
@@ -58,12 +59,13 @@ func TestMatcherJava_RootIO(t *testing.T) {
 			db.Match(t, matcher, mk("org.springframework", "5.3.45")).IsEmpty()
 		})
 
-		// Rootio detection + fanout: a rootio Java pkg below the rootio fix
-		// still matches the upstream GHSA. The match only emerges if the
-		// matcher (a) detects rootio from PomGroupID, (b) fans out the search
-		// to the bare `org.springframework:spring-core` name, and (c) finds
-		// the GHSA keyed under that bare name.
-		t.Run("rootio spring-core 5.3.39 below rootio fix: GHSA via fanout", func(t *testing.T) {
+		// Search rule routing: a rootio Java pkg below the rootio fix still
+		// matches the upstream GHSA. The match only emerges if (a) the Java
+		// resolver names the package by its `io.root.`-prefixed groupID, (b) a
+		// search rule adds a search of the bare
+		// `org.springframework:spring-core` name, and (c) that search finds
+		// the GHSA keyed under it.
+		t.Run("rootio spring-core 5.3.39 below rootio fix: GHSA via upstream-name search", func(t *testing.T) {
 			db.Match(t, matcher, mk("io.root.org.springframework", "5.3.39")).
 				SelectMatch(upstreamGHSA).
 				SelectDetailByType(match.ExactDirectMatch).

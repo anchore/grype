@@ -649,6 +649,173 @@ func TestVulnerabilityProvider_SearchRewrites_KnownRules(t *testing.T) { //nolin
 	runRewrites(t, tests, KnownSearchRules()...)
 }
 
+func TestVulnerabilityProvider_SearchRewrites_KnownRootIORules(t *testing.T) { //nolint:funlen // one case per Root IO naming shape
+	ubuntu := *distro.New(distro.Ubuntu, "22.04", "")
+	alpine := *distro.New(distro.Alpine, "3.18", "")
+	wolfi := *distro.New(distro.Wolfi, "", "")
+	apk, deb := syftPkg.ApkPkg, syftPkg.DebPkg
+	py, npm, java := syftPkg.PythonPkg, syftPkg.NpmPkg, syftPkg.JavaPkg
+
+	const (
+		ubu       = "ubuntu@22.04+"
+		alp       = "alpine@3.18+"
+		rootioUbu = "rootio-ubuntu@22.04+"
+		rootioAlp = "rootio-alpine@3.18+"
+	)
+
+	// cpeOf is a search by the CPE vendor:product for p
+	cpeOf := func(vendor, product string, p pkg.Package) []vulnerability.Criteria {
+		return []vulnerability.Criteria{search.ByCPE(cpe.Must("cpe:2.3:a:"+vendor+":"+product+":*:*:*:*:*:*:*:*", "")), search.WithPackage(p)}
+	}
+
+	tests := []rewriteCase{
+		// prefixed OS packages: the package's own search is replaced by one of its name in Root IO's OS,
+		// ranked above the upstream's records, and one of its upstream name in the upstream OS
+		{
+			name:   "prefixed deb searches Root IO's OS and its upstream name",
+			search: nameSearch(searchOf("rootio-gnupg2", "2.2.27-3ubuntu2.3", ubuntu, deb)),
+			want:   []searched{ruled(rootioUbu, "rootio-gnupg2", 10), ruled(ubu, "gnupg2", 0)},
+		},
+		{
+			name:   "prefixed deb with a rootio version is not prefixed again",
+			search: nameSearch(searchOf("rootio-gnupg2", "2.2.27-3ubuntu2.4.root.io.1", ubuntu, deb)),
+			want:   []searched{ruled(rootioUbu, "rootio-gnupg2", 10), ruled(ubu, "gnupg2", 0)},
+		},
+		{
+			name:   "prefixed apk searches Root IO's OS and its upstream name",
+			search: nameSearch(searchOf("rootio-libuv", "1.44.2-r20071", alpine, apk)),
+			want:   []searched{ruled(rootioAlp, "rootio-libuv", 10), ruled(alp, "libuv", 0)},
+		},
+		{
+			name:   "prefixed deb on an OS Root IO publishes no release of searches its upstream name",
+			search: nameSearch(searchOf("rootio-gnupg2", "2.2.27-3ubuntu2.3", wolfi, deb)),
+			want:   []searched{ruled("wolfi@+", "gnupg2", 0)},
+		},
+
+		// prefixed language packages: the upstream name is searched beside the package's own, ranked with
+		// it, and the package's own name in Root IO's ecosystem, ranked above it
+		{
+			name:   "prefixed python searches its upstream name",
+			search: nameSearch(searchOf("rootio-requests", "2.31.0", py)),
+			want: []searched{base("", "rootio-requests").eco("python"), ruled("", "requests", 0).eco("python"),
+				ruled("", "rootio-requests", 10).eco("rootio:python")},
+		},
+		{
+			name:   "prefixed npm searches its upstream name",
+			search: nameSearch(searchOf("@rootio/semver", "5.7.1", npm)),
+			want: []searched{base("", "@rootio/semver").eco("npm"), ruled("", "semver", 0).eco("npm"),
+				ruled("", "@rootio/semver", 10).eco("rootio:npm")},
+		},
+		{
+			name:   "prefixed scoped npm searches its upstream scoped name",
+			search: nameSearch(searchOf("@rootio/babel__core", "7.0.0", npm)),
+			want: []searched{base("", "@rootio/babel__core").eco("npm"), ruled("", "@babel/core", 0).eco("npm"),
+				ruled("", "@rootio/babel__core", 10).eco("rootio:npm")},
+		},
+		{
+			name:   "prefixed java groupID searches its upstream group",
+			search: nameSearch(searchOf("io.root.org.springframework:spring-core", "5.3.40-root.io.1", java)),
+			want: []searched{base("", "io.root.org.springframework:spring-core").eco("java-archive"),
+				ruled("", "org.springframework:spring-core", 0).eco("java-archive"),
+				ruled("", "io.root.org.springframework:spring-core", 10).eco("rootio:java-archive")},
+		},
+		{
+			name:   "prefixed unscoped npm searches its upstream name",
+			search: nameSearch(searchOf("rootio-semver", "5.7.1", npm)),
+			want: []searched{base("", "rootio-semver").eco("npm"), ruled("", "semver", 0).eco("npm"),
+				ruled("", "rootio-semver", 10).eco("rootio:npm")},
+		},
+
+		// upstream-named with a rootio version: the prefixed name is searched in Root IO's OS or ecosystem
+		// beside it, ranked above it
+		{
+			name:   "upstream-named deb searches the prefixed name",
+			search: nameSearch(searchOf("gnupg2", "2.2.27-3ubuntu2.4.root.io.1", ubuntu, deb)),
+			want:   []searched{base(ubu, "gnupg2"), ruled(rootioUbu, "rootio-gnupg2", 10)},
+		},
+		{
+			name:   "upstream-named alpine apk with a five-digit revision searches the prefixed name",
+			search: nameSearch(searchOf("libuv", "1.44.2-r20071", alpine, apk)),
+			want:   []searched{base(alp, "libuv"), ruled(rootioAlp, "rootio-libuv", 10)},
+		},
+		{
+			name:   "upstream-named python searches the prefixed name",
+			search: nameSearch(searchOf("requests", "2.31.0+root.io.1", py)),
+			want:   []searched{base("", "requests").eco("python"), ruled("", "rootio-requests", 10).eco("rootio:python")},
+		},
+		{
+			name:   "upstream-named npm searches the prefixed name",
+			search: nameSearch(searchOf("semver", "5.7.1-root.io.1", npm)),
+			want:   []searched{base("", "semver").eco("npm"), ruled("", "@rootio/semver", 10).eco("rootio:npm")},
+		},
+		{
+			name:   "upstream-named scoped npm searches the prefixed scoped name",
+			search: nameSearch(searchOf("@babel/core", "7.0.0-root.io.1", npm)),
+			want:   []searched{base("", "@babel/core").eco("npm"), ruled("", "@rootio/babel__core", 10).eco("rootio:npm")},
+		},
+
+		// not Root IO builds
+		{
+			name:   "stock deb",
+			search: nameSearch(searchOf("gnupg2", "2.2.27-3ubuntu2.5", ubuntu, deb)),
+			want:   []searched{base(ubu, "gnupg2")},
+		},
+		{
+			name:   "stock alpine apk",
+			search: nameSearch(searchOf("libuv", "1.44.2-r1", alpine, apk)),
+			want:   []searched{base(alp, "libuv")},
+		},
+		{
+			name:   "a five-digit apk revision outside alpine",
+			search: nameSearch(searchOf("libuv", "1.44.2-r20071", wolfi, apk)),
+			want:   []searched{base("wolfi@+", "libuv")},
+		},
+		{
+			name:   "stock python",
+			search: nameSearch(searchOf("requests", "2.31.0", py)),
+			want:   []searched{base("", "requests").eco("python")},
+		},
+
+		// CPE searches: the name rules leave them be, and the CPE rules search the upstream-named CPE
+		{
+			name:   "a prefixed package's CPE search is given no name",
+			search: cpeOf("vendor", "rootio-gnupg2", searchOf("rootio-gnupg2", "2.2.27-3ubuntu2.3", ubuntu, deb)),
+			want:   []searched{base("", "cpe:vendor:rootio-gnupg2")},
+		},
+		{
+			name:   "an upstream-named package's CPE search is given no name",
+			search: cpeOf("gnupg2", "gnupg2", searchOf("gnupg2", "2.2.27-3ubuntu2.4.root.io.1", ubuntu, deb)),
+			want:   []searched{base("", "cpe:gnupg2:gnupg2")},
+		},
+		{
+			name:   "prefixed apk CPE searches the upstream CPE",
+			search: cpeOf("rootio-openssh", "rootio_openssh", searchOf("rootio-openssh", "9.3_p2-r20074", alpine, apk)),
+			want:   []searched{base("", "cpe:rootio-openssh:rootio_openssh"), ruled("", "cpe:openssh:openssh", 0)},
+		},
+		{
+			name:   "prefixed python CPE keeps the vendor's head",
+			search: cpeOf("python-rootio-requests", "rootio_requests", searchOf("rootio-requests", "2.31.0", py)),
+			want:   []searched{base("", "cpe:python-rootio-requests:rootio_requests"), ruled("", "cpe:python-requests:requests", 0)},
+		},
+		{
+			name:   "a CPE marked in the product alone is not rewritten",
+			search: cpeOf("rootio", "rootio-openssh", searchOf("rootio-openssh", "9.3_p2-r20074", alpine, apk)),
+			want:   []searched{base("", "cpe:rootio:rootio-openssh")},
+		},
+		{
+			name:   "prefixed npm CPE searches the upstream CPE",
+			search: cpeOf("@rootio/json-schema", "@rootio/json_schema", searchOf("@rootio/json-schema", "0.2.2", npm)),
+			want:   []searched{base("", "cpe:@rootio/json-schema:@rootio/json_schema"), ruled("", "cpe:json-schema:json_schema", 0)},
+		},
+		{
+			name:   "prefixed scoped npm CPE searches the upstream scoped CPE",
+			search: cpeOf("@rootio/babel__core", "@rootio/babel__core", searchOf("@rootio/babel__core", "7.0.0", npm)),
+			want:   []searched{base("", "cpe:@rootio/babel__core:@rootio/babel__core"), ruled("", "cpe:@babel/core:@babel/core", 0)},
+		},
+	}
+	runRewrites(t, tests, KnownSearchRules()...)
+}
+
 // One case per replacement a rule can make, each reached by the searched package alone.
 func TestVulnerabilityProvider_SearchRewrites_NamedOSIsExact(t *testing.T) {
 	alma := *distro.New(distro.AlmaLinux, "9", "")

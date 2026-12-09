@@ -207,9 +207,6 @@
         "platform_cpes": {
           "description": "lists Common Platform Enumeration (CPE) identifiers for affected platforms."
         },
-        "rootio": {
-          "description": "indicates that the vulnerability applies only to Root IO packages (packages with Root IO fixes).\nWhen true, standard packages will not match this vulnerability (NAK pattern)."
-        },
         "rpm_modularity": {
           "description": "indicates if the package follows RPM modularity for versioning."
         }
@@ -226,9 +223,6 @@
         },
         "architecture": {
           "type": "string"
-        },
-        "rootio": {
-          "type": "boolean"
         },
         "go_imports": {
           "items": {

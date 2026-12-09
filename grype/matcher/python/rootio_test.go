@@ -9,14 +9,16 @@ import (
 )
 
 // TestMatcherPython_RootIO drives rootio matching for PyPI packages
-// through a DB that mixes rootio NAK records and the matching GHSA
+// through a DB that mixes rootio NAK records (in Root IO's `rootio:python`
+// ecosystem) and the matching GHSA
 // disclosures keyed under the bare PyPI name.
 //
 // Two real-world packages cover the scenarios:
 //   - apache-airflow-providers-google (CVE-2023-25691 / GHSA-8g23-2q5p-8866):
 //     GHSA flags any version < 8.10.0 as vulnerable; rootio backports a fix
-//     at 8.1.0+root.io.1. Below the rootio fix the bare-name fanout finds
-//     the GHSA disclosure; at the rootio fix the NAK suppresses it.
+//     at 8.1.0+root.io.1. Below the rootio fix the upstream-name search a
+//     search rule adds finds the GHSA disclosure; at the rootio fix the NAK
+//     suppresses it.
 //   - langgraph-checkpoint (CVE-2025-64439 / GHSA-wwqv-p2pp-99h5): GHSA
 //     range < 3.0.0; rootio fix at 2.1.0+root.io.1.
 //
@@ -90,6 +92,18 @@ func TestMatcherPython_RootIO(t *testing.T) {
 			name:       "regular langgraph-checkpoint past upstream fix: no match",
 			pkgName:    "langgraph-checkpoint",
 			pkgVersion: "3.0.0",
+		},
+		{
+			// Root IO also ships its builds under the upstream name, marked by the version alone: the
+			// search rules search the prefixed name in Root IO's ecosystem for its NAK, which outranks
+			// the upstream GHSA
+			name:       "upstream-named apache-airflow-providers-google at rootio fix: NAK suppresses",
+			pkgName:    "apache-airflow-providers-google",
+			pkgVersion: "8.1.0+root.io.1",
+			expectSuppressIDs: []string{
+				"ROOT-APP-PYPI-CVE-2023-25691",
+				"CVE-2023-25691",
+			},
 		},
 		{
 			name:       "unrelated package: nothing",

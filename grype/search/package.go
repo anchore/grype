@@ -9,7 +9,7 @@ var _ vulnerability.Criteria = (*PackageCriteria)(nil)
 
 // PackageCriteria states the package a search is for without constraining results, for
 // providers that choose where to search by package (e.g. search rules). Pass the package actually
-// searched: an upstream, a rootio name or an epoch-patched version, not the cataloged package.
+// searched: an upstream, a resolver name or an epoch-patched version, not the cataloged package.
 type PackageCriteria struct {
 	Package pkg.Package
 }

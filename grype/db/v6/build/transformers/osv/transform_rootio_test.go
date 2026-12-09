@@ -26,23 +26,30 @@ import (
 // would be tedious to spell out in cmp.Diff form for every case. Each test
 // confirms: vulnerability emitted with the right CVE in aliases, exactly one
 // UnaffectedPackageHandle produced (NAK semantics), the package name
-// normalized as expected, the RootIO qualifier set, and the unaffected
+// normalized as expected in Root IO's OS or ecosystem, no
+// qualifier set (the Root IO search rules, not a qualifier, keep the records
+// to Root IO packages), and the unaffected
 // constraint uses ">=" with the rootio backport version.
 func TestRootioTransform(t *testing.T) {
 	tests := []struct {
 		name               string
 		fixturePath        string
 		expectedPkgName    string
+		expectedEcosystem  string
+		expectedOS         string // empty for a language package, which has none
 		expectedCVE        string
 		expectedFixVersion string
 	}{
 		// Expected names are the rootio-prefixed names verbatim from the OSV
-		// records; runtime fanout in db/v6/name strips the prefix when
-		// looking up upstream disclosures.
+		// records: an OS package's in Root IO's release of the upstream OS, a
+		// language package's in Root IO's ecosystem for its package type. The
+		// Root IO search rules search a Root IO build there.
 		{
 			name:               "Root IO Alpine OS package",
 			fixturePath:        "testdata/ROOT-OS-ALPINE-318-CVE-2000-0548.json",
 			expectedPkgName:    "rootio-util-linux",
+			expectedEcosystem:  "apk",
+			expectedOS:         "rootio-alpine",
 			expectedCVE:        "CVE-2000-0548",
 			expectedFixVersion: "2.38.1-r10071",
 		},
@@ -50,6 +57,7 @@ func TestRootioTransform(t *testing.T) {
 			name:               "Root IO NPM package",
 			fixturePath:        "testdata/ROOT-APP-NPM-CVE-2022-25883.json",
 			expectedPkgName:    "@rootio/semver",
+			expectedEcosystem:  "rootio:npm",
 			expectedCVE:        "CVE-2022-25883",
 			expectedFixVersion: "7.5.2-root.io.1",
 		},
@@ -58,6 +66,7 @@ func TestRootioTransform(t *testing.T) {
 			// PEP 503 normalization converts rootio_requests → rootio-requests.
 			fixturePath:        "testdata/ROOT-APP-PYPI-CVE-2025-30473.json",
 			expectedPkgName:    "rootio-requests",
+			expectedEcosystem:  "rootio:python",
 			expectedCVE:        "CVE-2025-30473",
 			expectedFixVersion: "2.31.0+root.io.1",
 		},
@@ -65,6 +74,8 @@ func TestRootioTransform(t *testing.T) {
 			name:               "Root IO Debian package",
 			fixturePath:        "testdata/ROOT-OS-DEBIAN-bookworm-CVE-2025-53014.json",
 			expectedPkgName:    "rootio-imagemagick",
+			expectedEcosystem:  "deb",
+			expectedOS:         "rootio-debian",
 			expectedCVE:        "CVE-2025-53014",
 			expectedFixVersion: "8:6.9.11.60+dfsg-1.6+deb12u3.root.io.1",
 		},
@@ -72,6 +83,8 @@ func TestRootioTransform(t *testing.T) {
 			name:               "Root IO Ubuntu package",
 			fixturePath:        "testdata/ROOT-OS-UBUNTU-2204-CVE-2025-68973.json",
 			expectedPkgName:    "rootio-gnupg2",
+			expectedEcosystem:  "deb",
+			expectedOS:         "rootio-ubuntu",
 			expectedCVE:        "CVE-2025-68973",
 			expectedFixVersion: "2.2.27-3ubuntu2.4.root.io.1",
 		},
@@ -104,14 +117,19 @@ func TestRootioTransform(t *testing.T) {
 
 			require.NotNil(tt, uph.Package)
 			require.Equal(tt, test.expectedPkgName, uph.Package.Name)
+			require.Equal(tt, test.expectedEcosystem, uph.Package.Ecosystem)
+			if test.expectedOS == "" {
+				require.Nil(tt, uph.OperatingSystem)
+			} else {
+				require.NotNil(tt, uph.OperatingSystem)
+				require.Equal(tt, test.expectedOS, uph.OperatingSystem.Name, "Root IO's OS records are kept apart from the upstream OS's")
+			}
 
 			require.NotNil(tt, uph.BlobValue)
 			require.Contains(tt, uph.BlobValue.CVEs, test.expectedCVE,
 				"rootio NAK CVEs must include the upstream CVE so the distro matcher's identity-match across name boundaries works")
 
-			require.NotNil(tt, uph.BlobValue.Qualifiers, "rootio unaffected record must carry qualifiers")
-			require.NotNil(tt, uph.BlobValue.Qualifiers.RootIO, "RootIO qualifier must be set")
-			require.True(tt, *uph.BlobValue.Qualifiers.RootIO)
+			require.Nil(tt, uph.BlobValue.Qualifiers, "only Root IO packages are searched in Root IO's ecosystems, so the record needs no qualifier")
 
 			require.Len(tt, uph.BlobValue.Ranges, 1)
 			constraint := uph.BlobValue.Ranges[0].Version.Constraint
@@ -234,8 +252,9 @@ func TestRootioPackageType(t *testing.T) {
 }
 
 // TestRootioOSFromEcosystem exercises OS metadata extraction for ROOT-OS-*
-// ecosystem strings. Production rootio data uses numeric versions
-// exclusively (Root:Debian:12, Root:Ubuntu:24.04, Root:Alpine:3.18).
+// ecosystem strings: Root IO's release of the upstream OS, at its version.
+// Production rootio data uses numeric versions exclusively (Root:Debian:12,
+// Root:Ubuntu:24.04, Root:Alpine:3.18).
 func TestRootioOSFromEcosystem(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -246,7 +265,7 @@ func TestRootioOSFromEcosystem(t *testing.T) {
 			name:      "Ubuntu numeric version",
 			ecosystem: "Root:Ubuntu:20.04",
 			want: &db.OperatingSystem{
-				Name:         "ubuntu",
+				Name:         "rootio-ubuntu",
 				MajorVersion: "20",
 				MinorVersion: "04",
 			},
@@ -255,7 +274,7 @@ func TestRootioOSFromEcosystem(t *testing.T) {
 			name:      "Alpine major.minor",
 			ecosystem: "Root:Alpine:3.18",
 			want: &db.OperatingSystem{
-				Name:         "alpine",
+				Name:         "rootio-alpine",
 				MajorVersion: "3",
 				MinorVersion: "18",
 			},
@@ -264,7 +283,7 @@ func TestRootioOSFromEcosystem(t *testing.T) {
 			name:      "Debian numeric version",
 			ecosystem: "Root:Debian:13",
 			want: &db.OperatingSystem{
-				Name:         "debian",
+				Name:         "rootio-debian",
 				MajorVersion: "13",
 			},
 		},

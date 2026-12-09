@@ -171,10 +171,9 @@ func TestPackageQualifiers_RoundTrip(t *testing.T) {
 			input: PackageQualifiers{
 				RpmModularity: asPtr("nodejs:16"),
 				PlatformCPEs:  []string{"cpe:2.3:o:redhat:enterprise_linux:8:*:*:*:*:*:*:*"},
-				RootIO:        asPtr(true),
 				Architecture:  asPtr("aarch64"),
 			},
-			wantJSON: `{"rpm_modularity":"nodejs:16","platform_cpes":["cpe:2.3:o:redhat:enterprise_linux:8:*:*:*:*:*:*:*"],"rootio":true,"architecture":"aarch64"}`,
+			wantJSON: `{"rpm_modularity":"nodejs:16","platform_cpes":["cpe:2.3:o:redhat:enterprise_linux:8:*:*:*:*:*:*:*"],"architecture":"aarch64"}`,
 		},
 	}
 

@@ -34,9 +34,14 @@ import (
 //     CVEs so the distro matcher's NAK identity-match works across name
 //     boundaries (rootio NAK on `rootio-openssl` suppresses upstream disclosure
 //     on `openssl` via the shared CVE alias).
-//   - Every emitted package handle carries `Qualifiers.RootIO=true` so the
-//     runtime rootio qualifier can apply the NAK pattern: vulnerabilities
-//     flagged rootio-only do not match non-rootio packages.
+//   - Packages keep the prefixed names Root IO ships them under. An OS record
+//     is in Root IO's release of the upstream OS (`rootio-alpine`,
+//     `rootio-debian`, `rootio-ubuntu`, at the upstream's version), with the
+//     plain package type as its ecosystem, as RapidFort's are; a language
+//     record is in Root IO's ecosystem for its package type
+//     (`rootio:<package type>`, e.g. `rootio:python`). No package's own search
+//     reads either: the Root IO search rules (see v6.KnownSearchRules) add the
+//     searches of a Root IO build that do.
 //   - ADVISORY-typed references get their refID set to the record ID.
 type rootioStrategy struct{}
 
@@ -99,7 +104,6 @@ func rootioUnaffectedPackages(vuln unmarshal.OSVVulnerability, aliases []string)
 	if len(vuln.Affected) == 0 {
 		return nil
 	}
-	rootIO := true
 	var uphs []db.UnaffectedPackageHandle
 	for _, affected := range vuln.Affected {
 		ecosystem := affected.Package.Ecosystem
@@ -119,9 +123,10 @@ func rootioUnaffectedPackages(vuln unmarshal.OSVVulnerability, aliases []string)
 			ranges = append(ranges, getGrypeUnaffectedRangesFromRange(r, defaultRangeType(r.Type))...)
 		}
 
+		os := rootioOSFromEcosystem(ecosystem)
 		uphs = append(uphs, db.UnaffectedPackageHandle{
-			Package:         rootioPackage(affected.Package, pkgType),
-			OperatingSystem: rootioOSFromEcosystem(ecosystem),
+			Package:         rootioPackage(affected.Package, pkgType, os != nil),
+			OperatingSystem: os,
 			BlobValue: &db.PackageBlob{
 				// CVEs uses the augmented alias list so the distro matcher's
 				// disclosures.Remove(naks) identity-match across name boundaries
@@ -129,9 +134,6 @@ func rootioUnaffectedPackages(vuln unmarshal.OSVVulnerability, aliases []string)
 				// via the shared CVE).
 				CVEs:   aliases,
 				Ranges: ranges,
-				Qualifiers: &db.PackageQualifiers{
-					RootIO: &rootIO,
-				},
 			},
 		})
 	}
@@ -177,19 +179,26 @@ func rootioPackageType(ecosystem string) pkg.Type {
 	return ""
 }
 
+const (
+	// rootioEcosystemPrefix scopes a language package type to Root IO's records (`rootio:python`), apart
+	// from the upstream's
+	rootioEcosystemPrefix = "rootio:"
+
+	// rootioOSPrefix names Root IO's release of an upstream OS (`rootio-ubuntu`), apart from the
+	// upstream's
+	rootioOSPrefix = "rootio-"
+)
+
 // rootioPackage builds the db.Package, leaving the rootio-prefixed name from
-// the OSV record verbatim (e.g. "rootio-util-linux", "@rootio/semver"); the
-// matcher fans out to the bare upstream name at lookup time via
-// db/v6/name.PackageNames, so without the prefix the NAK record could not
-// reach upstream disclosures keyed under the unprefixed name.
-//
-// Ecosystem is canonicalized to the grype package-type string (e.g.
-// "PyPI" → "python", "Alpine:3.18" → "apk"). Name is normalized per the
-// package type (e.g. PEP 503 for PythonPkg).
-func rootioPackage(p osvmodel.Package, pkgType pkg.Type) *db.Package {
-	ecosystem := p.Ecosystem
-	if pkgType != "" {
-		ecosystem = pkgType.String()
+// the OSV record verbatim (e.g. "rootio-util-linux", "@rootio/semver"). An OS
+// package's ecosystem is its package type (e.g. "Alpine:3.18" → "apk"), as its
+// OS keeps it apart from the upstream's; a language package's is Root IO's
+// ecosystem for its package type (e.g. "PyPI" → "rootio:python"). Name is
+// normalized per the package type (e.g. PEP 503 for PythonPkg).
+func rootioPackage(p osvmodel.Package, pkgType pkg.Type, isOS bool) *db.Package {
+	ecosystem := pkgType.String()
+	if !isOS {
+		ecosystem = rootioEcosystemPrefix + ecosystem
 	}
 	return &db.Package{
 		Ecosystem: ecosystem,
@@ -197,9 +206,10 @@ func rootioPackage(p osvmodel.Package, pkgType pkg.Type) *db.Package {
 	}
 }
 
-// rootioOSFromEcosystem extracts OS metadata for ROOT-OS-* records. Returns
-// nil for ROOT-APP-* records (ecosystem without an `<os>:<version>` tail,
-// e.g. "Root:npm").
+// rootioOSFromEcosystem extracts OS metadata for ROOT-OS-* records: Root IO's
+// release of the upstream OS (`rootio-debian`), at the upstream's version and
+// codename. Returns nil for ROOT-APP-* records (ecosystem without an
+// `<os>:<version>` tail, e.g. "Root:npm").
 //
 // Expects the raw `Root:<os>:<version>` shape from the Root IO API
 // (`Root:Debian:12`, `Root:Ubuntu:22.04`, `Root:Alpine:3.18`). Anything
@@ -235,7 +245,7 @@ func rootioOSFromEcosystem(ecosystem string) *db.OperatingSystem {
 		minor = versionFields[1]
 	}
 	return &db.OperatingSystem{
-		Name:         osName,
+		Name:         rootioOSPrefix + osName,
 		MajorVersion: major,
 		MinorVersion: minor,
 		Codename:     codename.LookupOS(osName, major, minor),

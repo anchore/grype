@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/grype/internal/ignorereasons"
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/grype/pkg"
@@ -15,8 +16,9 @@ import (
 )
 
 // TestMatcherApk_RootIO drives rootio apk matching against a DB that mixes
-// rootio NAK records, NVD CPE-keyed disclosures, and an alpine secdb fix
-// record. The fixture covers four rootio-fixed CVEs on alpine 3.18 —
+// rootio NAK records (in Root IO's `rootio-alpine` 3.18 release), NVD
+// CPE-keyed disclosures, and an alpine secdb fix record. The fixture covers
+// four rootio-fixed CVEs on alpine 3.18 —
 // libuv, nghttp2, wget, socat — three of which also have NVD CPE entries,
 // plus the existing alpine318 fixture's CVE-2024-0727 for the standard
 // secdb path.
@@ -229,6 +231,80 @@ func TestMatcherApk_RootIO(t *testing.T) {
 			db.Match(t, &matcher, p).Ignores().
 				SelectRelatedPackageIgnore(ignorereasons.DistroFixed, "CVE-2024-0727").
 				ForPackage(pkgID)
+		})
+
+		// Root IO also ships its builds under the upstream name, marked by the
+		// five-digit apk revision alone. A search rule searches the prefixed
+		// name for the NAK, which answers the NVD CPE record.
+		t.Run("upstream-named libuv at rootio fix: no match, NAK ignore only", func(t *testing.T) {
+			pkgID := pkg.ID("libuv-at-rootio-fix")
+			p := dbtest.NewPackage("libuv", "1.44.2-r20071", syftPkg.ApkPkg).
+				WithID(pkgID).
+				WithDistro(dbtest.Alpine318).
+				WithCPE("cpe:2.3:a:libuv:libuv:1.44.2:*:*:*:*:*:*:*").
+				Build()
+
+			findings := db.Match(t, &matcher, p)
+			findings.DoesNotHaveAnyVulnerabilities("CVE-2024-24806")
+			findings.Ignores().
+				SelectRelatedPackageIgnores(ignorereasons.DistroFixed,
+					"ROOT-OS-ALPINE-318-CVE-2024-24806",
+					"CVE-2024-24806").
+				ForPackage(pkgID).
+				WithRelationshipType(artifact.OwnershipByFileOverlapRelationship)
+		})
+
+		// An image reports its Alpine point release; Root IO's release of the
+		// OS is searched at it, as the upstream's is.
+		t.Run("rootio-libuv at rootio fix on a point release: no match, NAK ignore only", func(t *testing.T) {
+			pkgID := pkg.ID("rootio-libuv-on-3.18.4")
+			p := dbtest.NewPackage("rootio-libuv", "1.44.2-r20071", syftPkg.ApkPkg).
+				WithID(pkgID).
+				WithDistro(distro.New(distro.Alpine, "3.18.4", "")).
+				WithCPE("cpe:2.3:a:libuv:libuv:1.44.2:*:*:*:*:*:*:*").
+				Build()
+
+			findings := db.Match(t, &matcher, p)
+			findings.DoesNotHaveAnyVulnerabilities("CVE-2024-24806")
+			findings.Ignores().
+				SelectRelatedPackageIgnores(ignorereasons.DistroFixed,
+					"ROOT-OS-ALPINE-318-CVE-2024-24806",
+					"CVE-2024-24806").
+				ForPackage(pkgID).
+				WithRelationshipType(artifact.OwnershipByFileOverlapRelationship)
+		})
+
+		// Syft generates a prefixed package's CPEs from its prefixed name
+		// (`rootio-libuv:rootio-libuv`), which NVD has no records for. A search
+		// rule also searches the upstream-named CPE (`libuv:libuv`).
+		t.Run("rootio-libuv with prefixed CPEs below rootio fix: NVD flags it by the upstream CPE", func(t *testing.T) {
+			p := dbtest.NewPackage("rootio-libuv", "1.40.0-r0", syftPkg.ApkPkg).
+				WithDistro(dbtest.Alpine318).
+				WithCPE("cpe:2.3:a:rootio-libuv:rootio-libuv:1.40.0:*:*:*:*:*:*:*").
+				Build()
+
+			db.Match(t, &matcher, p).
+				SelectMatch("CVE-2024-24806").
+				SelectDetailByType(match.CPEMatch).
+				AsCPESearch()
+		})
+
+		t.Run("rootio-libuv with prefixed CPEs at rootio fix: no match, NAK ignore only", func(t *testing.T) {
+			pkgID := pkg.ID("rootio-libuv-prefixed-cpe-at-fix")
+			p := dbtest.NewPackage("rootio-libuv", "1.44.2-r20071", syftPkg.ApkPkg).
+				WithID(pkgID).
+				WithDistro(dbtest.Alpine318).
+				WithCPE("cpe:2.3:a:rootio-libuv:rootio-libuv:1.44.2:*:*:*:*:*:*:*").
+				Build()
+
+			findings := db.Match(t, &matcher, p)
+			findings.DoesNotHaveAnyVulnerabilities("CVE-2024-24806")
+			findings.Ignores().
+				SelectRelatedPackageIgnores(ignorereasons.DistroFixed,
+					"ROOT-OS-ALPINE-318-CVE-2024-24806",
+					"CVE-2024-24806").
+				ForPackage(pkgID).
+				WithRelationshipType(artifact.OwnershipByFileOverlapRelationship)
 		})
 
 		// Unrelated package: no cross-contamination.

@@ -9,20 +9,22 @@ import (
 )
 
 // TestMatcherJavaScript_RootIO drives rootio matching for npm packages
-// through a DB that mixes rootio NAK records and the matching GHSA
+// through a DB that mixes rootio NAK records (in Root IO's `rootio:npm`
+// ecosystem) and the matching GHSA
 // disclosures keyed under the bare npm name.
 //
 // Two real-world packages cover the scenarios:
 //   - json-schema (CVE-2021-3918 / GHSA-896r-f27r-55mw): GHSA flags any
 //     version < 0.4.0 as vulnerable; rootio backports a fix at
-//     0.2.3-root.io.1. Below the rootio fix the bare-name fanout finds
-//     the GHSA disclosure; at the rootio fix the NAK suppresses it.
+//     0.2.3-root.io.1. Below the rootio fix the bare-name search a search
+//     rule adds finds the GHSA disclosure; at the rootio fix the NAK
+//     suppresses it.
 //   - http-cache-semantics (CVE-2022-25881 / GHSA-rc47-6667-2j5j): GHSA
 //     range < 4.1.1; rootio fix at 3.8.1-root.io.1.
 //
-// Rootio's npm packages live under the @rootio/ scope. StripPrefix maps
-// `@rootio/json-schema` → `json-schema` so the language matcher finds
-// the upstream disclosure keyed under the bare name.
+// Rootio's npm packages live under the @rootio/ scope. A search rule adds a
+// search of `json-schema` for `@rootio/json-schema`, so the language matcher
+// finds the upstream disclosure keyed under the bare name.
 func TestMatcherJavaScript_RootIO(t *testing.T) {
 	tests := []struct {
 		name              string
@@ -35,8 +37,8 @@ func TestMatcherJavaScript_RootIO(t *testing.T) {
 		{
 			// @rootio/json-schema: rootio fix 0.2.3-root.io.1. At 0.2.2 the
 			// package is below the rootio backport, and GHSA flags
-			// json-schema < 0.4.0 — so the bare-name fanout surfaces the
-			// upstream GHSA disclosure.
+			// json-schema < 0.4.0 — so the bare-name search a search rule
+			// adds surfaces the upstream GHSA disclosure.
 			name:       "@rootio/json-schema below rootio fix: GHSA flags it",
 			pkgName:    "@rootio/json-schema",
 			pkgVersion: "0.2.2",
@@ -50,6 +52,18 @@ func TestMatcherJavaScript_RootIO(t *testing.T) {
 			// the NAK in place.
 			name:       "@rootio/json-schema at rootio fix: NAK suppresses",
 			pkgName:    "@rootio/json-schema",
+			pkgVersion: "0.2.3-root.io.1",
+			expectSuppressIDs: []string{
+				"ROOT-APP-NPM-CVE-2021-3918",
+				"CVE-2021-3918",
+			},
+		},
+		{
+			// Root IO also ships its builds under the upstream name, marked by the version alone: the
+			// search rules search the prefixed name in Root IO's ecosystem for its NAK, which outranks
+			// the upstream GHSA
+			name:       "upstream-named json-schema at rootio fix: NAK suppresses",
+			pkgName:    "json-schema",
 			pkgVersion: "0.2.3-root.io.1",
 			expectSuppressIDs: []string{
 				"ROOT-APP-NPM-CVE-2021-3918",

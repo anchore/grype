@@ -171,10 +171,6 @@ type PackageQualifiers struct {
 	// from the same source.
 	Architecture *string `json:"architecture,omitempty"`
 
-	// RootIO indicates that the vulnerability applies only to Root IO packages (packages with Root IO fixes).
-	// When true, standard packages will not match this vulnerability (NAK pattern).
-	RootIO *bool `json:"rootio,omitempty"`
-
 	// GoImports lists the packages and symbols within an affected Go module that contain the vulnerability
 	// (from govulndb's ecosystem_specific.imports). When set, packages carrying binary symbol evidence only
 	// match if at least one of the listed symbols is present in the binary.
