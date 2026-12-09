@@ -2,6 +2,8 @@ package nvd
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,12 +11,17 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anchore/go-logger"
+	"github.com/anchore/go-logger/adapter/discard"
+	logrusadapter "github.com/anchore/go-logger/adapter/logrus"
+	"github.com/anchore/grype/grype/db/data"
 	"github.com/anchore/grype/grype/db/internal/provider/unmarshal"
 	"github.com/anchore/grype/grype/db/internal/provider/unmarshal/nvd"
 	"github.com/anchore/grype/grype/db/provider"
 	db "github.com/anchore/grype/grype/db/v6"
 	v6 "github.com/anchore/grype/grype/db/v6"
 	"github.com/anchore/grype/grype/db/v6/build/transformers"
+	"github.com/anchore/grype/internal/log"
 )
 
 var (
@@ -3000,4 +3007,643 @@ func TestGetSSVC_deduplicatesIdenticalEntries(t *testing.T) {
 			require.Len(t, got, tt.want)
 		})
 	}
+}
+
+// affectedRows renders the CPE and package rows of a transformed entry, which is what CNA data changes.
+func affectedRows(t *testing.T, entries []data.Entry) (vuln *db.VulnerabilityHandle, cpes, pkgs []string) {
+	t.Helper()
+	require.Len(t, entries, 1)
+	re, ok := entries[0].Data.(transformers.RelatedEntries)
+	require.True(t, ok)
+	for _, r := range re.Related {
+		switch h := r.(type) {
+		case db.AffectedCPEHandle:
+			cpes = append(cpes, h.String())
+		case db.AffectedPackageHandle:
+			pkgs = append(pkgs, h.String())
+		}
+	}
+	return re.VulnerabilityHandle, cpes, pkgs
+}
+
+func transformWithCNA(t *testing.T, nvdFixture string, cna ...string) (cpes, pkgs []string) {
+	t.Helper()
+	cfg := defaultConfig()
+	if len(cna) > 0 {
+		cfg.CNA = newTestIndex(t, cna...)
+	}
+	vulns := loadFixture(t, nvdFixture)
+	require.Len(t, vulns, 1)
+	entries, err := Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+	require.NoError(t, err)
+	_, cpes, pkgs = affectedRows(t, entries)
+	return cpes, pkgs
+}
+
+// the NVD and CVE 5 inputs are unmodified records for the same CVE
+func TestTransform_withCNAIndex(t *testing.T) {
+	tests := []struct {
+		name               string
+		cve                string
+		wantCPEs           []string
+		wantPackages       []string
+		sameCPEsAsNVDAlone bool
+		// wantCPEsWithoutIndex are the NVD rows, where the index replaces them
+		wantCPEsWithoutIndex []string
+	}{
+		{
+			name: "NVD has no configurations, so the CNA's cpeApplicability gives the CPE row",
+			cve:  "CVE-2026-85091",
+			wantCPEs: []string{
+				`cpe(ranges={ >= 1.3.1.2, <= 1.3.2} (<nil>), cves=CVE-2026-85091, cpe="cpe:2.3:a:zlib:zlib:*:*:*:*:*:*:*:*", vuln=0)`,
+			},
+			// the only affected entry is a pkg:github purl
+		},
+		{
+			name: "NVD configurations win over cpeApplicability, and the CNA still adds a package row",
+			cve:  "CVE-2026-53835",
+			wantCPEs: []string{
+				`cpe(ranges={ < 2026.5.6} (fixed in 2026.5.6), cves=CVE-2026-53835, cpe="cpe:2.3:a:openclaw:openclaw:*:*:*:*:*:node.js:*:*", vuln=0)`,
+			},
+			wantPackages: []string{
+				`package(ranges={npm < 2026.5.6} (fixed in 2026.5.6), cves=CVE-2026-53835, os=0, pkg="npm/openclaw", vuln=0)`,
+			},
+			sameCPEsAsNVDAlone: true,
+		},
+		{
+			// the CNA's only match is adminer:adminer:- with no version range
+			name: "a CNA CPE match with no version range gives no CPE row",
+			cve:  "CVE-2026-34967",
+		},
+		{
+			name: "Linux kernel cpeApplicability is not used",
+			cve:  "CVE-2026-98165",
+		},
+		{
+			name: "package rows are added next to the CPE rows of an analyzed CVE",
+			cve:  "CVE-2026-59650",
+			wantCPEs: []string{
+				`cpe(ranges={ < 1.85} (fixed in 1.85), cves=CVE-2026-59650, cpe="cpe:2.3:a:bouncycastle:bc-java:*:*:*:*:*:*:*:*", vuln=0)`,
+				`cpe(ranges={ <= 2.73.11} (<nil>), cves=CVE-2026-59650, cpe="cpe:2.3:a:bouncycastle:bouncy_castle_for_java_lts:*:*:*:*:*:*:*:*", vuln=0)`,
+			},
+			wantPackages: []string{
+				`package(ranges={maven < 1.85} (fixed in 1.85), cves=CVE-2026-59650, os=0, pkg="java-archive/org.bouncycastle:bcprov-jdk18on", vuln=0)`,
+				`package(ranges={maven >= 2.73.0, < 2.73.12} (fixed in 2.73.12), cves=CVE-2026-59650, os=0, pkg="java-archive/org.bouncycastle:bcprov-lts8on", vuln=0)`,
+			},
+			sameCPEsAsNVDAlone: true,
+		},
+		{
+			name: "collectionURL with a trailing slash",
+			cve:  "CVE-2026-41608",
+			wantCPEs: []string{
+				`cpe(ranges={ < 0.24.0} (fixed in 0.24.0), cves=CVE-2026-41608, cpe="cpe:2.3:a:apache:thrift:*:*:*:*:*:*:*:*", vuln=0)`,
+			},
+			wantPackages: []string{
+				`package(ranges={pypi < 0.24.0} (fixed in 0.24.0), cves=CVE-2026-41608, os=0, pkg="python/thrift", vuln=0)`,
+			},
+			sameCPEsAsNVDAlone: true,
+		},
+		{
+			name: "collectionURL with no trailing slash",
+			cve:  "CVE-2026-66053",
+			wantCPEs: []string{
+				`cpe(ranges={ < 0.24.0} (fixed in 0.24.0), cves=CVE-2026-66053, cpe="cpe:2.3:a:apache:thrift:*:*:*:*:*:*:*:*", vuln=0)`,
+			},
+			wantPackages: []string{
+				`package(ranges={pypi < 0.24.0} (fixed in 0.24.0), cves=CVE-2026-66053, os=0, pkg="python/thrift", vuln=0)`,
+			},
+			sameCPEsAsNVDAlone: true,
+		},
+
+		// the cases below are unmodified records from the published dataset, whose `anchoreadp` container adds
+		// cpeApplicability and an affected list that replaces the CNA's
+		{
+			name: "the anchoreadp cpeApplicability wins over NVD configurations, and names other products",
+			cve:  "CVE-2026-61487",
+			wantCPEs: []string{
+				`cpe(ranges={maven < 5.19.9} (fixed in 5.19.9), {maven >= 6.0.0, < 6.2.8} (fixed in 6.2.8), cves=CVE-2026-61487, cpe="cpe:2.3:a:apache:activemq:*:*:*:*:*:maven:*:*", vuln=0)`,
+				`cpe(ranges={maven < 5.19.9} (fixed in 5.19.9), {maven >= 6.0.0, < 6.2.8} (fixed in 6.2.8), cves=CVE-2026-61487, cpe="cpe:2.3:a:apache:activemq_broker:*:*:*:*:*:maven:*:*", vuln=0)`,
+				`cpe(ranges={maven < 5.19.9} (fixed in 5.19.9), {maven >= 6.0.0, < 6.2.8} (fixed in 6.2.8), cves=CVE-2026-61487, cpe="cpe:2.3:a:org.apache.activemq:activemq-all:*:*:*:*:*:maven:*:*", vuln=0)`,
+				`cpe(ranges={maven < 5.19.9} (fixed in 5.19.9), {maven >= 6.0.0, < 6.2.8} (fixed in 6.2.8), cves=CVE-2026-61487, cpe="cpe:2.3:a:org.apache.activemq:activemq-broker:*:*:*:*:*:maven:*:*", vuln=0)`,
+				`cpe(ranges={maven < 5.19.9} (fixed in 5.19.9), {maven >= 6.0.0, < 6.2.8} (fixed in 6.2.8), cves=CVE-2026-61487, cpe="cpe:2.3:a:org.apache.activemq:apache-activemq:*:*:*:*:*:maven:*:*", vuln=0)`,
+			},
+			wantPackages: []string{
+				`package(ranges={maven < 5.19.9} (fixed in 5.19.9), {maven >= 6.0.0, < 6.2.8} (fixed in 6.2.8), cves=CVE-2026-61487, os=0, pkg="java-archive/org.apache.activemq:activemq-all", vuln=0)`,
+				`package(ranges={maven < 5.19.9} (fixed in 5.19.9), {maven >= 6.0.0, < 6.2.8} (fixed in 6.2.8), cves=CVE-2026-61487, os=0, pkg="java-archive/org.apache.activemq:activemq-broker", vuln=0)`,
+				`package(ranges={maven < 5.19.9} (fixed in 5.19.9), {maven >= 6.0.0, < 6.2.8} (fixed in 6.2.8), cves=CVE-2026-61487, os=0, pkg="java-archive/org.apache.activemq:apache-activemq", vuln=0)`,
+			},
+			wantCPEsWithoutIndex: []string{
+				`cpe(ranges={ < 5.19.9} (fixed in 5.19.9), { >= 6.0.0, < 6.2.8} (fixed in 6.2.8), cves=CVE-2026-61487, cpe="cpe:2.3:a:apache:activemq:*:*:*:*:*:*:*:*", vuln=0)`,
+				`cpe(ranges={ < 5.19.9} (fixed in 5.19.9), { >= 6.0.0, < 6.2.8} (fixed in 6.2.8), cves=CVE-2026-61487, cpe="cpe:2.3:a:apache:activemq_all:*:*:*:*:*:*:*:*", vuln=0)`,
+				`cpe(ranges={ < 5.19.9} (fixed in 5.19.9), { >= 6.0.0, < 6.2.8} (fixed in 6.2.8), cves=CVE-2026-61487, cpe="cpe:2.3:a:apache:activemq_broker:*:*:*:*:*:*:*:*", vuln=0)`,
+			},
+		},
+		{
+			// the anchoreadp entry's only match is the non-vulnerable atlassian:jira_align < 11.16.1, and the NVD record
+			// is the one NVD published, with a vulnerable jira_align >= 11.14.0, < 11.16.1
+			name: "an anchoreadp cpeApplicability with only non-vulnerable matches keeps the NVD configurations out",
+			cve:  "CVE-2025-22170",
+			wantCPEsWithoutIndex: []string{
+				`cpe(ranges={ >= 11.14.0, < 11.16.1} (fixed in 11.16.1), cves=CVE-2025-22170, cpe="cpe:2.3:a:atlassian:jira_align:*:*:*:*:*:*:*:*", vuln=0)`,
+			},
+		},
+		{
+			name: "NVD has no configurations and the CNA has no cpeApplicability, so the anchoreadp one gives the CPE rows",
+			cve:  "CVE-2026-92789",
+			wantCPEs: []string{
+				`cpe(ranges={maven <= 7.1.4} (<nil>), cves=CVE-2026-92789, cpe="cpe:2.3:a:graylog:graylog:*:*:*:*:*:maven:*:*", vuln=0)`,
+				`cpe(ranges={maven <= 7.1.4} (<nil>), cves=CVE-2026-92789, cpe="cpe:2.3:a:org.graylog2:graylog2-server:*:*:*:*:*:maven:*:*", vuln=0)`,
+			},
+			wantPackages: []string{
+				`package(ranges={maven <= 7.1.4} (<nil>), cves=CVE-2026-92789, os=0, pkg="java-archive/org.graylog2:graylog2-server", vuln=0)`,
+			},
+		},
+		{
+			// the CNA's ranges start at 12.1.2 and the anchoreadp ones at 12.1.0
+			name: "anchoreadp cpeApplicability wins over a different CNA one",
+			cve:  "CVE-2026-0229",
+			wantCPEs: []string{
+				`cpe(ranges={ >= 11.2.0, < 11.2.10} (fixed in 11.2.10), { >= 12.1.0, < 12.1.4} (fixed in 12.1.4), cves=CVE-2026-0229, cpe="cpe:2.3:o:palo_alto_networks:pan-os:*:*:*:*:*:*:*:*", vuln=0)`,
+			},
+		},
+		{
+			name: "anchoreadp purls replace CNA entries that name only a product",
+			cve:  "CVE-2026-47392",
+			wantCPEs: []string{
+				`cpe(ranges={python < 4.6.40} (fixed in 4.6.40), cves=CVE-2026-47392, cpe="cpe:2.3:a:praison:praisonai:*:*:*:*:*:python:*:*", vuln=0)`,
+				`cpe(ranges={python < 1.6.40} (fixed in 1.6.40), cves=CVE-2026-47392, cpe="cpe:2.3:a:praison:praisonaiagents:*:*:*:*:*:python:*:*", vuln=0)`,
+			},
+			wantPackages: []string{
+				`package(ranges={pypi < 4.6.40} (fixed in 4.6.40), cves=CVE-2026-47392, os=0, pkg="python/praisonai", vuln=0)`,
+				`package(ranges={pypi < 1.6.40} (fixed in 1.6.40), cves=CVE-2026-47392, os=0, pkg="python/praisonaiagents", vuln=0)`,
+			},
+		},
+		{
+			name: "anchoreadp ranges replace CNA versions written as free text",
+			cve:  "CVE-2025-7783",
+			wantPackages: []string{
+				`package(ranges={npm < 2.5.4} (fixed in 2.5.4), {npm >= 3.0.0, < 3.0.4} (fixed in 3.0.4), {npm >= 4.0.0, < 4.0.4} (fixed in 4.0.4), cves=CVE-2025-7783, os=0, pkg="npm/form-data", vuln=0)`,
+			},
+		},
+		{
+			// NVD names apache:seata with no target_sw
+			name: "anchoreadp names a different package than the CNA, and only it gets rows",
+			cve:  "CVE-2025-32897",
+			wantCPEs: []string{
+				`cpe(ranges={maven >= 2.0.0, < 2.3.0} (fixed in 2.3.0), cves=CVE-2025-32897, cpe="cpe:2.3:a:apache:seata:*:*:*:*:*:maven:*:*", vuln=0)`,
+				`cpe(ranges={maven >= 2.0.0, < 2.3.0} (fixed in 2.3.0), cves=CVE-2025-32897, cpe="cpe:2.3:a:org.apache.seata:seata-config-core:*:*:*:*:*:maven:*:*", vuln=0)`,
+			},
+			wantPackages: []string{
+				`package(ranges={maven >= 2.0.0, < 2.3.0} (fixed in 2.3.0), cves=CVE-2025-32897, os=0, pkg="java-archive/org.apache.seata:seata-config-core", vuln=0)`,
+			},
+			wantCPEsWithoutIndex: []string{
+				`cpe(ranges={ >= 2.0.0, < 2.3.0} (fixed in 2.3.0), cves=CVE-2025-32897, cpe="cpe:2.3:a:apache:seata:*:*:*:*:*:*:*:*", vuln=0)`,
+			},
+		},
+		{
+			name: "anchoreadp adds crate entries the CNA names under another product",
+			cve:  "CVE-2026-40034",
+			wantCPEs: []string{
+				`cpe(ranges={ < 0.5.21} (fixed in 0.5.21), cves=CVE-2026-40034, cpe="cpe:2.3:a:gitoxidelabs:gitoxide:*:*:*:*:*:*:*:*", vuln=0)`,
+			},
+			wantPackages: []string{
+				`package(ranges={cargo < 0.5.21} (fixed in 0.5.21), cves=CVE-2026-40034, os=0, pkg="rust-crate/gitoxide", vuln=0)`,
+				`package(ranges={cargo < 0.84.0} (fixed in 0.84.0), cves=CVE-2026-40034, os=0, pkg="rust-crate/gix", vuln=0)`,
+				`package(ranges={cargo < 0.29.0} (fixed in 0.29.0), cves=CVE-2026-40034, os=0, pkg="rust-crate/gix-submodule", vuln=0)`,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.cve, func(t *testing.T) {
+			fixture := "testdata/cna/nvd/" + tt.cve + ".json"
+			cpes, pkgs := transformWithCNA(t, fixture, tt.cve)
+			require.Equal(t, tt.wantCPEs, cpes)
+			require.Equal(t, tt.wantPackages, pkgs)
+
+			// the index is consumed by the NVD record it belongs to
+			aloneCPEs, alonePkgs := transformWithCNA(t, fixture)
+			require.Empty(t, alonePkgs, "no index means no CNA package rows")
+			switch {
+			case tt.sameCPEsAsNVDAlone:
+				require.Equal(t, aloneCPEs, cpes)
+			case tt.wantCPEsWithoutIndex != nil:
+				require.Equal(t, tt.wantCPEsWithoutIndex, aloneCPEs)
+			default:
+				require.Empty(t, aloneCPEs, "NVD has no configurations, so there are no CPE rows without the index")
+			}
+		})
+	}
+}
+
+// each container that changed the NVD record gets one modification linking the record its data came from
+func TestTransform_withCNAIndexRecordsModifications(t *testing.T) {
+	const cveRecord = "https://www.cve.org/CVERecord?id="
+	const enriched = "https://github.com/anchore/dataset-security-cve5-enriched/blob/main/data/"
+
+	tests := []struct {
+		name string
+		cve  string
+		want []db.Modification
+	}{
+		{
+			name: "a CNA package row",
+			cve:  "CVE-2026-53835",
+			want: []db.Modification{{
+				URL:     cveRecord + "CVE-2026-53835",
+				Changes: []string{"added package npm:openclaw from cna affected[]"},
+			}},
+		},
+		{
+			name: "anchoreadp CPE rows in place of NVD configurations, and anchoreadp package rows",
+			cve:  "CVE-2026-61487",
+			want: []db.Modification{{
+				URL: enriched + "2026/61/CVE-2026-61487.json",
+				Changes: []string{
+					"replaced NVD configurations with anchoreadp cpeApplicability",
+					// in the order of the affected[] entries
+					"added package java-archive:org.apache.activemq:activemq-broker from anchoreadp affected[]",
+					"added package java-archive:org.apache.activemq:activemq-all from anchoreadp affected[]",
+					"added package java-archive:org.apache.activemq:apache-activemq from anchoreadp affected[]",
+				},
+			}},
+		},
+		{
+			name: "CNA CPE rows",
+			cve:  "CVE-2026-85091",
+			want: []db.Modification{{
+				URL:     cveRecord + "CVE-2026-85091",
+				Changes: []string{"added CPE rows from cna cpeApplicability: the NVD record has no configurations"},
+			}},
+		},
+		{
+			name: "anchoreadp CPE and package rows",
+			cve:  "CVE-2026-92789",
+			want: []db.Modification{{
+				URL: enriched + "2026/92/CVE-2026-92789.json",
+				Changes: []string{
+					"added CPE rows from anchoreadp cpeApplicability: the NVD record has no configurations",
+					"added package java-archive:org.graylog2:graylog2-server from anchoreadp affected[]",
+				},
+			}},
+		},
+		{
+			name: "an anchoreadp cpeApplicability with only non-vulnerable matches replaces vulnerable NVD configurations",
+			cve:  "CVE-2025-22170",
+			want: []db.Modification{{
+				URL:     enriched + "2025/22/CVE-2025-22170.json",
+				Changes: []string{"replaced NVD configurations with anchoreadp cpeApplicability"},
+			}},
+		},
+		{
+			// both name google:chrome < 157.0.8103.38, and the anchoreadp affected[] names no package
+			name: "an anchoreadp cpeApplicability with the same vulnerable matches as NVD's records nothing",
+			cve:  "CVE-2026-121049",
+		},
+		{
+			name: "a CVE 5 record that adds no row",
+			cve:  "CVE-2026-34967",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := defaultConfig()
+			cfg.CNA = newTestIndex(t, tt.cve)
+			vulns := loadFixture(t, "testdata/cna/nvd/"+tt.cve+".json")
+			require.Len(t, vulns, 1)
+			entries, err := Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+			require.NoError(t, err)
+			vuln, _, _ := affectedRows(t, entries)
+			require.Equal(t, tt.want, vuln.BlobValue.Modifications)
+		})
+	}
+}
+
+// a CVE the anchoreadp entry suppresses gets no rows from any source, and the NVD record says why
+func TestTransform_withCNAIndexSuppressed(t *testing.T) {
+	const enriched = "https://github.com/anchore/dataset-security-cve5-enriched/blob/main/data/"
+
+	tests := []struct {
+		name string
+		cve  string
+		want []db.Modification
+	}{
+		{
+			// the anchoreadp entry and the CNA both have a vulnerable wordpress:wordpress cpeApplicability
+			name: "suppressed with vulnerable anchoreadp CPEs",
+			cve:  "CVE-2025-54352",
+			want: []db.Modification{{
+				URL:     enriched + "2025/54/CVE-2025-54352.json",
+				Changes: []string{"suppressed by anchoreadp: Not intention to change this behaviour upstream"},
+			}},
+		},
+		{
+			// the anchoreadp entry holds only the suppression, and the CNA's affected[] names no package
+			name: "suppressed with nothing else in the anchoreadp entry",
+			cve:  "CVE-2014-2649",
+			want: []db.Modification{{
+				URL:     enriched + "2014/2/CVE-2014-2649.json",
+				Changes: []string{"suppressed by anchoreadp: This does not affect the Linux Kernel"},
+			}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := defaultConfig()
+			cfg.CNA = newTestIndex(t, tt.cve)
+			vulns := loadFixture(t, "testdata/cna/nvd/"+tt.cve+".json")
+			require.Len(t, vulns, 1)
+			entries, err := Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+			require.NoError(t, err)
+			vuln, cpes, pkgs := affectedRows(t, entries)
+			require.Empty(t, cpes)
+			require.Empty(t, pkgs)
+			require.Equal(t, tt.want, vuln.BlobValue.Modifications)
+		})
+	}
+}
+
+// captureWarnings sends warn logs to a file for the rest of the test, and returns a func reading it.
+func captureWarnings(t *testing.T) func() string {
+	t.Helper()
+	// not t.TempDir: the logrus adapter never closes its file, and Windows cannot remove an open file
+	dir, err := os.MkdirTemp("", "nvd-warnings")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	logFile := filepath.Join(dir, "log.txt")
+	l, err := logrusadapter.New(logrusadapter.Config{FileLocation: logFile, Level: logger.WarnLevel})
+	require.NoError(t, err)
+	log.Set(l)
+	t.Cleanup(func() { log.Set(discard.New()) })
+	return func() string {
+		b, err := os.ReadFile(logFile)
+		require.NoError(t, err)
+		return string(b)
+	}
+}
+
+// transformCPEs transforms an NVD record, with the CVE 5 record of the same CVE in the index when withIndex is set,
+// and returns the vulnerability and its CPE rows.
+func transformCPEs(t *testing.T, cve string, withIndex bool) (*db.VulnerabilityHandle, []db.AffectedCPEHandle) {
+	t.Helper()
+	cfg := defaultConfig()
+	if withIndex {
+		cfg.CNA = newTestIndex(t, cve)
+	}
+	vulns := loadFixture(t, "testdata/cna/nvd/"+cve+".json")
+	require.Len(t, vulns, 1)
+	entries, err := Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	re, ok := entries[0].Data.(transformers.RelatedEntries)
+	require.True(t, ok)
+	var cpes []db.AffectedCPEHandle
+	for _, r := range re.Related {
+		if h, ok := r.(db.AffectedCPEHandle); ok {
+			cpes = append(cpes, h)
+		}
+	}
+	return re.VulnerabilityHandle, cpes
+}
+
+// the CVE keeps exactly its NVD CPE rows, platform qualifiers and fix dates included, when the anchoreadp vulnerable
+// matches equal NVD's, or when they differ and one of them has a bound that cannot be used
+func TestTransform_withCNAIndexKeepsNVDRows(t *testing.T) {
+	tests := []struct {
+		name string
+		cve  string
+		// wantWarning is what the one warning naming the CVE holds, or nil when no warning names it
+		wantWarning []string
+		// check is a property of the NVD rows that the anchoreadp rows lack
+		check func(t *testing.T, cpes []db.AffectedCPEHandle)
+	}{
+		{
+			// both name google:chrome < 62.0.3202.74, and only NVD's runs on chrome_os
+			name: "equal vulnerable matches keep NVD's running-on node",
+			cve:  "CVE-2017-15402",
+			check: func(t *testing.T, cpes []db.AffectedCPEHandle) {
+				require.Len(t, cpes, 1)
+				require.NotNil(t, cpes[0].BlobValue.Qualifiers)
+				require.Equal(t, []string{"cpe:2.3:o:google:chrome_os:*:*:*:*:*:*:*:*"}, cpes[0].BlobValue.Qualifiers.PlatformCPEs)
+			},
+		},
+		{
+			// anchoreadp names palo_alto_networks:globalprotect_app with build numbers in its upper bounds, and NVD
+			// enumerates paloaltonetworks:globalprotect versions
+			name: "differing vulnerable matches with an anchoreadp bound that cannot be used",
+			cve:  "CVE-2026-0295",
+			wantWarning: []string{
+				"6.3.3-h14 (6.3.3-1121)",
+				"version bound holds characters other than letters, digits and . _ + -",
+				"refused=52",
+			},
+		},
+		{
+			// both name the same five ashlar products with versionEndExcluding "12 sp2 build (1204.200)"
+			name: "equal vulnerable matches with a bound that cannot be used on both sides",
+			cve:  "CVE-2023-39943",
+			check: func(t *testing.T, cpes []db.AffectedCPEHandle) {
+				require.Len(t, cpes, 5)
+				for _, h := range cpes {
+					for _, r := range h.BlobValue.Ranges {
+						require.NotNil(t, r.Fix)
+						require.NotNil(t, r.Fix.Detail)
+						require.NotNil(t, r.Fix.Detail.Available)
+						require.NotNil(t, r.Fix.Detail.Available.Date)
+						require.Equal(t, "2025-09-04", r.Fix.Detail.Available.Date.Format("2006-01-02"), h.CPE.String())
+					}
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.cve, func(t *testing.T) {
+			warnings := captureWarnings(t)
+			vuln, cpes := transformCPEs(t, tt.cve, true)
+			_, nvdCPEs := transformCPEs(t, tt.cve, false)
+
+			require.Equal(t, nvdCPEs, cpes)
+			for _, m := range vuln.BlobValue.Modifications {
+				require.NotContains(t, m.Changes, "replaced NVD configurations with anchoreadp cpeApplicability")
+			}
+			if tt.check != nil {
+				tt.check(t, cpes)
+			}
+
+			naming := linesNaming(warnings(), tt.cve)
+			if tt.wantWarning == nil {
+				require.Empty(t, naming)
+				return
+			}
+			require.Len(t, naming, 1)
+			for _, s := range tt.wantWarning {
+				require.Contains(t, naming[0], s)
+			}
+		})
+	}
+}
+
+func linesNaming(text, cve string) []string {
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, cve) {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// with no NVD configurations to fall back on, the anchoreadp matches are used as they are, refused bounds included
+func TestTransform_withCNAIndexRefusedBoundWithoutNVDConfigurations(t *testing.T) {
+	const cve = "CVE-2026-0295"
+	warnings := captureWarnings(t)
+	cfg := defaultConfig()
+	cfg.CNA = newTestIndex(t, cve)
+	vulns := loadFixture(t, "testdata/cna/nvd/"+cve+".json")
+	require.Len(t, vulns, 1)
+	// a declared edit: the published NVD record has configurations, and none of the CVEs with a refused anchoreadp
+	// bound in the 2026-12-03 data lacks them
+	vulns[0].Configurations = nil
+
+	entries, err := Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+	require.NoError(t, err)
+	vuln, cpes, _ := affectedRows(t, entries)
+
+	require.NotEmpty(t, cpes)
+	for _, c := range cpes {
+		require.Contains(t, c, "cpe:2.3:a:palo_alto_networks:globalprotect_app:")
+	}
+	require.Contains(t, strings.Join(cpes, "\n"), "< 6.3.3-h14 (6.3.3-1121)")
+	require.Len(t, vuln.BlobValue.Modifications, 1)
+	require.Equal(t, []string{"added CPE rows from anchoreadp cpeApplicability: the NVD record has no configurations"}, vuln.BlobValue.Modifications[0].Changes)
+	require.Empty(t, linesNaming(warnings(), cve))
+}
+
+func TestTransform_withCNAIndexConsumesRecord(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.CNA = newTestIndex(t, "CVE-2026-85091", "CVE-2026-59650")
+
+	vulns := loadFixture(t, "testdata/cna/nvd/CVE-2026-85091.json")
+	_, err := Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+	require.NoError(t, err)
+
+	left := cfg.CNA.leftovers()
+	require.Len(t, left, 1)
+	require.Equal(t, "CVE-2026-59650", left[0].id)
+}
+
+// a Config with only CNA set is not the zero value, so each unset field takes its default on its own
+func TestTransformer_configWithOnlyCNA(t *testing.T) {
+	cfg := Config{CNA: newTestIndex(t, "CVE-2026-85091", "CVE-2026-59650")}
+
+	vulns := loadFixture(t, "testdata/cna/nvd/CVE-2026-85091.json")
+	var entries []data.Entry
+	require.NotPanics(t, func() {
+		var err error
+		entries, err = Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+		require.NoError(t, err)
+	})
+	require.NotEmpty(t, entries)
+
+	left := cfg.CNA.leftovers()
+	require.Len(t, left, 1)
+	require.NotPanics(t, func() {
+		require.NotEmpty(t, transformCVE5Only(Config{CNA: cfg.CNA}, left[0], inputProviderState("nvd")))
+	})
+}
+
+// a Config that is zero apart from CNA keeps the full default, which infers fix versions
+func TestTransformer_zeroConfigInfersFixVersions(t *testing.T) {
+	for name, cfg := range map[string]Config{
+		"zero config":  {},
+		"only CNA set": {CNA: newTestIndex(t, "CVE-2026-59650")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// the NVD bc-java match is bounded only by versionEndExcluding 1.85, so its fix is inferred, never stated
+			vulns := loadFixture(t, "testdata/cna/nvd/CVE-2026-59650.json")
+			entries, err := Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+			require.NoError(t, err)
+			require.Len(t, entries, 1)
+
+			fixes := map[string]string{}
+			for _, rel := range entries[0].Data.(transformers.RelatedEntries).Related {
+				if h, ok := rel.(db.AffectedCPEHandle); ok {
+					for _, r := range h.BlobValue.Ranges {
+						if r.Fix != nil {
+							fixes[r.Version.Constraint] = r.Fix.Version
+						}
+					}
+				}
+			}
+			require.Equal(t, "1.85", fixes["< 1.85"])
+		})
+	}
+}
+
+func TestTransformCVE5Only(t *testing.T) {
+	cfg := defaultConfig()
+	state := inputProviderState("nvd")
+
+	t.Run("package rows from a CVE 5 record alone", func(t *testing.T) {
+		entries := transformCVE5Only(cfg, project(loadCVE5Fixture(t, "CVE-2026-59650")), state)
+		vuln, cpes, pkgs := affectedRows(t, entries)
+
+		require.Equal(t, "CVE-2026-59650", vuln.Name)
+		require.Equal(t, "nvd", vuln.ProviderID)
+		require.Equal(t, expectedProvider("nvd"), vuln.Provider)
+		require.Equal(t, db.UnknownVulnerabilityStatus, vuln.Status)
+		require.Equal(t, timeRef(time.Date(2026, 8, 3, 0, 42, 46, 157000000, time.UTC)), vuln.PublishedDate)
+		require.Equal(t, timeRef(time.Date(2026, 8, 3, 13, 32, 53, 676000000, time.UTC)), vuln.ModifiedDate)
+		require.Empty(t, vuln.BlobValue.Severities, "CNA metrics are not used")
+		require.Equal(t, "CVE-2026-59650", vuln.BlobValue.ID)
+		require.Equal(t, []string{"bcorg"}, vuln.BlobValue.Assigners)
+		require.Contains(t, vuln.BlobValue.Description, "Bouncy Castle for Java before 1.85")
+		require.NotEmpty(t, vuln.BlobValue.References)
+		require.Equal(t, []db.Modification{{
+			URL:     "https://www.cve.org/CVERecord?id=CVE-2026-59650",
+			Changes: []string{"built from the CVE record: NVD has no record of this CVE"},
+		}}, vuln.BlobValue.Modifications)
+
+		require.Empty(t, cpes, "this record has no cpeApplicability")
+		require.Equal(t, []string{
+			`package(ranges={maven < 1.85} (fixed in 1.85), cves=CVE-2026-59650, os=0, pkg="java-archive/org.bouncycastle:bcprov-jdk18on", vuln=0)`,
+			`package(ranges={maven >= 2.73.0, < 2.73.12} (fixed in 2.73.12), cves=CVE-2026-59650, os=0, pkg="java-archive/org.bouncycastle:bcprov-lts8on", vuln=0)`,
+		}, pkgs)
+	})
+
+	t.Run("CPE rows from cpeApplicability", func(t *testing.T) {
+		_, cpes, pkgs := affectedRows(t, transformCVE5Only(cfg, project(loadCVE5Fixture(t, "CVE-2026-85091")), state))
+		require.Equal(t, []string{
+			`cpe(ranges={ >= 1.3.1.2, <= 1.3.2} (<nil>), cves=CVE-2026-85091, cpe="cpe:2.3:a:zlib:zlib:*:*:*:*:*:*:*:*", vuln=0)`,
+		}, cpes)
+		require.Empty(t, pkgs)
+	})
+
+	t.Run("anchoreadp cpeApplicability and affected list from a published record", func(t *testing.T) {
+		p, ok := newTestIndex(t, "CVE-2026-92789").take("CVE-2026-92789")
+		require.True(t, ok)
+		_, cpes, pkgs := affectedRows(t, transformCVE5Only(cfg, p, state))
+		require.Equal(t, []string{
+			`cpe(ranges={maven <= 7.1.4} (<nil>), cves=CVE-2026-92789, cpe="cpe:2.3:a:graylog:graylog:*:*:*:*:*:maven:*:*", vuln=0)`,
+			`cpe(ranges={maven <= 7.1.4} (<nil>), cves=CVE-2026-92789, cpe="cpe:2.3:a:org.graylog2:graylog2-server:*:*:*:*:*:maven:*:*", vuln=0)`,
+		}, cpes)
+		require.Equal(t, []string{
+			`package(ranges={maven <= 7.1.4} (<nil>), cves=CVE-2026-92789, os=0, pkg="java-archive/org.graylog2:graylog2-server", vuln=0)`,
+		}, pkgs)
+	})
+
+	t.Run("Linux kernel cpeApplicability alone yields no entry", func(t *testing.T) {
+		require.Empty(t, transformCVE5Only(cfg, project(loadCVE5Fixture(t, "CVE-2026-31391")), state))
+	})
+
+	t.Run("a record the anchoreadp entry suppresses yields no entry", func(t *testing.T) {
+		p, ok := newTestIndex(t, "CVE-2025-54352").take("CVE-2025-54352")
+		require.True(t, ok)
+		require.Empty(t, transformCVE5Only(cfg, p, state))
+	})
+
+	t.Run("a record with no usable entries yields no entry", func(t *testing.T) {
+		require.Empty(t, transformCVE5Only(cfg, project(loadCVE5Fixture(t, "CVE-2026-13500")), state))
+		require.Empty(t, transformCVE5Only(cfg, project(loadCVE5Fixture(t, "CVE-2026-25904")), state), "the only item has no bound")
+	})
 }
