@@ -1059,3 +1059,67 @@ func Test_nakConstraint(t *testing.T) {
 		})
 	}
 }
+
+// a distro without the origin drop rule (e.g. alpine) still gives a subpackage the origin's matches,
+// fixes and NAKs
+func TestMatcherApk_OriginRecordsReachSubpackage(t *testing.T) {
+	const x86 = "x86_64"
+
+	t.Run("match", func(t *testing.T) {
+		dbtest.DBs(t, "alpine318").
+			SelectOnly("3.18/CVE-2024-0727").
+			Run(func(t *testing.T, db *dbtest.DB) {
+				p := dbtest.NewPackage("libssl3", "3.1.4-r0", syftPkg.ApkPkg).
+					WithDistro(dbtest.Alpine318).
+					WithArchitecture(x86).
+					WithUpstream("openssl", "").
+					Build()
+
+				db.Match(t, &Matcher{}, p).
+					SelectMatch("CVE-2024-0727").
+					SelectDetailByType(match.ExactIndirectMatch).
+					AsDistroSearch()
+			})
+	})
+
+	t.Run("fix", func(t *testing.T) {
+		dbtest.DBs(t, "alpine318").
+			SelectOnly("3.18/CVE-2024-0727").
+			Run(func(t *testing.T, db *dbtest.DB) {
+				pkgID := pkg.ID("libssl3-fixed")
+				p := dbtest.NewPackage("libssl3", "3.1.4-r5", syftPkg.ApkPkg).
+					WithID(pkgID).
+					WithDistro(dbtest.Alpine318).
+					WithArchitecture(x86).
+					WithUpstream("openssl", "3.1.4-r5").
+					Build()
+
+				db.Match(t, &Matcher{}, p).Ignores().
+					SelectRelatedPackageIgnore(ignorereasons.DistroFixed, "CVE-2024-0727").
+					ForPackage(pkgID).
+					WithRelationshipType(artifact.OwnershipByFileOverlapRelationship)
+			})
+	})
+
+	t.Run("nak", func(t *testing.T) {
+		dbtest.DBs(t, "alpine318").
+			SelectOnly("3.18/CVE-2019-6470").
+			Run(func(t *testing.T, db *dbtest.DB) {
+				pkgID := pkg.ID("bind-tools-pkg")
+				p := dbtest.NewPackage("bind-tools", "9.16.0-r0", syftPkg.ApkPkg).
+					WithID(pkgID).
+					WithDistro(dbtest.Alpine318).
+					WithArchitecture(x86).
+					WithUpstream("bind", "").
+					Build()
+
+				ignores := db.Match(t, &Matcher{}, p).Ignores()
+				ignores.SelectRelatedPackageIgnore(ignorereasons.DistroNAK, "CVE-2019-6470").
+					ForPackage(pkgID).
+					WithRelationshipType(artifact.OwnershipByFileOverlapRelationship)
+				ignores.SelectRelatedPackageIgnore(ignorereasons.DistroFixed, "CVE-2019-6470").
+					ForPackage(pkgID).
+					WithRelationshipType(artifact.OwnershipByFileOverlapRelationship)
+			})
+	})
+}

@@ -131,7 +131,7 @@ func TestWriter_ChainguardOSVRulesOnlyWithCGARows(t *testing.T) {
 }
 
 // With OSV rows the apk matcher reports only the OSV rows, under the rolling namespace; without them, the secdb rows.
-func TestWriter_ChainguardOSVApkMatcher(t *testing.T) {
+func TestWriter_ChainguardOSVRowsReplaceSecdbForMatching(t *testing.T) {
 	p := pkg.Package{
 		ID:      pkg.ID("foo"),
 		Name:    "foo",

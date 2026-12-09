@@ -55,7 +55,7 @@ func buildOne(t *testing.T, b *dbtest.Builder) *dbtest.DB {
 }
 
 // The rows at label "rolling" are identical whether or not the build holds the OSV records.
-func TestChainguardOSVSwitch_Req1_RollingRowsIdenticalWithAndWithoutOSV(t *testing.T) {
+func TestChainguardOSVBuild_RollingRowsUnchangedByOSVRows(t *testing.T) {
 	withOSV := buildOne(t, dbtest.DBs(t, switchFixture))
 	secdbOnly := buildOne(t, dbtest.DBs(t, switchFixture).SelectOnly(secdbIdentifiers(t)...))
 
@@ -80,7 +80,7 @@ func TestChainguardOSVSwitch_Req1_RollingRowsIdenticalWithAndWithoutOSV(t *testi
 }
 
 // One ungated override per distro, pinned to "rolling"; label "cga" holds Chainguard OSV rows only.
-func TestChainguardOSVSwitch_Req1_OverridesPinnedAndOSVLabelHoldsOnlyChainguardOSV(t *testing.T) {
+func TestChainguardOSVBuild_OverridesPinRollingAndCGALabelHoldsOnlyOSVRows(t *testing.T) {
 	t.Run("secdb and OSV records", func(t *testing.T) {
 		d := buildOne(t, dbtest.DBs(t, switchFixture))
 		osvRows := dbtest.AssertChainguardOSVLayout(t, d)
@@ -115,7 +115,7 @@ func (r *recordingT) Fatalf(format string, args ...any) { r.Errorf(format, args.
 func (r *recordingT) FailNow()                          {}
 
 // Negative control: the layout check rejects wolfi-provider rows at wolfi@cga.
-func TestChainguardOSVSwitch_Req1_LayoutAssertionRejectsOtherProvidersAtOSVLabel(t *testing.T) {
+func TestChainguardOSVBuild_LayoutCheckRejectsOtherProvidersAtCGALabel(t *testing.T) {
 	d := buildOne(t, dbtest.DBs(t, switchFixture+"-misrouted"))
 	rt := &recordingT{T: t}
 	osvRows := dbtest.AssertChainguardOSVLayout(rt, d)
