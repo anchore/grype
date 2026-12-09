@@ -7,6 +7,7 @@ import (
 	"github.com/facebookincubator/nvdtools/wfn"
 	"github.com/scylladb/go-set/strset"
 
+	"github.com/anchore/grype/grype/internal/pkgtype"
 	"github.com/anchore/grype/grype/pkg"
 	"github.com/anchore/grype/grype/search"
 	"github.com/anchore/grype/grype/vulnerability"
@@ -27,7 +28,7 @@ func OnlyVulnerableTargets(p pkg.Package) vulnerability.Criteria {
 // Determines if a vulnerability is an accurate match using the vulnerability's cpes' target software
 func isVulnerableTarget(p pkg.Package, vuln vulnerability.Vulnerability) (bool, string) {
 	// Exclude OS package types from this logic, since they could be embedding any type of ecosystem package
-	if pkg.IsOSPackage(&p) {
+	if pkgtype.IsOS(p.Type) {
 		return true, ""
 	}
 

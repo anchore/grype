@@ -1873,13 +1873,10 @@ func Test_distroFeedIsComprehensive(t *testing.T) {
 }
 
 func TestIsOSPackage(t *testing.T) {
-	assert.False(t, IsOSPackage(nil))
-	for _, osType := range []syftPkg.Type{syftPkg.DebPkg, syftPkg.RpmPkg, syftPkg.PortagePkg, syftPkg.AlpmPkg, syftPkg.ApkPkg, syftPkg.KbPkg} {
-		assert.True(t, IsOSPackage(&Package{Type: osType}), "expected %s to be OS package", osType)
-	}
-	for _, nonOSType := range []syftPkg.Type{syftPkg.PythonPkg, syftPkg.GoModulePkg, syftPkg.BinaryPkg, syftPkg.NpmPkg} {
-		assert.False(t, IsOSPackage(&Package{Type: nonOSType}), "expected %s not to be OS package", nonOSType)
-	}
+	// the type list is covered by grype/internal/pkgtype; this checks the wrapper
+	assert.False(t, isOSPackage(nil))
+	assert.True(t, isOSPackage(&Package{Type: syftPkg.DebPkg}))
+	assert.False(t, isOSPackage(&Package{Type: syftPkg.PythonPkg}))
 }
 
 func testLocationSet(paths ...string) file.LocationSet {

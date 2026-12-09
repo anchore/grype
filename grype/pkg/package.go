@@ -10,6 +10,7 @@ import (
 	"github.com/bmatcuk/doublestar/v4"
 
 	"github.com/anchore/grype/grype/distro"
+	"github.com/anchore/grype/grype/internal/pkgtype"
 	"github.com/anchore/grype/grype/internal/rootio"
 	"github.com/anchore/grype/internal/log"
 	"github.com/anchore/grype/internal/stringutil"
@@ -253,7 +254,7 @@ func excludePackage(p *Package, parent *Package) bool {
 	// for distros that have a comprehensive feed. That is, distros that list
 	// vulnerabilities that aren't fixed. Otherwise, the child package might
 	// be needed for matching.
-	if distroFeedIsComprehensive(parent.Distro) && IsOSPackage(parent) && !IsOSPackage(p) {
+	if distroFeedIsComprehensive(parent.Distro) && isOSPackage(parent) && !isOSPackage(p) {
 		return true
 	}
 
@@ -331,7 +332,7 @@ var globsForbiddenFromBeingOwned = []string{
 
 func recreateOwnershipByFileOverlap(pkgs []*Package, ownedLocations map[string][]*Package) {
 	for _, p := range pkgs {
-		pIsOS := IsOSPackage(p)
+		pIsOS := isOSPackage(p)
 		for _, loc := range p.Locations.ToUnorderedSlice() {
 			if loc.RealPath == "" {
 				continue
@@ -345,7 +346,7 @@ func recreateOwnershipByFileOverlap(pkgs []*Package, ownedLocations map[string][
 				continue
 			}
 			for _, ownerPackage := range contained {
-				if ownerPackage == p || (pIsOS && IsOSPackage(ownerPackage)) {
+				if ownerPackage == p || (pIsOS && isOSPackage(ownerPackage)) {
 					continue
 				}
 				if p.RelatedPackages == nil {
@@ -373,17 +374,9 @@ func isForbiddenOwnershipPath(path string) bool {
 	return false
 }
 
-// IsOSPackage reports whether p is an operating-system package managed by a distro package manager.
-func IsOSPackage(p *Package) bool {
-	if p == nil {
-		return false
-	}
-	switch p.Type {
-	case syftPkg.DebPkg, syftPkg.RpmPkg, syftPkg.PortagePkg, syftPkg.AlpmPkg, syftPkg.ApkPkg, syftPkg.KbPkg:
-		return true
-	default:
-		return false
-	}
+// isOSPackage reports whether p is an operating-system package managed by a distro package manager.
+func isOSPackage(p *Package) bool {
+	return p != nil && pkgtype.IsOS(p.Type)
 }
 
 func dataFromPkg(p syftPkg.Package) (any, []UpstreamPackage) {
