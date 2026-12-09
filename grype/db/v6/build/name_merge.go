@@ -3,12 +3,14 @@ package v6
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/scylladb/go-set/strset"
 
 	db "github.com/anchore/grype/grype/db/v6"
 	"github.com/anchore/grype/grype/db/v6/build/transformers"
+	"github.com/anchore/grype/internal/cvss"
 	"github.com/anchore/grype/internal/log"
 )
 
@@ -184,14 +186,46 @@ func (m *nameMerger) reconcile() []transformers.RelatedEntries {
 	return out
 }
 
-// sortSeverities makes the shown severity (Severities[0]) independent of arrival order. References
-// are left in arrival order: the first is shown as the data source, and sorting would put e.g. Red Hat
-// errata ahead of the NVD page.
+// sortSeverities picks the shown severity (Severities[0]) for a merged handle: the newest CVSS
+// version first, and within one version the highest base score. Non-CVSS severities and vectors that
+// do not parse go last. Remaining ties fall back to severityKey so the order does not depend on
+// arrival order. References are left in arrival order: the first is shown as the data source, and
+// sorting would put e.g. Red Hat errata ahead of the NVD page.
 func sortSeverities(blob *db.VulnerabilityBlob) {
-	if blob == nil {
+	if blob == nil || len(blob.Severities) < 2 {
 		return
 	}
-	sort.SliceStable(blob.Severities, func(i, j int) bool {
-		return severityKey(blob.Severities[i]) < severityKey(blob.Severities[j])
+	type ranked struct {
+		sev     db.Severity
+		version float64
+		score   float64
+		key     string
+	}
+	rs := make([]ranked, len(blob.Severities))
+	for i, sev := range blob.Severities {
+		rs[i] = ranked{sev: sev, version: -1, score: -1, key: severityKey(sev)}
+		c, ok := sev.Value.(db.CVSSSeverity)
+		if !ok {
+			continue
+		}
+		if v, err := strconv.ParseFloat(c.Version, 64); err == nil {
+			rs[i].version = v
+		}
+		if m, err := cvss.ParseMetricsFromVector(c.Vector); err == nil && m != nil {
+			rs[i].score = m.BaseScore
+		}
+	}
+	sort.SliceStable(rs, func(i, j int) bool {
+		a, b := rs[i], rs[j]
+		if a.version != b.version {
+			return a.version > b.version
+		}
+		if a.score != b.score {
+			return a.score > b.score
+		}
+		return a.key < b.key
 	})
+	for i := range rs {
+		blob.Severities[i] = rs[i].sev
+	}
 }

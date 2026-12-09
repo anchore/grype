@@ -138,9 +138,11 @@ func TestNameMerger_SeverityOrderIsArrivalOrderIndependent(t *testing.T) {
 	require.Equal(t, merge(critical, low), merge(low, critical))
 }
 
-// Some CGAs carry a CVSS 3.1 vector only, others 3.1 plus 4.0; the 3.1 vector must stay first.
-func TestNameMerger_SeveritySortKeepsOlderCVSSVersionFirst(t *testing.T) {
+// Some CGAs carry a CVSS 3.1 vector only, others 3.1 plus 4.0; the newest version is shown, whatever
+// its score and whatever order the records arrive in.
+func TestNameMerger_SeveritySortPutsNewestCVSSVersionFirst(t *testing.T) {
 	now := time.Now().UTC()
+	// 3.1 scores 8.8 (high); 4.0 scores lower, so a score-first sort would get this wrong
 	v31 := db.Severity{Scheme: db.SeveritySchemeCVSS, Value: db.CVSSSeverity{Vector: "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H", Version: "3.1"}}
 	v40 := db.Severity{Scheme: db.SeveritySchemeCVSS, Value: db.CVSSSeverity{Vector: "CVSS:4.0/AV:N/AC:H/AT:N/PR:H/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N", Version: "4.0"}}
 
@@ -151,7 +153,26 @@ func TestNameMerger_SeveritySortKeepsOlderCVSSVersionFirst(t *testing.T) {
 		m := newNameMerger()
 		m.hold(mergeableEntry("CVE-2026-40217", "chainguard", "CGA-aaa", now, now, nil, nil, records[0]))
 		m.hold(mergeableEntry("CVE-2026-40217", "chainguard", "CGA-bbb", now, now, nil, nil, records[1]))
-		require.Equal(t, []db.Severity{v31, v40}, m.reconcile()[0].VulnerabilityHandle.BlobValue.Severities)
+		require.Equal(t, []db.Severity{v40, v31}, m.reconcile()[0].VulnerabilityHandle.BlobValue.Severities)
+	}
+}
+
+// Within one CVSS version the most severe vector is shown, in either arrival order.
+func TestNameMerger_SeveritySortPutsMostSevereFirstWithinVersion(t *testing.T) {
+	now := time.Now().UTC()
+	medium := db.Severity{Scheme: db.SeveritySchemeCVSS, Value: db.CVSSSeverity{Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L", Version: "3.1"}}   // 5.3
+	critical := db.Severity{Scheme: db.SeveritySchemeCVSS, Value: db.CVSSSeverity{Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", Version: "3.1"}} // 9.8
+	low40 := db.Severity{Scheme: db.SeveritySchemeCVSS, Value: db.CVSSSeverity{Vector: "CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:A/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N", Version: "4.0"}}
+	high40 := db.Severity{Scheme: db.SeveritySchemeCVSS, Value: db.CVSSSeverity{Vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N", Version: "4.0"}}
+
+	for _, records := range [][][]db.Severity{
+		{{medium, low40}, {critical, high40}},
+		{{critical, high40}, {medium, low40}},
+	} {
+		m := newNameMerger()
+		m.hold(mergeableEntry("CVE-2026-1", "chainguard", "CGA-aaa", now, now, nil, nil, records[0]))
+		m.hold(mergeableEntry("CVE-2026-1", "chainguard", "CGA-bbb", now, now, nil, nil, records[1]))
+		require.Equal(t, []db.Severity{high40, low40, critical, medium}, m.reconcile()[0].VulnerabilityHandle.BlobValue.Severities)
 	}
 }
 
