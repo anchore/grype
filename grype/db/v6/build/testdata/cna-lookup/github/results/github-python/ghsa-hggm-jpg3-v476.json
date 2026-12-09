@@ -1,0 +1,89 @@
+{
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json",
+  "identifier": "github:python/ghsa-hggm-jpg3-v476",
+  "item": {
+    "Vulnerability": {},
+    "Advisory": {
+      "Classification": "GENERAL",
+      "Severity": "High",
+      "CVSS": {
+        "version": "3.1",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+        "base_metrics": {
+          "base_score": 5.9,
+          "exploitability_score": 2.2,
+          "impact_score": 3.6,
+          "base_severity": "Medium"
+        },
+        "status": "N/A"
+      },
+      "cvss_severities": [
+        {
+          "version": "3.1",
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        {
+          "version": "4.0",
+          "vector": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"
+        }
+      ],
+      "FixedIn": [
+        {
+          "name": "cryptography",
+          "identifier": "3.2",
+          "ecosystem": "python",
+          "namespace": "github:python",
+          "range": "< 3.2",
+          "available": {
+            "date": "2020-10-28",
+            "kind": "first-observed"
+          }
+        }
+      ],
+      "Summary": "RSA decryption vulnerable to Bleichenbacher timing vulnerability",
+      "url": "https://github.com/advisories/GHSA-hggm-jpg3-v476",
+      "CVE": [
+        "CVE-2020-25659"
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2020-25659"
+        ]
+      },
+      "ghsaId": "GHSA-hggm-jpg3-v476",
+      "published": "2020-10-27T20:33:13Z",
+      "updated": "2024-11-18T16:26:10Z",
+      "withdrawn": null,
+      "references": [
+        {
+          "url": "https://github.com/pyca/cryptography/security/advisories/GHSA-hggm-jpg3-v476"
+        },
+        {
+          "url": "https://github.com/pyca/cryptography/commit/58494b41d6ecb0f56b7c5f05d5f5e3ca0320d494"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2020-25659"
+        },
+        {
+          "url": "https://www.oracle.com/security-alerts/cpuapr2022.html"
+        },
+        {
+          "url": "https://www.oracle.com/security-alerts/cpujul2022.html"
+        },
+        {
+          "url": "https://github.com/pyca/cryptography/pull/5507"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-hggm-jpg3-v476"
+        },
+        {
+          "url": "https://github.com/pypa/advisory-database/tree/main/vulns/cryptography/PYSEC-2021-62.yaml"
+        },
+        {
+          "url": "https://pypi.org/project/cryptography"
+        }
+      ],
+      "namespace": "github:python"
+    }
+  }
+}
