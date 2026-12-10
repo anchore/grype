@@ -125,7 +125,6 @@ func FromPackages(syftPkgs []syftPkg.Package, relationships []artifact.Relations
 	enhancers = append([]Enhancer{applyDistroOverride(config.Distro.Override)}, enhancers...)
 
 	pkgByID := make(map[ID]*Package)
-	ownedLocations := map[string][]*Package{}
 
 	for _, p := range syftPkgs {
 		if len(p.CPEs) == 0 {
@@ -149,13 +148,6 @@ func FromPackages(syftPkgs []syftPkg.Package, relationships []artifact.Relations
 
 		pkgByID[grypePkg.ID] = &grypePkg
 		pkgs = append(pkgs, &grypePkg)
-
-		// track all owned locations
-		if owner, ok := p.Metadata.(FileOwner); ok {
-			for _, loc := range owner.OwnedFiles() {
-				ownedLocations[loc] = append(ownedLocations[loc], &grypePkg)
-			}
-		}
 	}
 
 	hasOverlapRelationships := false
@@ -185,8 +177,8 @@ func FromPackages(syftPkgs []syftPkg.Package, relationships []artifact.Relations
 	}
 
 	// recreate overlap-by-file-ownership based on owned files for SBOMs without these relationships
-	if !hasOverlapRelationships && len(ownedLocations) > 0 {
-		recreateOwnershipByFileOverlap(pkgs, ownedLocations)
+	if !hasOverlapRelationships {
+		recreateOwnershipByFileOverlap(syftPkgs, pkgs)
 	}
 
 	return pkgs
@@ -330,23 +322,44 @@ var globsForbiddenFromBeingOwned = []string{
 	"**/usr/share/doc/**/copyright",
 }
 
-func recreateOwnershipByFileOverlap(pkgs []*Package, ownedLocations map[string][]*Package) {
+// ownedLocationsByPath maps each file path to the packages that own it, leaving out forbidden paths.
+// syftPkgs and pkgs must be parallel: pkgs[i] is the grype package made from syftPkgs[i].
+func ownedLocationsByPath(syftPkgs []syftPkg.Package, pkgs []*Package) map[string][]*Package {
+	ownedLocations := map[string][]*Package{}
+	for i, sp := range syftPkgs {
+		owner, ok := sp.Metadata.(FileOwner)
+		if !ok {
+			continue
+		}
+		for _, loc := range owner.OwnedFiles() {
+			if isForbiddenOwnershipPath(loc) {
+				continue
+			}
+			ownedLocations[loc] = append(ownedLocations[loc], pkgs[i])
+		}
+	}
+	return ownedLocations
+}
+
+// recreateOwnershipByFileOverlap links each non-OS package to the packages that own one of its locations.
+// syftPkgs and pkgs must be parallel: pkgs[i] is the grype package made from syftPkgs[i].
+func recreateOwnershipByFileOverlap(syftPkgs []syftPkg.Package, pkgs []*Package) {
+	ownedLocations := ownedLocationsByPath(syftPkgs, pkgs)
+	if len(ownedLocations) == 0 {
+		return
+	}
+
 	for _, p := range pkgs {
-		pIsOS := isOSPackage(p)
+		// overlap suppression applies only to non-OS packages owned by another package
+		if isOSPackage(p) {
+			continue
+		}
 		for _, loc := range p.Locations.ToUnorderedSlice() {
 			if loc.RealPath == "" {
 				continue
 			}
-			contained, ok := ownedLocations[loc.RealPath]
-			if !ok {
-				continue
-			}
-			if isForbiddenOwnershipPath(loc.RealPath) {
-				delete(ownedLocations, loc.RealPath)
-				continue
-			}
-			for _, ownerPackage := range contained {
-				if ownerPackage == p || (pIsOS && isOSPackage(ownerPackage)) {
+			for _, ownerPackage := range ownedLocations[loc.RealPath] {
+				if ownerPackage == p {
 					continue
 				}
 				if p.RelatedPackages == nil {
