@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bmatcuk/doublestar/v4"
+
 	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/grype/internal/rootio"
 	"github.com/anchore/grype/internal/log"
@@ -122,7 +124,6 @@ func FromPackages(syftPkgs []syftPkg.Package, relationships []artifact.Relations
 	enhancers = append([]Enhancer{applyDistroOverride(config.Distro.Override)}, enhancers...)
 
 	pkgByID := make(map[ID]*Package)
-	ownedLocations := map[string][]*Package{}
 
 	for _, p := range syftPkgs {
 		if len(p.CPEs) == 0 {
@@ -146,13 +147,6 @@ func FromPackages(syftPkgs []syftPkg.Package, relationships []artifact.Relations
 
 		pkgByID[grypePkg.ID] = &grypePkg
 		pkgs = append(pkgs, &grypePkg)
-
-		// track all owned locations
-		if owner, ok := p.Metadata.(FileOwner); ok {
-			for _, loc := range owner.OwnedFiles() {
-				ownedLocations[loc] = append(ownedLocations[loc], &grypePkg)
-			}
-		}
 	}
 
 	hasOverlapRelationships := false
@@ -177,27 +171,17 @@ func FromPackages(syftPkgs []syftPkg.Package, relationships []artifact.Relations
 		// not all SBOMs include this relationship, we want to recreate this if it's missing
 		if r.Type == artifact.OwnershipByFileOverlapRelationship {
 			hasOverlapRelationships = true
+			// overlap suppression applies only to non-OS packages; an OS package's findings come from its own distro record
+			if isOSPackage(fromPkg) {
+				continue
+			}
 		}
 		fromPkg.RelatedPackages[r.Type] = append(fromPkg.RelatedPackages[r.Type], toPkg)
 	}
 
 	// recreate overlap-by-file-ownership based on owned files for SBOMs without these relationships
-	if !hasOverlapRelationships && len(ownedLocations) > 0 {
-		for _, p := range pkgs {
-			for _, loc := range p.Locations.ToUnorderedSlice() {
-				if contained, ok := ownedLocations[loc.RealPath]; ok {
-					for _, ownerPackage := range contained {
-						if ownerPackage == p {
-							continue
-						}
-						if p.RelatedPackages == nil {
-							p.RelatedPackages = map[artifact.RelationshipType][]*Package{}
-						}
-						p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship] = append(p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], ownerPackage)
-					}
-				}
-			}
-		}
+	if !hasOverlapRelationships {
+		recreateOwnershipByFileOverlap(syftPkgs, pkgs)
 	}
 
 	return pkgs
@@ -322,7 +306,95 @@ var comprehensiveDistros = []distro.Type{
 	distro.Ubuntu,
 }
 
+// altRpmDBGlob matches RPM DB locations introduced in Fedora 36+.
+// Kept aligned with Syft's internal/relationship/by_file_ownership.go.
+const altRpmDBGlob = "**/rpm/{Packages,Packages.db,rpmdb.sqlite}"
+
+// globsForbiddenFromBeingOwned lists paths that must not establish file-ownership overlap
+// relationships (OS package databases and shared Debian copyright docs).
+// Based on Syft's internal/relationship/by_file_ownership.go, intentionally broader
+// where noted to cover additional OS metadata paths in Grype's overlap synthesis.
+var globsForbiddenFromBeingOwned = []string{
+	syftPkg.AlpmDBGlob,
+	syftPkg.ApkDBGlob,
+	// Intentionally broader than syft v1.57.2's syftPkg.DpkgDBGlob ("**/var/lib/dpkg/{status,status.d/**}")
+	// to also exclude /var/lib/dpkg/info/** metadata files.
+	"**/var/lib/dpkg/**",
+	syftPkg.RpmDBGlob,
+	altRpmDBGlob,
+	"**/usr/share/doc/**/copyright",
+}
+
+// ownedLocationsByPath maps each file path to the packages that own it, leaving out forbidden paths.
+// syftPkgs and pkgs must be parallel: pkgs[i] is the grype package made from syftPkgs[i].
+func ownedLocationsByPath(syftPkgs []syftPkg.Package, pkgs []*Package) map[string][]*Package {
+	ownedLocations := map[string][]*Package{}
+	for i, sp := range syftPkgs {
+		owner, ok := sp.Metadata.(FileOwner)
+		if !ok {
+			continue
+		}
+		for _, loc := range owner.OwnedFiles() {
+			if isForbiddenOwnershipPath(loc) {
+				continue
+			}
+			ownedLocations[loc] = append(ownedLocations[loc], pkgs[i])
+		}
+	}
+	return ownedLocations
+}
+
+// recreateOwnershipByFileOverlap links each non-OS package to the packages that own one of its locations.
+// syftPkgs and pkgs must be parallel: pkgs[i] is the grype package made from syftPkgs[i].
+func recreateOwnershipByFileOverlap(syftPkgs []syftPkg.Package, pkgs []*Package) {
+	ownedLocations := ownedLocationsByPath(syftPkgs, pkgs)
+	if len(ownedLocations) == 0 {
+		return
+	}
+
+	for _, p := range pkgs {
+		// overlap suppression applies only to non-OS packages owned by another package
+		if isOSPackage(p) {
+			continue
+		}
+		for _, loc := range p.Locations.ToUnorderedSlice() {
+			if loc.RealPath == "" {
+				continue
+			}
+			for _, ownerPackage := range ownedLocations[loc.RealPath] {
+				if ownerPackage == p {
+					continue
+				}
+				if p.RelatedPackages == nil {
+					p.RelatedPackages = map[artifact.RelationshipType][]*Package{}
+				}
+				if !slices.Contains(p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], ownerPackage) {
+					p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship] = append(p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], ownerPackage)
+				}
+			}
+		}
+	}
+}
+
+func isForbiddenOwnershipPath(path string) bool {
+	for _, glob := range globsForbiddenFromBeingOwned {
+		matched, err := doublestar.Match(glob, path)
+		if err != nil {
+			log.WithFields("glob", glob, "path", path, "error", err).Trace("failed to match ownership exclusion glob")
+			continue
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
+// isOSPackage reports whether p is an operating-system package managed by a distro package manager.
 func isOSPackage(p *Package) bool {
+	if p == nil {
+		return false
+	}
 	switch p.Type {
 	case syftPkg.DebPkg, syftPkg.RpmPkg, syftPkg.PortagePkg, syftPkg.AlpmPkg, syftPkg.ApkPkg:
 		return true
