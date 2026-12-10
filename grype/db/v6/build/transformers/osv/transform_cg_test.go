@@ -547,6 +547,19 @@ func TestCgNames(t *testing.T) {
 			want:     []string{"GO-2026-1234"},
 		},
 		{
+			// CGP is Chainguard's id for a finding with no public id yet, observed as the only upstream id
+			name:     "no CVE, GHSA or GO falls to the smallest CGP",
+			id:       "CGA-9h2w-p3ff-hqpp",
+			upstream: []string{"CGP-xpq5-jm7p-884r", "CGP-gm3f-w8vf-c6p8"},
+			want:     []string{"CGP-gm3f-w8vf-c6p8"},
+		},
+		{
+			name:     "a GO id wins over a CGP",
+			id:       "CGA-abcd-efgh-ijkl",
+			upstream: []string{"CGP-gm3f-w8vf-c6p8", "GO-2026-1234"},
+			want:     []string{"GO-2026-1234"},
+		},
+		{
 			// naming reads upstream only
 			name:     "a CVE only in aliases does not become the name",
 			id:       "CGA-abcd-efgh-ijkl",

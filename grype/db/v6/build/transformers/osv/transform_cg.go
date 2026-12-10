@@ -31,11 +31,12 @@ func (chainguardStrategy) Matches(id string) bool {
 var cveIDPattern = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
 
 // cgNames picks the vulnerability name(s) from `upstream`: every CVE, else the smallest GHSA, else
-// the smallest GO id, else the CGA. Chainguard mints one CGA per package, arch and bundled component,
+// the smallest GO id, else the smallest CGP id (Chainguard's id for a finding with no public id yet),
+// else the CGA. Chainguard mints one CGA per package, arch and bundled component,
 // so naming findings by CGA would hide the CVE and multiply findings. Taking the smallest id keeps
 // the name independent of the order ids are listed in.
 func cgNames(vuln unmarshal.OSVVulnerability) []string {
-	var cves, ghsas, gos []string
+	var cves, ghsas, gos, cgps []string
 	for _, id := range vuln.Upstream {
 		switch {
 		case cveIDPattern.MatchString(id):
@@ -44,6 +45,8 @@ func cgNames(vuln unmarshal.OSVVulnerability) []string {
 			ghsas = append(ghsas, id)
 		case strings.HasPrefix(id, "GO-"):
 			gos = append(gos, id)
+		case strings.HasPrefix(id, "CGP-"):
+			cgps = append(cgps, id)
 		}
 	}
 
@@ -54,6 +57,8 @@ func cgNames(vuln unmarshal.OSVVulnerability) []string {
 		return []string{slices.Min(ghsas)}
 	case len(gos) > 0:
 		return []string{slices.Min(gos)}
+	case len(cgps) > 0:
+		return []string{slices.Min(cgps)}
 	}
 
 	log.WithFields("id", vuln.ID, "upstream", vuln.Upstream).
