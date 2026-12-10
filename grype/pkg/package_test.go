@@ -1873,10 +1873,13 @@ func Test_distroFeedIsComprehensive(t *testing.T) {
 }
 
 func TestIsOSPackage(t *testing.T) {
-	// the type list is covered by grype/internal/pkgtype; this checks the wrapper
 	assert.False(t, isOSPackage(nil))
-	assert.True(t, isOSPackage(&Package{Type: syftPkg.DebPkg}))
-	assert.False(t, isOSPackage(&Package{Type: syftPkg.PythonPkg}))
+	for _, osType := range []syftPkg.Type{syftPkg.DebPkg, syftPkg.RpmPkg, syftPkg.PortagePkg, syftPkg.AlpmPkg, syftPkg.ApkPkg} {
+		assert.True(t, isOSPackage(&Package{Type: osType}), "expected %s to be OS package", osType)
+	}
+	for _, nonOSType := range []syftPkg.Type{syftPkg.PythonPkg, syftPkg.GoModulePkg, syftPkg.BinaryPkg, syftPkg.NpmPkg} {
+		assert.False(t, isOSPackage(&Package{Type: nonOSType}), "expected %s not to be OS package", nonOSType)
+	}
 }
 
 func testLocationSet(paths ...string) file.LocationSet {
@@ -1970,6 +1973,35 @@ func TestFromPackages_OwnershipByFileOverlap_OSPackages(t *testing.T) {
 		require.Len(t, related, 1)
 		assert.Equal(t, ID(debV1.ID()), related[0].ID)
 	})
+}
+
+func TestFromPackages_OwnershipByFileOverlap_InputEdges(t *testing.T) {
+	const (
+		name     = "curl"
+		statusDB = "/var/lib/dpkg/status"
+		binPath  = "/usr/bin/curl"
+	)
+	patched := testDebPkg(name, "7.81.0-1ubuntu1.30", []string{statusDB}, []string{binPath})
+	vulnerable := testDebPkg(name, "7.81.0-1", []string{statusDB}, []string{binPath})
+	binCurl := syftPkg.Package{Name: name, Version: "7.81.0", Type: syftPkg.BinaryPkg, Locations: testLocationSet(binPath)}
+	binCurl.SetID()
+	rels := []artifact.Relationship{
+		{From: patched, To: vulnerable, Type: artifact.OwnershipByFileOverlapRelationship},
+		{From: patched, To: binCurl, Type: artifact.OwnershipByFileOverlapRelationship},
+	}
+
+	pkgs := FromPackages([]syftPkg.Package{patched, vulnerable, binCurl}, rels, SynthesisConfig{})
+	byID := map[ID]*Package{}
+	for _, p := range pkgs {
+		byID[p.ID] = p
+	}
+	require.Len(t, byID, 3)
+	// an input overlap edge onto an OS package is dropped
+	assert.Empty(t, byID[ID(vulnerable.ID())].RelatedPackages[artifact.OwnershipByFileOverlapRelationship])
+	// an input overlap edge onto a non-OS package is kept
+	related := byID[ID(binCurl.ID())].RelatedPackages[artifact.OwnershipByFileOverlapRelationship]
+	require.Len(t, related, 1)
+	assert.Equal(t, ID(patched.ID()), related[0].ID)
 }
 
 func TestFromPackages_OwnershipByFileOverlap_ForbiddenPaths(t *testing.T) {

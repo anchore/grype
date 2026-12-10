@@ -10,7 +10,6 @@ import (
 	"github.com/bmatcuk/doublestar/v4"
 
 	"github.com/anchore/grype/grype/distro"
-	"github.com/anchore/grype/grype/internal/pkgtype"
 	"github.com/anchore/grype/grype/internal/rootio"
 	"github.com/anchore/grype/internal/log"
 	"github.com/anchore/grype/internal/stringutil"
@@ -172,6 +171,10 @@ func FromPackages(syftPkgs []syftPkg.Package, relationships []artifact.Relations
 		// not all SBOMs include this relationship, we want to recreate this if it's missing
 		if r.Type == artifact.OwnershipByFileOverlapRelationship {
 			hasOverlapRelationships = true
+			// overlap suppression applies only to non-OS packages; an OS package's findings come from its own distro record
+			if isOSPackage(fromPkg) {
+				continue
+			}
 		}
 		fromPkg.RelatedPackages[r.Type] = append(fromPkg.RelatedPackages[r.Type], toPkg)
 	}
@@ -389,7 +392,15 @@ func isForbiddenOwnershipPath(path string) bool {
 
 // isOSPackage reports whether p is an operating-system package managed by a distro package manager.
 func isOSPackage(p *Package) bool {
-	return p != nil && pkgtype.IsOS(p.Type)
+	if p == nil {
+		return false
+	}
+	switch p.Type {
+	case syftPkg.DebPkg, syftPkg.RpmPkg, syftPkg.PortagePkg, syftPkg.AlpmPkg, syftPkg.ApkPkg:
+		return true
+	default:
+		return false
+	}
 }
 
 func dataFromPkg(p syftPkg.Package) (any, []UpstreamPackage) {

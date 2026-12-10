@@ -7,7 +7,6 @@ import (
 	"github.com/facebookincubator/nvdtools/wfn"
 	"github.com/scylladb/go-set/strset"
 
-	"github.com/anchore/grype/grype/internal/pkgtype"
 	"github.com/anchore/grype/grype/pkg"
 	"github.com/anchore/grype/grype/search"
 	"github.com/anchore/grype/grype/vulnerability"
@@ -28,7 +27,7 @@ func OnlyVulnerableTargets(p pkg.Package) vulnerability.Criteria {
 // Determines if a vulnerability is an accurate match using the vulnerability's cpes' target software
 func isVulnerableTarget(p pkg.Package, vuln vulnerability.Vulnerability) (bool, string) {
 	// Exclude OS package types from this logic, since they could be embedding any type of ecosystem package
-	if pkgtype.IsOS(p.Type) {
+	if isOSPackage(p) {
 		return true, ""
 	}
 
@@ -93,6 +92,10 @@ func refuteTargetSoftwareByPackageAttributes(p pkg.Package, vuln vulnerability.V
 
 	reason := fmt.Sprintf("vulnerability target software(s) (%q) do not align with %s", strings.Join(mismatchedTargetSoftware, ", "), packageElements(p, packageTargetSwSet.List()))
 	return false, reason
+}
+
+func isOSPackage(p pkg.Package) bool {
+	return p.Type == syftPkg.AlpmPkg || p.Type == syftPkg.ApkPkg || p.Type == syftPkg.DebPkg || p.Type == syftPkg.KbPkg || p.Type == syftPkg.PortagePkg || p.Type == syftPkg.RpmPkg
 }
 
 func isUnknownTarget(targetSW string) bool {
