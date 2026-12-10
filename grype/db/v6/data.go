@@ -120,12 +120,9 @@ const (
 	rapidfortDebianDistro = "rapidfort-debian"
 	rapidfortUbuntuDistro = "rapidfort-ubuntu"
 
-	apkEcosystem    = string(pkg.ApkPkg)
-	debEcosystem    = string(pkg.DebPkg)
-	rpmEcosystem    = string(pkg.RpmPkg)
-	npmEcosystem    = string(pkg.NpmPkg)
-	pythonEcosystem = string(pkg.PythonPkg)
-	javaEcosystem   = string(pkg.JavaPkg)
+	apkEcosystem = string(pkg.ApkPkg)
+	debEcosystem = string(pkg.DebPkg)
+	rpmEcosystem = string(pkg.RpmPkg)
 
 	highPriority    = 10
 	higherPriority  = 20
@@ -214,138 +211,12 @@ func rapidfortRPMRules(applicable string) []SearchRule {
 	return rules
 }
 
-// rootioDistros are the OSes Root IO publishes a release of, each with the package type of its packages
-// and the version of an upstream-named Root IO build of one
-var rootioDistros = []struct {
-	name, ecosystem, rootioVersion string
-}{
-	// a five-digit apk revision (r<upstream pkgrel><4-digit build counter>, e.g. `-r20074` on upstream
-	// r2) is a Root IO build: Alpine's own rarely pass two digits
-	{name: "alpine", ecosystem: apkEcosystem, rootioVersion: `.*-r\d{5,}`},
-	{name: "debian", ecosystem: debEcosystem, rootioVersion: `.*\.root\.io\..*`},
-	{name: "ubuntu", ecosystem: debEcosystem, rootioVersion: `.*\.root\.io\..*`},
-}
-
-// rootioSearchRules route Root IO packages to Root IO's records and to their upstreams' records. Root IO
-// publishes only unaffected records (NAKs), keyed under the prefixed names it ships its packages under
-// (`rootio-libssl3`, `@rootio/semver`, `@rootio/babel__core`, `rootio-requests`,
-// `io.root.org.springframework:spring-core`): an OS package's in Root IO's release of the upstream OS
-// (`rootio-alpine`, `rootio-debian`, `rootio-ubuntu`, at the upstream's version), and a language
-// package's in Root IO's ecosystem for its package type (`rootio:python`). No package's own search reads
-// either. Root IO ships its builds under two naming models, often in one image:
-//
-//   - prefixed (`rootio-libssl3`): its name is searched in Root IO's OS or ecosystem, for its NAKs, and
-//     its upstream name, and its upstream-named CPEs, are searched for the upstream's disclosures. Those
-//     rank with the package's own records (priority 0), and are found indirectly (by another name), so
-//     the NAKs deny them. An OS package's searches replace its own, which would find nothing; a language
-//     package's are added to it, as a package of another publisher can carry the prefix.
-//   - upstream-named with a Root IO version (`libssl3@3.1.8-r00073`, `libgcrypt20@1.10.1-3.root.io.2`):
-//     a rule adds a search of the prefixed name in Root IO's OS or ecosystem.
-//
-// Root IO's records are searched above the package's own (priority 10), so a NAK they hold denies the
-// upstream's disclosures. Only a Root IO package is routed to them, so a NAK never applies to any other
-// package. The name rules skip CPE searches, which state no name: the CPE rules rewrite those.
-//
-//nolint:funlen
-func rootioSearchRules(applicable string) []SearchRule {
-	const (
-		// a CPE search has a CPE product; a name search has none
-		anyCPEProduct = `.+`
-
-		// Root IO's ecosystem for the searched language package type
-		rootioEcosystem = "rootio:${ecosystem}"
-	)
-
-	// the upstream name of a prefixed language package, searched beside it
-	upstreamName := func(ecosystem, prefixed, exclude, upstream string) SearchRule {
-		return SearchRule{Action: SearchRuleAdd, ApplicableClientDBSchemas: applicable, MatchEcosystem: ecosystem,
-			MatchPackageName: prefixed, ExcludePackageName: exclude, ExcludeCPEProduct: anyCPEProduct,
-			ReplacementPackageName: upstream}
-	}
-
-	// the records of a Root IO language package, searched by its prefixed name (rootioName, or its own
-	// when empty) in Root IO's ecosystem beside its own search, and ranked above it
-	rootioRecords := func(ecosystem, name, exclude, rootioVersion, rootioName string) SearchRule {
-		return SearchRule{Action: SearchRuleAdd, ApplicableClientDBSchemas: applicable, MatchEcosystem: ecosystem,
-			MatchPackageName: name, ExcludePackageName: exclude, MatchPackageVersion: rootioVersion,
-			ExcludeCPEProduct: anyCPEProduct, ReplacementPackageName: rootioName, ReplacementEcosystem: rootioEcosystem,
-			Priority: highPriority}
-	}
-
-	// the upstream-named CPE of a prefixed CPE, as syft generates it for the upstream name, searched
-	// beside it
-	upstreamCPE := func(ecosystem, vendor, product, exclude, upstreamVendor, upstreamProduct string) SearchRule {
-		return SearchRule{Action: SearchRuleAdd, ApplicableClientDBSchemas: applicable, MatchEcosystem: ecosystem,
-			MatchCPEVendor: vendor, MatchCPEProduct: product, ExcludeCPEProduct: exclude,
-			ReplacementCPEVendor: upstreamVendor, ReplacementCPEProduct: upstreamProduct}
-	}
-
-	const (
-		// `rootio-` or `rootio_` at the start or after a separator (`python-rootio-requests` ->
-		// `python-requests`)
-		cpeVendor  = `(?P<vendor_head>(?:.*[-_])?)rootio[-_](?P<vendor>.+)`
-		cpeProduct = `(?P<product_head>(?:.*[-_])?)rootio[-_](?P<product>.+)`
-
-		// `@rootio/babel__core` is the scoped `@babel/core`
-		npmScoped = `@rootio/.+?__.+`
-	)
-
-	rules := []SearchRule{
-		// prefixed language packages
-		rootioRecords(pythonEcosystem, `rootio[-_].+`, "", "", ""),
-		rootioRecords(npmEcosystem, `@rootio/.+|rootio-.+`, "", "", ""),
-		rootioRecords(javaEcosystem, `io\.root\..+`, "", "", ""),
-
-		upstreamName(pythonEcosystem, `rootio[-_](?P<upstream>.+)`, "", "${upstream}"),
-		upstreamName(npmEcosystem, `rootio[-_](?P<upstream>.+)`, "", "${upstream}"),
-		upstreamName(npmEcosystem, `@rootio/(?P<scope>.+?)__(?P<upstream>.+)`, "", "@${scope}/${upstream}"),
-		upstreamName(npmEcosystem, `@rootio/(?P<upstream>.+)`, npmScoped, "${upstream}"),
-		upstreamName(javaEcosystem, `io\.root\.(?P<upstream>.+)`, "", "${upstream}"),
-
-		// upstream-named language packages, by their Root IO versions
-		rootioRecords(pythonEcosystem, `.+`, `rootio[-_].*`, `.*\+root\.io\..*`, "rootio-${package_name}"),
-		rootioRecords(npmEcosystem, `@(?P<scope>[^/]+)/(?P<upstream>.+)`, `@rootio/.*`, `.*-root\.io\..*`, "@rootio/${scope}__${upstream}"),
-		rootioRecords(npmEcosystem, `[^@].*`, `rootio-.*`, `.*-root\.io\..*`, "@rootio/${package_name}"),
-
-		upstreamCPE(npmEcosystem, `@rootio/(?P<vendor_scope>.+?)__(?P<vendor>.+)`, `@rootio/(?P<product_scope>.+?)__(?P<product>.+)`, "",
-			"@${vendor_scope}/${vendor}", "@${product_scope}/${product}"),
-		upstreamCPE(npmEcosystem, `@rootio/(?P<vendor>.+)`, `@rootio/(?P<product>.+)`, npmScoped, "${vendor}", "${product}"),
-	}
-	for _, ecosystem := range []string{apkEcosystem, debEcosystem, pythonEcosystem, npmEcosystem} {
-		rules = append(rules, upstreamCPE(ecosystem, cpeVendor, cpeProduct, "", "${vendor_head}${vendor}", "${product_head}${product}"))
-	}
-
-	// a prefixed OS package is searched by its upstream name, in place of its own search
-	for _, ecosystem := range []string{apkEcosystem, debEcosystem} {
-		rules = append(rules, SearchRule{Action: SearchRuleReplace, ApplicableClientDBSchemas: applicable,
-			MatchEcosystem: ecosystem, MatchPackageName: `rootio-(?P<upstream>.+)`, ExcludeCPEProduct: anyCPEProduct,
-			ReplacementPackageName: "${upstream}"})
-	}
-
-	for _, d := range rootioDistros {
-		rootioOS := "rootio-" + d.name
-		rules = append(rules,
-			// a prefixed package is searched in Root IO's OS, in place of its own search
-			SearchRule{Action: SearchRuleReplace, ApplicableClientDBSchemas: applicable, MatchDistroName: d.name,
-				MatchEcosystem: d.ecosystem, MatchPackageName: `rootio-.+`, ExcludeCPEProduct: anyCPEProduct,
-				ReplacementDistroName: new(rootioOS), Priority: highPriority},
-
-			// an upstream-named build is searched by its prefixed name in Root IO's OS, beside its own search
-			SearchRule{Action: SearchRuleAdd, ApplicableClientDBSchemas: applicable, MatchDistroName: d.name,
-				MatchEcosystem: d.ecosystem, MatchPackageName: `.+`, ExcludePackageName: `rootio-.*`,
-				MatchPackageVersion: d.rootioVersion, ExcludeCPEProduct: anyCPEProduct,
-				ReplacementPackageName: "rootio-${package_name}", ReplacementDistroName: new(rootioOS), Priority: highPriority},
-		)
-	}
-	return rules
-}
-
 // KnownSearchRules are the search rules seeded into a newly built DB. A client applies them itself only
 // to a DB from 6.1.11 on whose table is missing or unreadable; a DB with the table is authoritative,
 // even when it has no rules, and an older DB gets none. Patterns are anchored, so partial matches need an explicit
 // `.*`.
 func KnownSearchRules() []SearchRule {
-	return slices.Concat(rapidfortRPMRules(afterSearchRules), rootioSearchRules(afterSearchRules), []SearchRule{
+	return slices.Concat(rapidfortRPMRules(afterSearchRules), []SearchRule{
 		// no rf- name rule for dpkg: rf- names appear in both streams
 		{Action: SearchRuleReplace, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortUbuntuDistro,
 			MatchEcosystem: debEcosystem, MatchPackageVersion: rapidfortDpkgRebuildMarker, ReplacementChannel: new("rf"), Priority: highestPriority},

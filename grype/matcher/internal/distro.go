@@ -16,7 +16,7 @@ import (
 
 // FindResultsByDistro searches the distro feed under every name the provider claims for p, and every
 // search its search rules add, and splits the union once (see SplitVulnerable), so a vendor's NAK under
-// one name (e.g. Root IO's `rootio-libssl3`) denies a disclosure under another (`libssl3`).
+// one name denies a disclosure under another.
 func FindResultsByDistro(provider vulnerability.Provider, p pkg.Package, matcherType match.MatcherType, cfg *version.ComparisonConfig) (vulnerable, notVulnerable result.Set, err error) {
 	return findResultsByDistro(provider, p, p, nil, matcherType, cfg)
 }
