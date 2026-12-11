@@ -26,6 +26,8 @@ func TestOperatingSystemStore_ResolveOperatingSystem(t *testing.T) {
 	debian10 := &OperatingSystem{Name: "debian", ReleaseID: "debian", MajorVersion: "10"}
 	debian13 := &OperatingSystem{Name: "debian", ReleaseID: "debian", MajorVersion: "13", Codename: "trixie"}
 	echo := &OperatingSystem{Name: "echo", ReleaseID: "echo", MajorVersion: "1"}
+	dhi13 := &OperatingSystem{Name: "dhi", ReleaseID: "dhi", MajorVersion: "13"}
+	dhi324 := &OperatingSystem{Name: "dhi", ReleaseID: "dhi", MajorVersion: "3", MinorVersion: "24"}
 	alpine318 := &OperatingSystem{Name: "alpine", ReleaseID: "alpine", MajorVersion: "3", MinorVersion: "18"}
 	alpineEdge := &OperatingSystem{Name: "alpine", ReleaseID: "alpine", LabelVersion: "edge"}
 	debianUnstable := &OperatingSystem{Name: "debian", ReleaseID: "debian", LabelVersion: "unstable"}
@@ -61,6 +63,8 @@ func TestOperatingSystemStore_ResolveOperatingSystem(t *testing.T) {
 		rocky8,
 		alma8,
 		echo,
+		dhi13,
+		dhi324,
 	}
 	require.NoError(t, db.Create(&operatingSystems).Error)
 
@@ -315,6 +319,47 @@ func TestOperatingSystemStore_ResolveOperatingSystem(t *testing.T) {
 				MajorVersion: "1",
 			},
 			expected: []OperatingSystem{*echo},
+		},
+		{
+			name: "echo rolling variant with a VERSION_CODENAME",
+			os: OSSpecifier{
+				Name:         "echo",
+				MajorVersion: "1",
+				LabelVersion: "nebula",
+			},
+			expected: []OperatingSystem{*echo},
+		},
+		{
+			name: "dhi release with a VERSION_CODENAME",
+			os: OSSpecifier{
+				Name:            "dhi",
+				MajorVersion:    "13",
+				LabelVersion:    "trixie",
+				DisableFallback: true,
+				RequireVersion:  true,
+			},
+			expected: []OperatingSystem{*dhi13},
+		},
+		{
+			name: "dhi release with a VERSION_CODENAME does not match another release",
+			os: OSSpecifier{
+				Name:            "dhi",
+				MajorVersion:    "14",
+				LabelVersion:    "forky",
+				DisableFallback: true,
+				RequireVersion:  true,
+			},
+		},
+		{
+			name: "dhi major.minor release",
+			os: OSSpecifier{
+				Name:            "dhi",
+				MajorVersion:    "3",
+				MinorVersion:    "24",
+				DisableFallback: true,
+				RequireVersion:  true,
+			},
+			expected: []OperatingSystem{*dhi324},
 		},
 		{
 			name: "missing distro name",
