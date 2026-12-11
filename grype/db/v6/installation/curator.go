@@ -85,9 +85,31 @@ func NewCurator(cfg Config, downloader distribution.Client) (db.Curator, error) 
 }
 
 func (c curator) Reader() (db.Reader, error) {
-	status := c.Status()
+	unlock, err := c.lock(false)
+	if err != nil {
+		return nil, err
+	}
+
+	s, currentDBSchemaVersion, doRehydrate, err := c.openReader()
+	unlock()
+	if err != nil {
+		return nil, err
+	}
+	if !doRehydrate {
+		return s, nil
+	}
+
+	if err = s.Close(); err != nil {
+		return nil, fmt.Errorf("unable to close reader before rehydration: %w", err)
+	}
+
+	return c.rehydrateAndOpenReader(currentDBSchemaVersion)
+}
+
+func (c curator) openReader() (db.Reader, *schemaver.SchemaVer, bool, error) {
+	status := c.status()
 	if err := status.Error; err != nil && errors.Is(err, db.ErrDBDoesNotExist) {
-		return nil, fmt.Errorf("vulnerability database error: %w. Try 'grype db update'", err)
+		return nil, nil, false, fmt.Errorf("vulnerability database error: %w. Try 'grype db update'", err)
 	}
 
 	s, err := db.NewReader(
@@ -97,13 +119,13 @@ func (c curator) Reader() (db.Reader, error) {
 		},
 	)
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 
 	m, err := s.GetDBMetadata()
 	if err != nil {
 		log.CloseAndLogError(s, c.config.DBDirectoryPath())
-		return nil, fmt.Errorf("unable to get vulnerability store metadata: %w", err)
+		return nil, nil, false, fmt.Errorf("unable to get vulnerability store metadata: %w", err)
 	}
 
 	var currentDBSchemaVersion *schemaver.SchemaVer
@@ -115,51 +137,69 @@ func (c curator) Reader() (db.Reader, error) {
 	doRehydrate, err := isRehydrationNeeded(c.fs, c.config.DBDirectoryPath(), currentDBSchemaVersion, schemaver.New(db.ModelVersion, db.Revision, db.Addition))
 	if err != nil {
 		log.CloseAndLogError(s, c.config.DBDirectoryPath())
-		return nil, err
+		return nil, nil, false, err
 	}
-	if doRehydrate {
-		if err = s.Close(); err != nil {
-			// DB connection may be in an inconsistent state -- we cannot continue
-			return nil, fmt.Errorf("unable to close reader before rehydration: %w", err)
-		}
-		mon := newMonitor()
 
-		mon.Set("rehydrating DB")
-		log.Info("rehydrating DB")
+	return s, currentDBSchemaVersion, doRehydrate, nil
+}
 
-		// we're not changing the source of the DB, so we just want to use any existing value.
-		// if the source is empty/does not exist, it will be empty in the new metadata.
-		var source string
-		im, err := db.ReadImportMetadata(c.fs, c.config.DBDirectoryPath())
-		if err == nil && im != nil {
-			// ignore errors, as this is just a best-effort to get the source
-			source = im.Source
-		}
+func (c curator) rehydrateAndOpenReader(currentDBSchemaVersion *schemaver.SchemaVer) (db.Reader, error) {
+	unlock, err := c.lock(true)
+	if err != nil {
+		log.WithFields("error", err).Warn("unable to lock DB for rehydration")
+	} else {
+		defer unlock()
 
-		// this is a condition where an old client imported a DB with additional capabilities than it can handle at hydration.
-		// this could lead to missing indexes and degraded performance now that a newer client is running (that can handle these capabilities).
-		// the only sensible thing to do is to rehydrate the existing DB to ensure indexes are up-to-date with the current client's capabilities.
-		if err := c.hydrate(c.config.DBDirectoryPath(), source, mon); err != nil {
-			log.WithFields("error", err).Warn("unable to rehydrate DB")
+		doRehydrate, checkErr := isRehydrationNeeded(c.fs, c.config.DBDirectoryPath(), currentDBSchemaVersion, schemaver.New(db.ModelVersion, db.Revision, db.Addition))
+		if checkErr != nil {
+			return nil, checkErr
 		}
-		mon.Set("rehydrated")
-		mon.SetCompleted()
+		if doRehydrate {
+			mon := newMonitor()
+			mon.Set("rehydrating DB")
+			log.Info("rehydrating DB")
 
-		s, err = db.NewReader(
-			db.Config{
-				DBDirPath: c.config.DBDirectoryPath(),
-				Debug:     c.config.Debug,
-			},
-		)
-		if err != nil {
-			return nil, fmt.Errorf("unable to create new reader after rehydration: %w", err)
+			var source string
+			im, err := db.ReadImportMetadata(c.fs, c.config.DBDirectoryPath())
+			if err == nil && im != nil {
+				source = im.Source
+			}
+
+			if err := c.hydrate(c.config.DBDirectoryPath(), source, mon); err != nil {
+				log.WithFields("error", err).Warn("unable to rehydrate DB")
+			}
+			mon.Set("rehydrated")
+			mon.SetCompleted()
 		}
+	}
+
+	s, err := db.NewReader(
+		db.Config{
+			DBDirPath: c.config.DBDirectoryPath(),
+			Debug:     c.config.Debug,
+		},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("unable to create new reader after rehydration: %w", err)
 	}
 
 	return s, nil
 }
 
 func (c curator) Status() vulnerability.ProviderStatus {
+	unlock, err := c.lock(false)
+	if err != nil {
+		return vulnerability.ProviderStatus{
+			Path:  c.config.DBFilePath(),
+			Error: err,
+		}
+	}
+	defer unlock()
+
+	return c.status()
+}
+
+func (c curator) status() vulnerability.ProviderStatus {
 	dbFile := c.config.DBFilePath()
 	d, validateErr := db.ReadDescription(dbFile)
 	if validateErr != nil {
@@ -203,11 +243,27 @@ func (c curator) Status() vulnerability.ProviderStatus {
 
 // Delete removes the DB and metadata file for this specific schema.
 func (c curator) Delete() error {
+	unlock, err := c.lock(true)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	return c.delete()
+}
+
+func (c curator) delete() error {
 	return c.fs.RemoveAll(c.config.DBDirectoryPath())
 }
 
 // Update the existing DB, returning an indication if any action was taken.
 func (c curator) Update() (bool, error) {
+	unlock, err := c.lock(true)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+
 	current, err := db.ReadDescription(c.config.DBFilePath())
 	if err != nil {
 		// we should not warn if the DB does not exist, as this is a common first-run case... but other cases we
@@ -428,6 +484,12 @@ func (c curator) setLastSuccessfulUpdateCheck() {
 
 // Import takes a DB file path, archive file path, or URL and imports it into the final DB location.
 func (c curator) Import(reference string) error {
+	unlock, err := c.lock(true)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	mon := newMonitor()
 	mon.Set("preparing")
 	defer mon.SetCompleted()
@@ -537,7 +599,7 @@ func (c curator) replaceDB(dbDirPath string) error {
 	_, err := c.fs.Stat(dbDir)
 	if !os.IsNotExist(err) {
 		// remove any previous databases
-		err = c.Delete()
+		err = c.delete()
 		if err != nil {
 			return fmt.Errorf("failed to purge existing database: %w", err)
 		}

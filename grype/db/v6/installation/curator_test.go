@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/anchore/clio"
 	db "github.com/anchore/grype/grype/db/v6"
 	"github.com/anchore/grype/grype/db/v6/distribution"
+	"github.com/anchore/grype/internal/file"
 	"github.com/anchore/grype/internal/schemaver"
 )
 
@@ -974,5 +977,176 @@ func setupReadOnlyTestDB(t *testing.T, dbDir string) db.Reader {
 func testConfig() Config {
 	return DefaultConfig(clio.Identification{
 		Name: "grype-test",
+	})
+}
+
+type concurrentMockClient struct {
+	templateDir string
+	alwaysNew   bool
+	downloads   atomic.Int32
+}
+
+func (m *concurrentMockClient) IsUpdateAvailable(current *db.Description) (*distribution.Archive, error) {
+	if current != nil && !m.alwaysNew {
+		return nil, nil
+	}
+	return &distribution.Archive{
+		Description: db.Description{
+			SchemaVersion: schemaver.New(db.ModelVersion, db.Revision, db.Addition),
+			Built:         db.Time{Time: time.Now()},
+		},
+	}, nil
+}
+
+func (m *concurrentMockClient) ResolveArchiveURL(_ distribution.Archive) (string, error) {
+	return "http://localhost/archive.tar.zst", nil
+}
+
+func (m *concurrentMockClient) Download(_, dest string, _ *progress.Manual) (string, error) {
+	m.downloads.Add(1)
+	time.Sleep(25 * time.Millisecond)
+
+	stageDir, err := os.MkdirTemp(dest, "tmp-download-")
+	if err != nil {
+		return "", err
+	}
+	if err := file.CopyDir(afero.NewOsFs(), m.templateDir, stageDir); err != nil {
+		return "", err
+	}
+	return stageDir, nil
+}
+
+func (m *concurrentMockClient) Latest() (*distribution.LatestDocument, error) {
+	return nil, nil
+}
+
+func prepareTemplateDB(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeTestDB(t, afero.NewOsFs(), dir)
+	writeTestDescriptionToDB(t, dir, db.Description{
+		SchemaVersion: schemaver.New(db.ModelVersion, db.Revision, db.Addition),
+		Built:         db.Time{Time: time.Now()},
+	})
+	return dir
+}
+
+func TestCurator_ConcurrentUpdate(t *testing.T) {
+	templateDir := prepareTemplateDB(t)
+
+	t.Run("serializes concurrent initial updates", func(t *testing.T) {
+		cfg := testConfig()
+		cfg.DBRootDir = t.TempDir()
+
+		client := &concurrentMockClient{templateDir: templateDir}
+		ci, err := NewCurator(cfg, client)
+		require.NoError(t, err)
+
+		const workers = 6
+		var wg sync.WaitGroup
+		errs := make([]error, workers)
+		updated := make([]bool, workers)
+
+		start := make(chan struct{})
+		for i := range workers {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				<-start
+				updated[idx], errs[idx] = ci.Update()
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+
+		updatedCount := 0
+		for i := range workers {
+			require.NoError(t, errs[i])
+			if updated[i] {
+				updatedCount++
+			}
+		}
+		assert.Equal(t, 1, updatedCount)
+		assert.Equal(t, int32(1), client.downloads.Load())
+		assert.NoError(t, ci.Status().Error)
+	})
+
+	t.Run("status does not observe partial db during concurrent updates", func(t *testing.T) {
+		cfg := testConfig()
+		cfg.DBRootDir = t.TempDir()
+		cfg.UpdateCheckMaxFrequency = 0
+
+		client := &concurrentMockClient{templateDir: templateDir, alwaysNew: true}
+		ci, err := NewCurator(cfg, client)
+		require.NoError(t, err)
+
+		_, err = ci.Update()
+		require.NoError(t, err)
+
+		var writersWG, readersWG sync.WaitGroup
+		var done atomic.Bool
+		errCh := make(chan error, 20)
+		start := make(chan struct{})
+
+		for range 3 {
+			writersWG.Add(1)
+			go func() {
+				defer writersWG.Done()
+				<-start
+				if _, err := ci.Update(); err != nil {
+					errCh <- err
+				}
+			}()
+		}
+		for range 4 {
+			readersWG.Add(1)
+			go func() {
+				defer readersWG.Done()
+				<-start
+				for !done.Load() {
+					if s := ci.Status(); s.Error != nil {
+						errCh <- s.Error
+						return
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}()
+		}
+
+		close(start)
+		writersWG.Wait()
+		done.Store(true)
+		readersWG.Wait()
+		close(errCh)
+
+		for err := range errCh {
+			require.NoError(t, err)
+		}
+	})
+
+	t.Run("status and reader succeed on read-only db root dir", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores read-only directory permissions")
+		}
+		cfg := testConfig()
+		cfg.DBRootDir = t.TempDir()
+
+		client := &concurrentMockClient{templateDir: templateDir}
+		ci, err := NewCurator(cfg, client)
+		require.NoError(t, err)
+
+		_, err = ci.Update()
+		require.NoError(t, err)
+
+		require.NoError(t, os.Remove(ci.(curator).lockPath()))
+		require.NoError(t, os.Chmod(cfg.DBRootDir, 0o500))
+		t.Cleanup(func() {
+			_ = os.Chmod(cfg.DBRootDir, 0o700)
+		})
+
+		assert.NoError(t, ci.Status().Error)
+		rdr, err := ci.Reader()
+		require.NoError(t, err)
+		require.NoError(t, rdr.Close())
 	})
 }
