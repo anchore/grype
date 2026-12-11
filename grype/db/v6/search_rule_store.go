@@ -20,6 +20,11 @@ type SearchRuleStoreReader interface {
 	GetSearchRules() []SearchRule
 }
 
+type SearchRuleStoreWriter interface {
+	// AddSearchRules writes rules beyond the built-in ones the DB is created with (see InitialData)
+	AddSearchRules(rules ...*SearchRule) error
+}
+
 // searchRulesIntroduced is the first DB schema with the search_rules table. Hydrating an older DB
 // creates the table empty, so a table alone does not mean the DB has rules to say.
 var searchRulesIntroduced = schemaver.New(6, 1, 11)
@@ -27,10 +32,28 @@ var searchRulesIntroduced = schemaver.New(6, 1, 11)
 type searchRuleStore struct {
 	db        *gorm.DB
 	dbVersion schemaver.SchemaVer
+
+	// clientVersion is checked against applicable_client_db_schemas; tests set it to pose as older clients
+	clientVersion *version.Version
 }
 
 func newSearchRuleStore(db *gorm.DB, dbVersion schemaver.SchemaVer) *searchRuleStore {
-	return &searchRuleStore{db: db, dbVersion: dbVersion}
+	return &searchRuleStore{db: db, dbVersion: dbVersion, clientVersion: currentClientVersion()}
+}
+
+// currentClientVersion is this build's DB schema version.
+func currentClientVersion() *version.Version {
+	return version.New(fmt.Sprintf("%d.%d.%d", ModelVersion, Revision, Addition), version.SemanticFormat)
+}
+
+func (s *searchRuleStore) AddSearchRules(rules ...*SearchRule) error {
+	if len(rules) == 0 {
+		return nil
+	}
+	if err := s.db.Create(rules).Error; err != nil {
+		return fmt.Errorf("unable to create search rules: %w", err)
+	}
+	return nil
 }
 
 // searchRuleRow is a search_rules row as read, with where it is and whether it sets a column this
@@ -48,14 +71,14 @@ func (s *searchRuleStore) GetSearchRules() []SearchRule {
 		return nil
 	}
 	if !s.db.Migrator().HasTable(&SearchRule{}) {
-		return applicableSearchRules(builtInSearchRules(), nil)
+		return applicableSearchRules(builtInSearchRules(), nil, s.clientVersion)
 	}
 	rows, unknown, err := s.readSearchRules()
 	if err != nil {
 		log.WithFields("error", err).Warn("unable to read search rules from DB; using the built-in rules")
-		return applicableSearchRules(builtInSearchRules(), nil)
+		return applicableSearchRules(builtInSearchRules(), nil, s.clientVersion)
 	}
-	return applicableSearchRules(rows, unknown)
+	return applicableSearchRules(rows, unknown, s.clientVersion)
 }
 
 // readSearchRules reads every row in rowid order, flagging rows that set a column the SearchRule model
@@ -107,8 +130,7 @@ func builtInSearchRules() []searchRuleRow {
 // applicableSearchRules returns the rules of rows this client applies, in order: those its client schema
 // constraint allows, that set none of the unknown columns, and that are valid. Skipped rows warn once
 // per process.
-func applicableSearchRules(rows []searchRuleRow, unknown []string) []SearchRule {
-	client := version.New(fmt.Sprintf("%d.%d.%d", ModelVersion, Revision, Addition), version.SemanticFormat)
+func applicableSearchRules(rows []searchRuleRow, unknown []string, client *version.Version) []SearchRule {
 	out := make([]SearchRule, 0, len(rows))
 	var skippedUnknown int
 	for _, row := range rows {

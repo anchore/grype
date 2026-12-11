@@ -1,0 +1,78 @@
+{
+  "identifier": "chainguard:rolling/CGA-osw1-0000-0001",
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/osv/schema-1.6.0.json",
+  "item": {
+    "schema_version": "1.7.0",
+    "id": "CGA-osw1-0000-0001",
+    "published": "2026-02-24T13:07:08Z",
+    "modified": "2026-02-24T13:07:08Z",
+    "summary": "foo x86_64: fixed, with a Wolfi twin",
+    "severity": [
+      {
+        "type": "CVSS_V3",
+        "score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N"
+      }
+    ],
+    "upstream": [
+      "CVE-2026-60001"
+    ],
+    "references": [
+      {
+        "type": "ADVISORY",
+        "url": "https://images.chainguard.dev/security/CGA-osw1-0000-0001"
+      }
+    ],
+    "affected": [
+      {
+        "package": {
+          "ecosystem": "Chainguard",
+          "name": "foo",
+          "purl": "pkg:apk/chainguard/foo?arch=x86_64"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "1.0.0-r3"
+              }
+            ]
+          }
+        ],
+        "database_specific": {
+          "chainguard": {
+            "applies_to_subpackages": false
+          }
+        }
+      },
+      {
+        "package": {
+          "ecosystem": "Wolfi",
+          "name": "foo",
+          "purl": "pkg:apk/wolfi/foo?arch=x86_64"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "1.0.0-r3"
+              }
+            ]
+          }
+        ],
+        "database_specific": {
+          "chainguard": {
+            "applies_to_subpackages": false
+          }
+        }
+      }
+    ]
+  }
+}
