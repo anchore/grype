@@ -3,6 +3,7 @@ package internal
 import (
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -138,8 +139,9 @@ func generateMatches(t *testing.T, p1, p2 pkg.Package) match.Matches { // nolint
 					State:    vulnerability.FixStateFixed,
 				},
 				Metadata: &vulnerability.Metadata{
-					ID:       cve19990001,
-					Severity: "Low",
+					ID:            cve19990001,
+					Severity:      "Low",
+					PublishedDate: new(time.Date(1999, 1, 2, 3, 4, 5, 0, time.UTC)),
 					Cvss: []vulnerability.Cvss{
 						{
 							Source:  nvdSource,

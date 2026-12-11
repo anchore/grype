@@ -76,6 +76,8 @@ grype sbom:./sbom.json
 cat ./sbom.json | grype
 ```
 
+In JSON output (`-o json`), `matches[].vulnerability.publishedDate` contains the advisory publication timestamp when the data provider supplies it.
+
 > [!TIP]
 > Check out the [Getting Started guide](https://oss.anchore.com/docs/guides/vulnerability/getting-started/) to explore all of the capabilities and features.
 >
