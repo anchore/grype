@@ -14,11 +14,13 @@ import (
 // govulndb) already has a row for the same package, so a CVE and a GHSA that alias it do not both report the same
 // package. GHSA records are the usual other side: they name the same packages and carry reviewed ranges.
 //
-// Only rows built from the CVE 5 record's affected[] entries (transformers.CNAAffectedPackage) are dropped. The rows
-// the curated CPE lookup makes from NVD's configurations are written as they are without CNA reconciliation: the
-// package name alone does not show that a GHSA covers them, since NVD can state versions the GHSA does not (NVD
-// says "= 3.2" for cryptography in CVE-2020-25659, where GHSA-hggm-jpg3-v476 says "< 3.2"), and dropping such a row
-// removes the only row that reaches those versions.
+// Only rows built from the CNA's data are dropped (transformers.CNAAffectedPackage): the CVE 5 record's affected[]
+// entries, and the CPE lookup rows built from the CNA's cpeApplicability. The rows the curated CPE lookup makes from
+// NVD's configurations or the `anchoreadp` cpeApplicability are always kept: the package name alone does not show that
+// a GHSA covers them, since NVD can state versions the GHSA does not (NVD says "= 3.2" for cryptography in
+// CVE-2020-25659, where GHSA-hggm-jpg3-v476 says "< 3.2"), and dropping such a row removes the only row that reaches
+// those versions. The transformer drops a lookup row whose ranges the CNA restates and carries it on the CNA row, so
+// when the merge drops the CNA row it writes the lookup row back.
 //
 // the decision is made in Close, after every entry has been seen, so the result does not depend on the order in which
 // providers are processed:
@@ -28,8 +30,9 @@ import (
 //     before the govulndb merge holds Go entries, and unwraps the govulndb handle wrapper for the read only.
 //   - hold keeps back every nvd entry that has package handles. The entry itself is held unchanged, so the govulndb
 //     merge still sees the entries it sees today.
-//   - reconcile removes the held entries' CNA package handles that were observed, unwraps the rest, and records each
-//     drop on the vulnerability's modifications. Vulnerability, CPE and CPE lookup package handles are always kept.
+//   - reconcile removes the held entries' CNA package handles that were observed, writes back the lookup rows they
+//     carry, unwraps the rest, and records each drop on the vulnerability's modifications. Vulnerability and CPE
+//     handles are always kept.
 
 // nvdPackageKey identifies a package of a CVE. All fields are lowercase, matching how packages are compared at
 // match time (collate nocase).
@@ -141,6 +144,7 @@ func (m *nvdPackageMerger) dropCovered(entry *transformers.RelatedEntries) {
 
 	kept := make([]any, 0, len(entry.Related))
 	changesBy := make(map[string][]string)
+	var restored []string
 	for _, rel := range entry.Related {
 		wrapped, ok := rel.(transformers.CNAAffectedPackage)
 		if !ok {
@@ -152,6 +156,12 @@ func (m *nvdPackageMerger) dropCovered(entry *transformers.RelatedEntries) {
 			key := nvdPackageKey{cve: cve, ecosystem: strings.ToLower(aph.Package.Ecosystem), name: strings.ToLower(aph.Package.Name)}
 			if by, covered := m.covered[key]; covered {
 				changesBy[by] = append(changesBy[by], fmt.Sprintf("dropped %s:%s: covered by %s", aph.Package.Ecosystem, aph.Package.Name, by))
+				for _, r := range wrapped.Restated {
+					label := r.Package.Ecosystem + ":" + r.Package.Name
+					kept = append(kept, r)
+					restored = append(restored, label)
+					changesBy[by] = append(changesBy[by], "kept CPE lookup package "+label)
+				}
 				continue
 			}
 		}
@@ -167,9 +177,32 @@ func (m *nvdPackageMerger) dropCovered(entry *transformers.RelatedEntries) {
 		byIDs = append(byIDs, by)
 	}
 	sort.Strings(byIDs)
+	if len(restored) > 0 {
+		handle.BlobValue.Modifications = withoutLookupDrops(handle.BlobValue.Modifications, restored)
+	}
 	for _, by := range byIDs {
 		handle.BlobValue.Modifications = append(handle.BlobValue.Modifications, db.Modification{URL: advisoryURL(by), Changes: changesBy[by]})
 	}
+}
+
+// withoutLookupDrops returns mods without the nvd transformer's "dropped CPE lookup package" lines for the given
+// <ecosystem>:<name> labels, so a record whose lookup row the merge wrote back does not also say it was dropped. A
+// modification left with no lines is removed. mods is not changed.
+func withoutLookupDrops(mods []db.Modification, labels []string) []db.Modification {
+	var out []db.Modification
+	for _, m := range mods {
+		var changes []string
+		for _, c := range m.Changes {
+			if !slices.ContainsFunc(labels, func(l string) bool { return strings.HasPrefix(c, "dropped CPE lookup package "+l+": ") }) {
+				changes = append(changes, c)
+			}
+		}
+		if len(changes) > 0 {
+			m.Changes = changes
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // advisoryURL returns the page of an advisory ID for the modification record. An ID in no known form (a bitnami

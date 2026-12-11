@@ -35,9 +35,10 @@ type writer struct {
 	// govulndb_merge.go.
 	goMerge *goVulnDBMerger
 
-	// nvdMerge drops the package rows of `nvd` entries (from CNA data, and from the curated CPE mapping) that an
-	// unscoped github, bitnami or govulndb row for the same package covers. It is nil unless the build reconciles
-	// CNA data, and is reconciled before goMerge at Close. See nvd_package_merge.go.
+	// nvdMerge drops the package rows of `nvd` entries built from CNA data (affected[] entries, and CPE lookup rows from
+	// the CNA's cpeApplicability) that an unscoped github, bitnami or govulndb row for the same package covers. Lookup
+	// rows from NVD's configurations or the `anchoreadp` cpeApplicability are kept. It is nil unless the build
+	// reconciles CNA data, and is reconciled before goMerge at Close. See nvd_package_merge.go.
 	nvdMerge *nvdPackageMerger
 
 	// Two-tier batching: parent records (vulnerabilities + providers) and child records (related entries)

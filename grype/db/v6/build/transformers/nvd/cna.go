@@ -667,21 +667,21 @@ var cnaRegistryHosts = map[string][]string{
 	"wordpress-plugin":      {"wordpress.org/plugins"},
 }
 
-// withCNAPackages appends the CNA package handles to the ones the CPE package lookup made, dropping a lookup handle
-// only when every one of its ranges is also a range the CNA states for the same package. A lookup handle with any
-// other range is kept beside the CNA's, so NVD's analysed ranges still match where the CNA's are narrower or differ.
+// withCNAPackages splits the handles the CPE package lookup made into the ones kept beside the CNA package handles and
+// the ones dropped, dropping a lookup handle only when every one of its ranges is also a range the CNA states for the
+// same package. A lookup handle with any other range is kept beside the CNA's, so NVD's analysed ranges still match
+// where the CNA's are narrower or differ.
 // The CNA rows take the lookup row's fix dates where they are earlier, see keepEarlierFixDates.
 // It also returns a line for each package added and each lookup row dropped, naming container as the source. The
 // added line carries the CNA ranges when a lookup row for the package is kept, so the two rows can be told apart.
-func withCNAPackages(lookup, cna []db.AffectedPackageHandle, container string) ([]db.AffectedPackageHandle, []string) {
+func withCNAPackages(lookup, cna []db.AffectedPackageHandle, container string) (kept, dropped []db.AffectedPackageHandle, changes []string) {
 	// the CNA can name a package in more than one entry, each giving its own handle
 	named := make(map[string][]*db.PackageBlob, len(cna))
 	for _, h := range cna {
 		key := packageLabel(h)
 		named[key] = append(named[key], h.BlobValue)
 	}
-	var out []db.AffectedPackageHandle
-	var dropped []string
+	var droppedLines []string
 	keptLookup := make(map[string]bool)
 	for _, h := range lookup {
 		key := packageLabel(h)
@@ -690,15 +690,15 @@ func withCNAPackages(lookup, cna []db.AffectedPackageHandle, container string) (
 			keepEarlierFixDates(blob, h.BlobValue)
 		}
 		if ok && rangesStated(h.BlobValue, blobs) {
-			dropped = append(dropped, fmt.Sprintf("dropped CPE lookup package %s: %s affected[] states the same ranges", key, container))
+			droppedLines = append(droppedLines, fmt.Sprintf("dropped CPE lookup package %s: %s affected[] states the same ranges", key, container))
+			dropped = append(dropped, h)
 			continue
 		}
 		keptLookup[key] = true
-		out = append(out, h)
+		kept = append(kept, h)
 	}
 
 	// a package the CNA names twice, or two lookup rows for one package, would repeat a line
-	var changes []string
 	add := func(line string) {
 		if !slices.Contains(changes, line) {
 			changes = append(changes, line)
@@ -716,18 +716,27 @@ func withCNAPackages(lookup, cna []db.AffectedPackageHandle, container string) (
 		}
 		add(line)
 	}
-	for _, line := range dropped {
+	for _, line := range droppedLines {
 		add(line)
 	}
-	return append(out, cna...), changes
+	return kept, dropped, changes
 }
 
-// splitCNAPackages is withCNAPackages with its result split into the lookup handles it keeps and the CNA handles,
-// which it appends after them, so the CNA handles can be written as transformers.CNAAffectedPackage.
-func splitCNAPackages(lookup, cna []db.AffectedPackageHandle, container string) (kept, added []db.AffectedPackageHandle, changes []string) {
-	all, changes := withCNAPackages(lookup, cna, container)
-	n := len(all) - len(cna)
-	return all[:n:n], all[n:], changes
+// splitCNAPackages runs withCNAPackages and returns the lookup handles to write as they are and the handles to write as
+// transformers.CNAAffectedPackage, which the nvd package merge may drop. The dropped lookup handles are returned by
+// package label as restated, so they can ride on the CNA rows and be written back if the merge drops those. When
+// fromCNA is set the lookup handles were built from the CNA's own cpeApplicability, so they are returned with the CNA
+// handles and nothing is restated.
+func splitCNAPackages(lookup, cna []db.AffectedPackageHandle, container string, fromCNA bool) (kept, added []db.AffectedPackageHandle, restated map[string][]db.AffectedPackageHandle, changes []string) {
+	kept, dropped, changes := withCNAPackages(lookup, cna, container)
+	if fromCNA {
+		return nil, append(kept, cna...), nil, changes
+	}
+	restated = make(map[string][]db.AffectedPackageHandle)
+	for _, h := range dropped {
+		restated[packageLabel(h)] = append(restated[packageLabel(h)], h)
+	}
+	return kept, cna, restated, changes
 }
 
 // packageLabel names a handle's package as <ecosystem>:<name>, as the modification lines do.

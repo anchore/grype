@@ -14,11 +14,16 @@ type RelatedEntries struct {
 	Related             []any
 }
 
-// CNAAffectedPackage wraps an affected package the nvd transformer built from a CVE 5 record's affected[] entries,
-// so the nvd package merge can tell it from the rows NVD's own configurations produce through the CPE lookup. Only
-// these rows are dropped when another provider covers the package; the writer writes the handle unchanged.
+// CNAAffectedPackage wraps an affected package the nvd transformer built from CNA data (a CVE 5 record's affected[]
+// entries, or a CPE lookup row from the CNA's cpeApplicability), so the nvd package merge can tell it from the lookup
+// rows NVD's configurations or the `anchoreadp` cpeApplicability produce. Only these rows are dropped when another
+// provider covers the package; the writer writes the handle unchanged.
 type CNAAffectedPackage struct {
 	Handle db.AffectedPackageHandle
+	// Restated holds the CPE lookup rows for the same package the transformer dropped because the CNA states their
+	// ranges. The merge writes them back when it drops this row, so the drop never removes a lookup row built from
+	// NVD's configurations or the `anchoreadp` cpeApplicability.
+	Restated []db.AffectedPackageHandle
 }
 
 // GoVulnDBAffectedPackage wraps an affected package emitted by the govulndb transformer with

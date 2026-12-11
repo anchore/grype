@@ -578,3 +578,48 @@ func TestNVDPackageMerge_failedCloseClosesStore(t *testing.T) {
 	require.ErrorContains(t, w.Close(), "missing fix date")
 	require.ErrorContains(t, w.(*writer).store.SetDBMetadata(), "database is closed")
 }
+
+// a lookup row the transformer dropped because the CNA restates it is written back when the merge drops the CNA row,
+// and the record no longer says it was dropped
+func TestNVDPackageMerge_writesBackRestatedLookupRow(t *testing.T) {
+	pkg := &db.Package{Ecosystem: "python", Name: "cryptography"}
+	row := func(constraint string) db.AffectedPackageHandle {
+		return db.AffectedPackageHandle{Package: pkg, BlobValue: &db.PackageBlob{Ranges: []db.Range{{Version: db.Version{Constraint: constraint}}}}}
+	}
+	lookup := row("= 3.2")
+	nvdEntry := transformers.RelatedEntries{
+		VulnerabilityHandle: &db.VulnerabilityHandle{
+			Name:       "CVE-2020-25659",
+			ProviderID: "nvd",
+			BlobValue: &db.VulnerabilityBlob{ID: "CVE-2020-25659", Modifications: []db.Modification{{
+				URL: "https://www.cve.org/CVERecord?id=CVE-2020-25659",
+				Changes: []string{
+					"added package python:cryptography from cna affected[]",
+					"dropped CPE lookup package python:cryptography: cna affected[] states the same ranges",
+				},
+			}}},
+		},
+		Related: []any{transformers.CNAAffectedPackage{Handle: row("= 3.2"), Restated: []db.AffectedPackageHandle{lookup}}},
+	}
+	ghsaEntry := transformers.RelatedEntries{
+		VulnerabilityHandle: &db.VulnerabilityHandle{
+			Name:       "GHSA-hggm-jpg3-v476",
+			ProviderID: "github",
+			Status:     db.VulnerabilityActive,
+			BlobValue:  &db.VulnerabilityBlob{ID: "GHSA-hggm-jpg3-v476", Aliases: []string{"CVE-2020-25659"}},
+		},
+		Related: []any{row("< 3.2")},
+	}
+
+	out := mergeFor(nvdEntry, ghsaEntry)
+	require.Len(t, out, 1)
+	require.Len(t, out[0].Related, 1)
+	assert.Equal(t, lookup, out[0].Related[0], "the lookup row is written back as it is")
+	assert.Equal(t, []db.Modification{
+		{URL: "https://www.cve.org/CVERecord?id=CVE-2020-25659", Changes: []string{"added package python:cryptography from cna affected[]"}},
+		{URL: "https://github.com/advisories/GHSA-hggm-jpg3-v476", Changes: []string{
+			"dropped python:cryptography: covered by GHSA-hggm-jpg3-v476",
+			"kept CPE lookup package python:cryptography",
+		}},
+	}, out[0].VulnerabilityHandle.BlobValue.Modifications)
+}

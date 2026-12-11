@@ -89,7 +89,7 @@ func transform(cfg Config, vulnerability unmarshal.NVDVulnerability, state provi
 		}
 	}
 
-	cpeHandles, packageHandles, cnaHandles, modifications := getAffected(cfg, vulnerability, cna)
+	cpeHandles, packageHandles, cnaHandles, restated, modifications := getAffected(cfg, vulnerability, cna)
 	sort.Sort(internal.ByAffectedPackage(packageHandles))
 	sort.Sort(internal.ByAffectedPackage(cnaHandles))
 
@@ -120,9 +120,7 @@ func transform(cfg Config, vulnerability unmarshal.NVDVulnerability, state provi
 		in = append(in, a)
 	}
 
-	for _, a := range cnaHandles {
-		in = append(in, transformers.CNAAffectedPackage{Handle: a})
-	}
+	in = append(in, wrapCNA(cnaHandles, restated)...)
 
 	for _, cwe := range getCWEs(vulnerability) {
 		in = append(in, cwe)
@@ -148,7 +146,7 @@ func transformCVE5Only(cfg Config, p projection, nvdState provider.State) []data
 
 	id := p.id
 	cpeHandles, packageHandles := affectedFromConfigurations(cfg, id, p.cpeSource())
-	packageHandles, cnaHandles, _ := splitCNAPackages(packageHandles, cnaPackageHandles(p), p.affectedFrom)
+	packageHandles, cnaHandles, restated, _ := splitCNAPackages(packageHandles, cnaPackageHandles(p), p.affectedFrom, p.cpeContainer() == cnaContainer)
 	if len(cpeHandles) == 0 && len(packageHandles) == 0 && len(cnaHandles) == 0 {
 		return nil
 	}
@@ -187,11 +185,20 @@ func transformCVE5Only(cfg Config, p projection, nvdState provider.State) []data
 	for _, a := range packageHandles {
 		in = append(in, a)
 	}
-	for _, a := range cnaHandles {
-		in = append(in, transformers.CNAAffectedPackage{Handle: a})
-	}
+	in = append(in, wrapCNA(cnaHandles, restated)...)
 
 	return transformers.NewEntries(in...)
+}
+
+// wrapCNA wraps the CNA handles for the nvd package merge, putting each package's restated lookup rows on its first.
+func wrapCNA(cna []db.AffectedPackageHandle, restated map[string][]db.AffectedPackageHandle) []any {
+	var out []any
+	for _, h := range cna {
+		key := packageLabel(h)
+		out = append(out, transformers.CNAAffectedPackage{Handle: h, Restated: restated[key]})
+		delete(restated, key)
+	}
+	return out
 }
 
 func cnaDescription(p projection) string {
@@ -290,9 +297,9 @@ func getVulnStatus(vuln unmarshal.NVDVulnerability) db.VulnerabilityStatus {
 // they stay; else from the NVD configurations when the key is present, else from the CNA's cpeApplicability (see
 // cpeSource). CVE 5 package rows are added in every case. What the CVE 5 record changed is returned as modifications
 // for the NVD record. A CVE the `anchoreadp` container suppresses gets no rows at all, NVD's included.
-func getAffected(cfg Config, vulnerability unmarshal.NVDVulnerability, cna *projection) ([]db.AffectedCPEHandle, []db.AffectedPackageHandle, []db.AffectedPackageHandle, []db.Modification) {
+func getAffected(cfg Config, vulnerability unmarshal.NVDVulnerability, cna *projection) ([]db.AffectedCPEHandle, []db.AffectedPackageHandle, []db.AffectedPackageHandle, map[string][]db.AffectedPackageHandle, []db.Modification) {
 	if cna != nil && cna.suppression.Enabled {
-		return nil, nil, nil, cna.modifications(map[string][]string{
+		return nil, nil, nil, nil, cna.modifications(map[string][]string{
 			anchoreADPContainer: {fmt.Sprintf("suppressed by %s: %s", anchoreADPContainer, cna.suppression.Reason)},
 		})
 	}
@@ -309,7 +316,7 @@ func getAffected(cfg Config, vulnerability unmarshal.NVDVulnerability, cna *proj
 
 	cpeHandles, packageHandles := affectedFromConfigurations(cfg, vulnerability.ID, configurations)
 	if cna == nil {
-		return cpeHandles, packageHandles, nil, nil
+		return cpeHandles, packageHandles, nil, nil, nil
 	}
 
 	changes := make(map[string][]string)
@@ -321,9 +328,9 @@ func getAffected(cfg Config, vulnerability unmarshal.NVDVulnerability, cna *proj
 	case fromCVE5 && len(cpeHandles) > 0:
 		changes[c] = append(changes[c], fmt.Sprintf("added CPE rows from %s cpeApplicability: the NVD record has no configurations", c))
 	}
-	lookupHandles, cnaHandles, packageChanges := splitCNAPackages(packageHandles, cnaPackageHandles(*cna), cna.affectedFrom)
+	lookupHandles, cnaHandles, restated, packageChanges := splitCNAPackages(packageHandles, cnaPackageHandles(*cna), cna.affectedFrom, fromCVE5 && c == cnaContainer)
 	changes[cna.affectedFrom] = append(changes[cna.affectedFrom], packageChanges...)
-	return cpeHandles, lookupHandles, cnaHandles, cna.modifications(changes)
+	return cpeHandles, lookupHandles, cnaHandles, restated, cna.modifications(changes)
 }
 
 func affectedFromConfigurations(cfg Config, id string, configurations []nvd.Configuration) ([]db.AffectedCPEHandle, []db.AffectedPackageHandle) {

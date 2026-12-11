@@ -15,6 +15,7 @@ import (
 	"github.com/anchore/grype/grype/db/internal/provider/unmarshal/nvd"
 	"github.com/anchore/grype/grype/db/provider/entry"
 	db "github.com/anchore/grype/grype/db/v6"
+	"github.com/anchore/grype/grype/db/v6/build/transformers"
 	"github.com/anchore/grype/grype/db/v6/build/transformers/internal"
 	"github.com/anchore/grype/grype/version"
 )
@@ -1069,10 +1070,8 @@ func TestWithCNAPackages_keepsEarlierFixDates(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, _ := withCNAPackages([]db.AffectedPackageHandle{tt.lookup}, []db.AffectedPackageHandle{tt.cna}, cnaContainer)
-			cna := got[len(got)-1]
-			require.Equal(t, "< 0.25.0", cna.BlobValue.Ranges[0].Version.Constraint, "the CNA row is last")
-			fix := cna.BlobValue.Ranges[0].Fix
+			withCNAPackages([]db.AffectedPackageHandle{tt.lookup}, []db.AffectedPackageHandle{tt.cna}, cnaContainer)
+			fix := tt.cna.BlobValue.Ranges[0].Fix
 			require.NotNil(t, fix.Detail)
 			require.Equal(t, tt.wantDate, fix.Detail.Available.Date.Format("2006-01-02"))
 		})
@@ -1093,13 +1092,10 @@ func TestWithCNAPackages_datesEveryCNAHandleForThePackage(t *testing.T) {
 		}
 	}
 
-	got, _ := withCNAPackages(
-		[]db.AffectedPackageHandle{handle("2025-09-04")},
-		[]db.AffectedPackageHandle{handle("2026-11-30"), handle("2026-11-30")},
-		anchoreADPContainer,
-	)
-	require.Len(t, got, 2)
-	for _, h := range got {
+	cna := []db.AffectedPackageHandle{handle("2026-11-30"), handle("2026-11-30")}
+	kept, _, _ := withCNAPackages([]db.AffectedPackageHandle{handle("2025-09-04")}, cna, anchoreADPContainer)
+	require.Empty(t, kept)
+	for _, h := range cna {
 		require.Equal(t, "2025-09-04", h.BlobValue.Ranges[0].Fix.Detail.Available.Date.Format("2006-01-02"))
 	}
 }
@@ -1135,14 +1131,68 @@ func TestWithCNAPackages_keepsLookupRowWithOtherRanges(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, changes := withCNAPackages([]db.AffectedPackageHandle{tt.lookup}, tt.cna, cnaContainer)
+			kept, dropped, changes := withCNAPackages([]db.AffectedPackageHandle{tt.lookup}, tt.cna, cnaContainer)
 			require.Equal(t, tt.wantChanges, changes)
 			if tt.wantLookup {
-				require.Len(t, got, len(tt.cna)+1)
-				require.Same(t, tt.lookup.BlobValue, got[0].BlobValue)
+				require.Len(t, kept, 1)
+				require.Same(t, tt.lookup.BlobValue, kept[0].BlobValue)
+				require.Empty(t, dropped)
 				return
 			}
-			require.Len(t, got, len(tt.cna))
+			require.Empty(t, kept)
+			require.Len(t, dropped, 1)
+			require.Same(t, tt.lookup.BlobValue, dropped[0].BlobValue)
 		})
 	}
+}
+
+// CVE-2026-47392: NVD has no configurations, so the CPE rows come from the `anchoreadp` cpeApplicability, whose
+// praison:praisonai match gives a lookup row for python/praisonai. The anchoreadp affected[] states the same range, so
+// the lookup row is dropped and rides on the CNA row, for the nvd package merge to write back.
+func TestTransform_anchoreADPLookupRowRidesOnTheCNARow(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.CNA = newTestIndex(t, "CVE-2026-47392")
+	vulns := loadFixture(t, "testdata/cna/nvd/CVE-2026-47392.json")
+	require.Len(t, vulns, 1)
+	entries, err := Transformer(cfg)(vulns[0], inputProviderState("nvd"))
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+
+	var restated []string
+	for _, rel := range entries[0].Data.(transformers.RelatedEntries).Related {
+		switch r := rel.(type) {
+		case db.AffectedPackageHandle:
+			t.Errorf("no lookup row is written on its own: %s", r.String())
+		case transformers.CNAAffectedPackage:
+			for _, h := range r.Restated {
+				restated = append(restated, packageLabel(r.Handle)+" carries "+h.String())
+			}
+		}
+	}
+	require.Equal(t, []string{
+		`python:praisonai carries package(ranges={python < 4.6.40} (fixed in 4.6.40), cves=CVE-2026-47392, os=0, pkg="python/praisonai (cpe:2.3:a:praison:praisonai:*:*:*:*:*:python:*:*)", vuln=0)`,
+	}, restated)
+}
+
+func TestSplitCNAPackages_lookupRowsFromTheCNAAreCNARows(t *testing.T) {
+	handle := func(name, constraint string) db.AffectedPackageHandle {
+		return db.AffectedPackageHandle{
+			Package:   &db.Package{Ecosystem: "python", Name: name},
+			BlobValue: &db.PackageBlob{Ranges: []db.Range{{Version: db.Version{Constraint: constraint}}}},
+		}
+	}
+	lookup := []db.AffectedPackageHandle{handle("a", "< 1.0"), handle("b", "< 2.0")}
+	cna := []db.AffectedPackageHandle{handle("b", "< 2.0")}
+
+	// from NVD's configurations: a stays as it is, and b, which the CNA restates, rides on the CNA row
+	kept, added, restated, _ := splitCNAPackages(lookup, cna, cnaContainer, false)
+	require.Equal(t, lookup[:1], kept)
+	require.Equal(t, cna, added)
+	require.Equal(t, map[string][]db.AffectedPackageHandle{"python:b": lookup[1:]}, restated)
+
+	// from the CNA's cpeApplicability: a is a CNA row too, and b is the CNA's own data, so nothing rides
+	kept, added, restated, _ = splitCNAPackages(lookup, cna, cnaContainer, true)
+	require.Empty(t, kept)
+	require.Equal(t, []db.AffectedPackageHandle{lookup[0], cna[0]}, added)
+	require.Empty(t, restated)
 }
