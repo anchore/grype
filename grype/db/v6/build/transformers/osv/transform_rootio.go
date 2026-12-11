@@ -159,9 +159,9 @@ func rootioPackageType(ecosystem string) pkg.Type {
 	switch strings.ToLower(rest) {
 	case "npm":
 		return pkg.NpmPkg
-	case "pypi", "python", "pip":
+	case "pypi", pythonRangeType, "pip":
 		return pkg.PythonPkg
-	case "maven", "java":
+	case mavenRangeType, "java":
 		return pkg.JavaPkg
 	}
 	parts := strings.SplitN(rest, ":", 2)
