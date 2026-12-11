@@ -4,6 +4,7 @@ package v6
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -123,9 +124,12 @@ const (
 	rapidfortDebianDistro = "rapidfort-debian"
 	rapidfortUbuntuDistro = "rapidfort-ubuntu"
 
-	apkEcosystem = string(pkg.ApkPkg)
-	debEcosystem = string(pkg.DebPkg)
-	rpmEcosystem = string(pkg.RpmPkg)
+	apkEcosystem    = string(pkg.ApkPkg)
+	debEcosystem    = string(pkg.DebPkg)
+	rpmEcosystem    = string(pkg.RpmPkg)
+	npmEcosystem    = string(pkg.NpmPkg)
+	pythonEcosystem = string(pkg.PythonPkg)
+	javaEcosystem   = string(pkg.JavaPkg)
 
 	highPriority    = 10
 	higherPriority  = 20
@@ -214,12 +218,48 @@ func rapidfortRPMRules(applicable string) []SearchRule {
 	return rules
 }
 
+// rootioSearchRules search Root IO (now Aikido) builds, which have no data of their own, by upstream name:
+// `rootio-x`, `rootio_x`, `@rootio/x`, `@rootio/scope__x` (`@scope/x`) and `io.root.group:x`.
+func rootioSearchRules() []SearchRule {
+	// name rules skip CPE searches
+	const anyCPEProduct = `.+`
+
+	upstreamName := func(action SearchRuleAction, ecosystem, prefixed, exclude, upstream string) SearchRule {
+		return SearchRule{Action: action, MatchEcosystem: ecosystem, MatchPackageName: prefixed,
+			ExcludePackageName: exclude, ExcludeCPEProduct: anyCPEProduct, ReplacementPackageName: upstream}
+	}
+
+	const npmScoped = `@rootio/(?P<scope>.+?)__(?P<upstream>.+)`
+
+	rules := []SearchRule{
+		upstreamName(SearchRuleAdd, pythonEcosystem, `rootio[-_](?P<upstream>.+)`, "", "${upstream}"),
+		upstreamName(SearchRuleAdd, npmEcosystem, npmScoped, "", "@${scope}/${upstream}"),
+		upstreamName(SearchRuleAdd, npmEcosystem, `(?:@rootio/|rootio-)(?P<upstream>.+)`, npmScoped, "${upstream}"),
+		upstreamName(SearchRuleAdd, javaEcosystem, `io\.root\.(?P<upstream>.+)`, "", "${upstream}"),
+	}
+	for _, ecosystem := range []string{apkEcosystem, debEcosystem} {
+		rules = append(rules,
+			upstreamName(SearchRuleReplace, ecosystem, `rootio-(?P<upstream>.+)`, "", "${upstream}"),
+			SearchRule{Action: SearchRuleAdd, MatchEcosystem: ecosystem,
+				MatchCPEVendor: `rootio[-_](?P<vendor>.+)`, MatchCPEProduct: `rootio[-_](?P<product>.+)`,
+				ReplacementCPEVendor: "${vendor}", ReplacementCPEProduct: "${product}"},
+		)
+	}
+	return rules
+}
+
+// versionAgnosticSearchRules apply to any DB version, including those before 6.1.11, which lack the data
+// other rules route to.
+func versionAgnosticSearchRules() []SearchRule {
+	return rootioSearchRules()
+}
+
 // KnownSearchRules are the search rules seeded into a newly built DB. A client applies them itself only
 // to a DB from 6.1.11 on whose table is missing or unreadable; a DB with the table is authoritative,
-// even when it has no rules, and an older DB gets none. Patterns are anchored, so partial matches need an explicit
-// `.*`.
+// even when it has no rules, and an older DB gets only versionAgnosticSearchRules. Patterns are anchored,
+// so partial matches need an explicit `.*`.
 func KnownSearchRules() []SearchRule {
-	return append(rapidfortRPMRules(afterSearchRules), []SearchRule{
+	return slices.Concat(versionAgnosticSearchRules(), rapidfortRPMRules(afterSearchRules), []SearchRule{
 		// no rf- name rule for dpkg: rf- names appear in both streams
 		{Action: SearchRuleReplace, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortUbuntuDistro,
 			MatchEcosystem: debEcosystem, MatchPackageVersion: rapidfortDpkgRebuildMarker, ReplacementChannel: new("rf"), Priority: highestPriority},
@@ -229,7 +269,7 @@ func KnownSearchRules() []SearchRule {
 		// rapidfort-alpine data is complete, so its packages are not searched by CPE
 		{Action: SearchRuleDrop, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortAlpineDistro,
 			MatchDistroVersion: publishedReleases(rapidfortAlpineReleases), MatchEcosystem: apkEcosystem, MatchCPEProduct: `.*`},
-	}...)
+	})
 }
 
 func KnownPackageSpecifierOverrides() []PackageSpecifierOverride {

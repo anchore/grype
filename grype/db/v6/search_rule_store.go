@@ -14,9 +14,8 @@ import (
 
 type SearchRuleStoreReader interface {
 	// GetSearchRules returns the search rules this client applies, in table order. A DB that predates the
-	// table gets none: it has none of the data the rules route searches to. Otherwise the table is
-	// authoritative, even when it is empty or every row is skipped. Rows this client cannot apply are
-	// skipped with a warning.
+	// table gets only versionAgnosticSearchRules. Otherwise the table is authoritative, even when it is
+	// empty or every row is skipped. Rows this client cannot apply are skipped with a warning.
 	GetSearchRules() []SearchRule
 }
 
@@ -43,17 +42,16 @@ type searchRuleRow struct {
 
 func (s *searchRuleStore) GetSearchRules() []SearchRule {
 	if s.dbVersion.LessThan(searchRulesIntroduced) {
-		// a rule routes a search to rows (e.g. a RapidFort rebuild's channel) such a DB does not have, and a
-		// rerouted search does not fall back to the base distro, so the package would match nothing
-		return nil
+		// other rules route searches to rows such a DB lacks
+		return applicableSearchRules(builtInSearchRules(versionAgnosticSearchRules()), nil)
 	}
 	if !s.db.Migrator().HasTable(&SearchRule{}) {
-		return applicableSearchRules(builtInSearchRules(), nil)
+		return applicableSearchRules(builtInSearchRules(KnownSearchRules()), nil)
 	}
 	rows, unknown, err := s.readSearchRules()
 	if err != nil {
 		log.WithFields("error", err).Warn("unable to read search rules from DB; using the built-in rules")
-		return applicableSearchRules(builtInSearchRules(), nil)
+		return applicableSearchRules(builtInSearchRules(KnownSearchRules()), nil)
 	}
 	return applicableSearchRules(rows, unknown)
 }
@@ -95,8 +93,7 @@ func (s *searchRuleStore) readSearchRules() (rows []searchRuleRow, unknown []str
 	return rows, unknown, nil
 }
 
-func builtInSearchRules() []searchRuleRow {
-	known := KnownSearchRules()
+func builtInSearchRules(known []SearchRule) []searchRuleRow {
 	rows := make([]searchRuleRow, len(known))
 	for i, r := range known {
 		rows[i].SearchRule = r

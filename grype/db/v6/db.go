@@ -62,7 +62,8 @@ const (
 	//         timestamp, exploitation, automatable, technicalImpact), one row per CVE and
 	//         source. Not surfaced in vulnerability.Metadata or scan output; readable only via
 	//         Reader.GetSsvcs.
-	// 6.1.11: Add SearchRule table (search_rules): data-defined rules that rewrite how a package is searched
+	// 6.1.11: Add SearchRule table (search_rules): data-defined rules that rewrite how a package is searched.
+	//         Remove the RootIO field from PackageQualifiers (Root IO support is removed)
 )
 
 const (
