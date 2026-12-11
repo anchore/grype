@@ -53,6 +53,26 @@ func TestMatcherDpkg_DirectMatch_DHI(t *testing.T) {
 				AsDistroSearch()
 		})
 
+		t.Run("affected DHI package matches when the release has a VERSION_CODENAME", func(t *testing.T) {
+			// DHI Debian images carry the Debian codename in /etc/os-release, but DHI records are
+			// published by release number only and carry no codename
+			p := dbtest.NewPackage("coreutils", "9.7-3+dhi3", syftPkg.DebPkg).
+				WithDistro(distro.New(distro.DHI, "13", "trixie")).
+				Build()
+
+			db.Match(t, &matcher, p).
+				SelectMatch("DHI-CVE-2017-18018-coreutils").
+				SelectDetailByType(match.ExactDirectMatch).
+				AsDistroSearch()
+		})
+
+		t.Run("different DHI release with a VERSION_CODENAME is isolated", func(t *testing.T) {
+			p := dbtest.NewPackage("coreutils", "9.7-3+dhi3", syftPkg.DebPkg).
+				WithDistro(distro.New(distro.DHI, "14", "forky")).
+				Build()
+			db.Match(t, &matcher, p).IsEmpty()
+		})
+
 		t.Run("fixed DHI package does not match", func(t *testing.T) {
 			p := dbtest.NewPackage("coreutils", "9.7-3+dhi4", syftPkg.DebPkg).
 				WithDistro(dbtest.DHI13).
