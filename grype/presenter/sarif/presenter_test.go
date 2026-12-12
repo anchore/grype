@@ -549,3 +549,127 @@ func Test_imageShortPathName(t *testing.T) {
 		})
 	}
 }
+
+func Test_cweIDs(t *testing.T) {
+	tests := []struct {
+		name     string
+		match    models.Match
+		expected []string
+	}{
+		{
+			name: "no cwes",
+			match: models.Match{
+				Vulnerability: models.Vulnerability{
+					VulnerabilityMetadata: models.VulnerabilityMetadata{ID: "CVE-2021-0001"},
+				},
+			},
+			expected: nil,
+		},
+		{
+			name: "primary cwes sorted numerically and deduplicated",
+			match: models.Match{
+				Vulnerability: models.Vulnerability{
+					VulnerabilityMetadata: models.VulnerabilityMetadata{
+						ID: "GHSA-jfh8-c2jp-5v3q",
+						CWEs: []models.CWE{
+							{Cve: "CVE-2021-44228", CWE: "CWE-917", Source: "nvd@nist.gov"},
+							{Cve: "CVE-2021-44228", CWE: "CWE-502", Source: "nvd@nist.gov"},
+							{Cve: "CVE-2021-44228", CWE: "CWE-20", Source: "cna"},
+							{Cve: "CVE-2021-44228", CWE: "cwe-502", Source: "cna"},
+							{Cve: "CVE-2021-44228", CWE: "CWE-400", Source: "nvd@nist.gov"},
+							{Cve: "CVE-2021-44228", CWE: "  "},
+						},
+					},
+				},
+			},
+			expected: []string{"CWE-20", "CWE-400", "CWE-502", "CWE-917"},
+		},
+		{
+			name: "combines primary related and kev cwes",
+			match: models.Match{
+				Vulnerability: models.Vulnerability{
+					VulnerabilityMetadata: models.VulnerabilityMetadata{
+						ID:   "GHSA-xxxx-yyyy-zzzz",
+						CWEs: []models.CWE{{CWE: "CWE-79"}},
+						KnownExploited: []models.KnownExploited{
+							{CVE: "CVE-2024-0001", CWEs: []string{"CWE-89", "CWE-79"}},
+						},
+					},
+				},
+				RelatedVulnerabilities: []models.VulnerabilityMetadata{
+					{
+						ID:   "CVE-2024-0001",
+						CWEs: []models.CWE{{CWE: "CWE-20"}, {CWE: "NVD-CWE-Other"}},
+					},
+				},
+			},
+			expected: []string{"CWE-20", "CWE-79", "CWE-89", "NVD-CWE-Other"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, cweIDs(tc.match))
+		})
+	}
+}
+
+func Test_cweTags(t *testing.T) {
+	t.Run("formats numeric cwes and skips non-numeric placeholders", func(t *testing.T) {
+		got := cweTags([]string{"CWE-20", "CWE-502", "NVD-CWE-noinfo", "NVD-CWE-Other"})
+		assert.Equal(t, []string{"external/cwe/cwe-20", "external/cwe/cwe-502"}, got)
+	})
+
+	t.Run("caps tag count at maxRuleTags", func(t *testing.T) {
+		in := []string{
+			"CWE-1", "CWE-2", "CWE-3", "CWE-4", "CWE-5",
+			"CWE-6", "CWE-7", "CWE-8", "CWE-9", "CWE-10", "CWE-11",
+		}
+		got := cweTags(in)
+		assert.Len(t, got, maxRuleTags)
+		assert.Equal(t, "external/cwe/cwe-1", got[0])
+		assert.Equal(t, "external/cwe/cwe-9", got[maxRuleTags-1])
+	})
+}
+
+func TestSarifRulesIncludeCWEsAndValidateSchema(t *testing.T) {
+	sch, err := jsonschema.NewCompiler().Compile("testdata/sarif-schema-2.1.0.json")
+	require.NoError(t, err)
+
+	pb := internal.GeneratePresenterConfig(t, internal.DirectorySource)
+	require.NotEmpty(t, pb.Document.Matches)
+	pb.Document.Matches[0].Vulnerability.CWEs = []models.CWE{
+		{Cve: "CVE-2021-44228", CWE: "CWE-917"},
+		{Cve: "CVE-2021-44228", CWE: "CWE-20"},
+		{Cve: "CVE-2021-44228", CWE: "CWE-502"},
+		{Cve: "CVE-2021-44228", CWE: "CWE-400"},
+	}
+
+	pres := NewPresenter(pb)
+	report, err := pres.toSarifReport()
+	require.NoError(t, err)
+	require.Len(t, report.Runs, 1)
+	require.NotEmpty(t, report.Runs[0].Tool.Driver.Rules)
+
+	rule0 := report.Runs[0].Tool.Driver.Rules[0]
+	assert.Equal(t, []string{"CWE-20", "CWE-400", "CWE-502", "CWE-917"}, rule0.Properties["cwes"])
+	assert.Equal(t, []string{
+		"external/cwe/cwe-20",
+		"external/cwe/cwe-400",
+		"external/cwe/cwe-502",
+		"external/cwe/cwe-917",
+	}, rule0.Properties["tags"])
+
+	// Second rule has no CWEs, so cwes/tags properties should remain omitted.
+	if len(report.Runs[0].Tool.Driver.Rules) > 1 {
+		rule1 := report.Runs[0].Tool.Driver.Rules[1]
+		assert.NotContains(t, rule1.Properties, "cwes")
+		assert.NotContains(t, rule1.Properties, "tags")
+	}
+
+	var buf bytes.Buffer
+	require.NoError(t, pres.Present(&buf))
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	require.NoError(t, sch.Validate(inst), "SARIF output with CWEs does not conform to SARIF 2.1.0 schema")
+}
