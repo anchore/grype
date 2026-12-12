@@ -49,17 +49,27 @@ func (p *Presenter) Present(output io.Writer) error {
 	// a consistent cyclondx BOM across syft and grype
 	cyclonedxBOM := cyclonedxhelpers.ToFormatModel(*p.sbom)
 
-	// empty the tool metadata and add grype metadata
-	cyclonedxBOM.Metadata.Tools = &cyclonedx.ToolsChoice{
-		Components: &[]cyclonedx.Component{
-			{
-				Type:    cyclonedx.ComponentTypeApplication,
-				Author:  "anchore",
-				Name:    p.id.Name,
-				Version: p.id.Version,
-			},
-		},
+	// preserve the tools recorded in the source SBOM (e.g. syft) and append
+	// grype to the list rather than replacing it
+	grypeTool := cyclonedx.Component{
+		Type:    cyclonedx.ComponentTypeApplication,
+		Author:  "anchore",
+		Name:    p.id.Name,
+		Version: p.id.Version,
 	}
+	tools := make([]cyclonedx.Component, 0)
+	if cyclonedxBOM.Metadata.Tools != nil && cyclonedxBOM.Metadata.Tools.Components != nil {
+		for _, tool := range *cyclonedxBOM.Metadata.Tools.Components {
+			// skip the placeholder produced when the SBOM has no descriptor
+			// information and avoid recording grype more than once
+			if tool.Name == "" || tool.Name == grypeTool.Name {
+				continue
+			}
+			tools = append(tools, tool)
+		}
+	}
+	tools = append(tools, grypeTool)
+	cyclonedxBOM.Metadata.Tools = &cyclonedx.ToolsChoice{Components: &tools}
 
 	vulns := make([]cyclonedx.Vulnerability, 0)
 	for _, m := range p.document.Matches {
