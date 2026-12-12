@@ -250,3 +250,29 @@ func TestFuzzyVersion_Compare_NilScenarios(t *testing.T) {
 		})
 	}
 }
+
+func TestFuzzyVersion_Compare_ServicePack(t *testing.T) {
+	tests := []struct {
+		name string
+		a    string
+		b    string
+		want int
+	}{
+		{name: "base release sorts before -SP2", a: "v1500", b: "v1500-SP2", want: -1},
+		{name: "-SP2 sorts after base release", a: "v1500-SP2", b: "v1500", want: 1},
+		{name: "-sp1 sorts before -sp2", a: "1500-sp1", b: "1500-sp2", want: -1},
+		{name: "-sp2 sorts before -sp10 numerically", a: "1.2.3-sp2", b: "1.2.3-sp10", want: -1},
+		{name: "-sp10 sorts after -sp2 numerically", a: "1.2.3-sp10", b: "1.2.3-sp2", want: 1},
+		{name: "-sp1 sorts after semver base release", a: "1.2.3-sp1", b: "1.2.3", want: 1},
+		{name: "-sp1 sorts before next patch release", a: "1.2.3-sp1", b: "1.2.4", want: -1},
+		{name: "-spring stays semver prerelease before base", a: "1.2.3-spring", b: "1.2.3", want: -1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := New(tt.a, UnknownFormat).Compare(New(tt.b, UnknownFormat))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
