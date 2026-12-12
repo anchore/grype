@@ -1,0 +1,128 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "bom-ref": "debian:12",
+      "type": "container",
+      "name": "debian:12"
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "pkg:deb/debian/libc6@2.36-9+deb12u10?arch=amd64&distro=debian-12",
+      "type": "library",
+      "name": "libc6",
+      "version": "2.36-9+deb12u10",
+      "purl": "pkg:deb/debian/libc6@2.36-9+deb12u10?arch=amd64&distro=debian-12",
+      "properties": [
+        {"name": "aquasecurity:trivy:PkgType", "value": "debian"},
+        {"name": "aquasecurity:trivy:SrcName", "value": "glibc"},
+        {"name": "aquasecurity:trivy:SrcVersion", "value": "2.36"},
+        {"name": "aquasecurity:trivy:SrcRelease", "value": "9+deb12u10"}
+      ]
+    },
+    {
+      "bom-ref": "pkg:deb/debian/login@1:4.13+dfsg1-1+deb12u1?arch=amd64&distro=debian-12",
+      "type": "library",
+      "name": "login",
+      "version": "1:4.13+dfsg1-1+deb12u1",
+      "purl": "pkg:deb/debian/login@1:4.13+dfsg1-1+deb12u1?arch=amd64&distro=debian-12",
+      "properties": [
+        {"name": "aquasecurity:trivy:PkgType", "value": "debian"},
+        {"name": "aquasecurity:trivy:SrcName", "value": "shadow"},
+        {"name": "aquasecurity:trivy:SrcVersion", "value": "4.13+dfsg1"},
+        {"name": "aquasecurity:trivy:SrcRelease", "value": "1+deb12u1"},
+        {"name": "aquasecurity:trivy:SrcEpoch", "value": "1"}
+      ]
+    },
+    {
+      "bom-ref": "pkg:rpm/redhat/libcurl@7.76.1-23.el9_2.4?arch=x86_64&epoch=1&distro=redhat-9.2",
+      "type": "library",
+      "name": "libcurl",
+      "version": "1:7.76.1-23.el9_2.4",
+      "purl": "pkg:rpm/redhat/libcurl@7.76.1-23.el9_2.4?arch=x86_64&epoch=1&distro=redhat-9.2",
+      "properties": [
+        {"name": "aquasecurity:trivy:PkgType", "value": "redhat"},
+        {"name": "aquasecurity:trivy:SrcName", "value": "curl"},
+        {"name": "aquasecurity:trivy:SrcVersion", "value": "7.76.1"},
+        {"name": "aquasecurity:trivy:SrcRelease", "value": "23.el9_2.4"},
+        {"name": "aquasecurity:trivy:SrcEpoch", "value": "1"}
+      ]
+    },
+    {
+      "bom-ref": "pkg:rpm/redhat/bash@5.1.8-9.el9?arch=x86_64&distro=redhat-9.2",
+      "type": "library",
+      "name": "bash",
+      "version": "5.1.8-9.el9",
+      "purl": "pkg:rpm/redhat/bash@5.1.8-9.el9?arch=x86_64&distro=redhat-9.2",
+      "properties": [
+        {"name": "aquasecurity:trivy:PkgType", "value": "redhat"},
+        {"name": "aquasecurity:trivy:SrcName", "value": "bash"},
+        {"name": "aquasecurity:trivy:SrcVersion", "value": "5.1.8"},
+        {"name": "aquasecurity:trivy:SrcRelease", "value": "9.el9"}
+      ]
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/libcrypto3@3.3.2-r4?arch=x86_64&distro=3.20.3",
+      "type": "library",
+      "name": "libcrypto3",
+      "version": "3.3.2-r4",
+      "purl": "pkg:apk/alpine/libcrypto3@3.3.2-r4?arch=x86_64&distro=3.20.3",
+      "properties": [
+        {"name": "aquasecurity:trivy:PkgType", "value": "alpine"},
+        {"name": "aquasecurity:trivy:SrcName", "value": "openssl"},
+        {"name": "aquasecurity:trivy:SrcVersion", "value": "3.3.2-r4"}
+      ]
+    },
+    {
+      "bom-ref": "pkg:deb/debian/hostname@3.23+nmu1?arch=amd64&distro=debian-12",
+      "type": "library",
+      "name": "hostname",
+      "version": "3.23+nmu1",
+      "purl": "pkg:deb/debian/hostname@3.23+nmu1?arch=amd64&distro=debian-12",
+      "properties": [
+        {"name": "aquasecurity:trivy:PkgType", "value": "debian"}
+      ]
+    },
+    {
+      "bom-ref": "pkg:npm/lodash@4.17.21",
+      "type": "library",
+      "name": "lodash",
+      "version": "4.17.21",
+      "purl": "pkg:npm/lodash@4.17.21",
+      "properties": [
+        {"name": "aquasecurity:trivy:SrcName", "value": "lodash"},
+        {"name": "aquasecurity:trivy:SrcVersion", "value": "4.17.21"}
+      ]
+    },
+    {
+      "bom-ref": "pkg:deb/debian/libattr1@1:2.4.47-2?arch=amd64&distro=debian-12",
+      "type": "library",
+      "name": "libattr1",
+      "version": "1:2.4.47-2",
+      "purl": "pkg:deb/debian/libattr1@1:2.4.47-2?arch=amd64&distro=debian-12",
+      "properties": [
+        {"name": "syft:package:type", "value": "deb"},
+        {"name": "syft:package:metadataType", "value": "dpkg-db-entry"},
+        {"name": "syft:metadata:source", "value": "attr"},
+        {"name": "syft:metadata:sourceVersion", "value": "1:2.4.47-2"},
+        {"name": "aquasecurity:trivy:SrcName", "value": "not-attr"},
+        {"name": "aquasecurity:trivy:SrcVersion", "value": "9.9"},
+        {"name": "aquasecurity:trivy:SrcRelease", "value": "1"}
+      ]
+    },
+    {
+      "bom-ref": "pkg:deb/debian/adduser@3.134?arch=all&distro=debian-12&upstream=shadow",
+      "type": "library",
+      "name": "adduser",
+      "version": "3.134",
+      "purl": "pkg:deb/debian/adduser@3.134?arch=all&distro=debian-12&upstream=shadow",
+      "properties": [
+        {"name": "aquasecurity:trivy:SrcName", "value": "not-shadow"},
+        {"name": "aquasecurity:trivy:SrcVersion", "value": "0"}
+      ]
+    }
+  ]
+}
