@@ -605,3 +605,19 @@ func Test_PurlList(t *testing.T) {
 func testFixChannels() []distro.FixChannel {
 	return distro.DefaultFixChannels()
 }
+
+func TestParseCycloneDXKeepsExtendedSupportChannel(t *testing.T) {
+	config := ProviderConfig{}
+	config.Distro.FixChannels = testFixChannels()
+	applyChannel := getDistroChannelApplier(config.Distro.FixChannels)
+
+	pkgs, ctx, _, err := syftSBOMProvider("testdata/cyclonedx-rhel-eus.json", config, applyChannel)
+	require.NoError(t, err)
+	require.NotNil(t, ctx.Distro)
+	assert.Equal(t, distro.RedHat, ctx.Distro.Type)
+	assert.Contains(t, ctx.Distro.Channels, "eus")
+
+	require.Len(t, pkgs, 1)
+	require.NotNil(t, pkgs[0].Distro)
+	assert.Contains(t, pkgs[0].Distro.Channels, "eus")
+}
