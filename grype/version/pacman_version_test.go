@@ -119,6 +119,28 @@ func TestPacmanVersionCompare(t *testing.T) {
 			want:    -1,
 			wantErr: false,
 		},
+		{
+			// libalpm treats a missing epoch as 0, so an explicit epoch wins.
+			name:    "explicit epoch against implicit zero",
+			v1:      "1:2.3.3-1",
+			v2:      "20161124-1",
+			want:    1,
+			wantErr: false,
+		},
+		{
+			name:    "implicit zero against explicit zero",
+			v1:      "0:2.3.3-1",
+			v2:      "20161124-1",
+			want:    -1,
+			wantErr: false,
+		},
+		{
+			name:    "equal epochs still compare the version",
+			v1:      "1:20161123-1",
+			v2:      "1:20161124-1",
+			want:    -1,
+			wantErr: false,
+		},
 	}
 
 	for _, tt := range tests {
