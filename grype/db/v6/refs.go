@@ -25,6 +25,7 @@ func fillRefs[T, R any](reader Reader, handles []*T, getRef refProvider[T, R], r
 	// collect all ref locations and IDs
 	var refs []idRef[R]
 	var ids []ID
+	seen := map[ID]struct{}{}
 	for i := range handles {
 		ref := getRef(handles[i])
 		if ref.id == nil {
@@ -32,18 +33,22 @@ func fillRefs[T, R any](reader Reader, handles []*T, getRef refProvider[T, R], r
 		}
 		refs = append(refs, ref)
 		id := *ref.id
-		if slices.Contains(ids, id) {
+		if _, ok := seen[id]; ok {
 			continue
 		}
+		seen[id] = struct{}{}
 		ids = append(ids, id)
 	}
 
 	// load a map with all id -> ref results
-	var values []R
-	tx := reader.(lowLevelReader).GetDB().Where("id IN (?)", ids)
-	err := tx.Find(&values).Error
-	if err != nil {
-		return err
+	db := reader.(lowLevelReader).GetDB()
+	values := make([]R, 0, len(ids))
+	for batchIDs := range slices.Chunk(ids, maxIDsPerQuery) {
+		var batchValues []R
+		if err := db.Where("id IN ?", batchIDs).Find(&batchValues).Error; err != nil {
+			return err
+		}
+		values = append(values, batchValues...)
 	}
 	refsByID := map[ID]*R{}
 	for i := range values {

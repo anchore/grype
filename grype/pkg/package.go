@@ -7,8 +7,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bmatcuk/doublestar/v4"
+
 	"github.com/anchore/grype/grype/distro"
-	"github.com/anchore/grype/grype/internal/rootio"
 	"github.com/anchore/grype/internal/log"
 	"github.com/anchore/grype/internal/stringutil"
 	"github.com/anchore/packageurl-go"
@@ -18,16 +19,6 @@ import (
 	syftPkg "github.com/anchore/syft/syft/pkg"
 	cpes "github.com/anchore/syft/syft/pkg/cataloger/common/cpe"
 )
-
-// rootioJavaGroupID returns the Maven groupID from grype's package metadata
-// for Java packages. Used by rootio.EquivalentCPEs and rootio.IsPackage to
-// detect `io.root.*`-prefixed Java backports; "" for non-Java packages.
-func rootioJavaGroupID(p Package) string {
-	if md, ok := p.Metadata.(JavaMetadata); ok {
-		return md.PomGroupID
-	}
-	return ""
-}
 
 // the source-rpm field has something akin to "util-linux-ng-2.17.2-12.28.el6_9.2.src.rpm"
 // in which case the pattern will extract out the following values for the named capture groups:
@@ -51,6 +42,7 @@ type Package struct {
 	Distro    *distro.Distro   // a specific distro this package originated from
 	Licenses  []string
 	Type      syftPkg.Type // the package type (e.g. Npm, Yarn, Python, Rpm, Deb, etc)
+	Arch      string       // the package architecture as spelled by its ecosystem (e.g. "x86_64", "amd64", "noarch", "src"), "" when unknown
 	CPEs      []cpe.CPE    // all possible Common Platform Enumerators
 	PURL      string       // the Package URL (see https://github.com/package-url/purl-spec)
 	Upstreams []UpstreamPackage
@@ -87,6 +79,7 @@ func New(p syftPkg.Package, enhancers ...Enhancer) Package {
 		Licenses:  licenses,
 		Language:  p.Language,
 		Type:      p.Type,
+		Arch:      archFromPkg(p),
 		CPEs:      p.CPEs,
 		PURL:      p.PURL,
 		Upstreams: upstreams,
@@ -120,7 +113,6 @@ func FromPackages(syftPkgs []syftPkg.Package, relationships []artifact.Relations
 	enhancers = append([]Enhancer{applyDistroOverride(config.Distro.Override)}, enhancers...)
 
 	pkgByID := make(map[ID]*Package)
-	ownedLocations := map[string][]*Package{}
 
 	for _, p := range syftPkgs {
 		if len(p.CPEs) == 0 {
@@ -134,23 +126,8 @@ func FromPackages(syftPkgs []syftPkg.Package, relationships []artifact.Relations
 
 		grypePkg := New(p, enhancers...)
 
-		// For rootio packages, also expose upstream-name-derived CPEs so the
-		// matchers' CPE path (apk NVD-CPE in particular) can reach upstream
-		// disclosures keyed under the canonical vendor:product. Symmetric to
-		// the resolver name fanout in db/v6/name; without this, syft's
-		// rootio-prefixed CPEs never align with NVD's openbsd:openssh-style
-		// records and the rootio NAK has nothing to suppress.
-		grypePkg.CPEs = append(grypePkg.CPEs, rootio.EquivalentCPEs(p, rootioJavaGroupID(grypePkg), grypePkg.CPEs)...)
-
 		pkgByID[grypePkg.ID] = &grypePkg
 		pkgs = append(pkgs, &grypePkg)
-
-		// track all owned locations
-		if owner, ok := p.Metadata.(FileOwner); ok {
-			for _, loc := range owner.OwnedFiles() {
-				ownedLocations[loc] = append(ownedLocations[loc], &grypePkg)
-			}
-		}
 	}
 
 	hasOverlapRelationships := false
@@ -175,27 +152,17 @@ func FromPackages(syftPkgs []syftPkg.Package, relationships []artifact.Relations
 		// not all SBOMs include this relationship, we want to recreate this if it's missing
 		if r.Type == artifact.OwnershipByFileOverlapRelationship {
 			hasOverlapRelationships = true
+			// overlap suppression applies only to non-OS packages; an OS package's findings come from its own distro record
+			if isOSPackage(fromPkg) {
+				continue
+			}
 		}
 		fromPkg.RelatedPackages[r.Type] = append(fromPkg.RelatedPackages[r.Type], toPkg)
 	}
 
 	// recreate overlap-by-file-ownership based on owned files for SBOMs without these relationships
-	if !hasOverlapRelationships && len(ownedLocations) > 0 {
-		for _, p := range pkgs {
-			for _, loc := range p.Locations.ToUnorderedSlice() {
-				if contained, ok := ownedLocations[loc.RealPath]; ok {
-					for _, ownerPackage := range contained {
-						if ownerPackage == p {
-							continue
-						}
-						if p.RelatedPackages == nil {
-							p.RelatedPackages = map[artifact.RelationshipType][]*Package{}
-						}
-						p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship] = append(p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], ownerPackage)
-					}
-				}
-			}
-		}
+	if !hasOverlapRelationships {
+		recreateOwnershipByFileOverlap(syftPkgs, pkgs)
 	}
 
 	return pkgs
@@ -289,6 +256,11 @@ func distroFeedIsComprehensive(dst *distro.Distro) bool {
 		// and does not have an exhaustive vulnerability feed.
 		return false
 	}
+	if dst.Type == distro.DHI {
+		// DHI shows "like debian" or "like alpine" for its package manager lineage, and its records
+		// come from the DHI feed alone, never from the Debian feed that makes Debian comprehensive.
+		return false
+	}
 	for _, d := range comprehensiveDistros {
 		if strings.EqualFold(string(d), dst.Name()) {
 			return true
@@ -315,7 +287,95 @@ var comprehensiveDistros = []distro.Type{
 	distro.Ubuntu,
 }
 
+// altRpmDBGlob matches RPM DB locations introduced in Fedora 36+.
+// Kept aligned with Syft's internal/relationship/by_file_ownership.go.
+const altRpmDBGlob = "**/rpm/{Packages,Packages.db,rpmdb.sqlite}"
+
+// globsForbiddenFromBeingOwned lists paths that must not establish file-ownership overlap
+// relationships (OS package databases and shared Debian copyright docs).
+// Based on Syft's internal/relationship/by_file_ownership.go, intentionally broader
+// where noted to cover additional OS metadata paths in Grype's overlap synthesis.
+var globsForbiddenFromBeingOwned = []string{
+	syftPkg.AlpmDBGlob,
+	syftPkg.ApkDBGlob,
+	// Intentionally broader than syft v1.57.2's syftPkg.DpkgDBGlob ("**/var/lib/dpkg/{status,status.d/**}")
+	// to also exclude /var/lib/dpkg/info/** metadata files.
+	"**/var/lib/dpkg/**",
+	syftPkg.RpmDBGlob,
+	altRpmDBGlob,
+	"**/usr/share/doc/**/copyright",
+}
+
+// ownedLocationsByPath maps each file path to the packages that own it, leaving out forbidden paths.
+// syftPkgs and pkgs must be parallel: pkgs[i] is the grype package made from syftPkgs[i].
+func ownedLocationsByPath(syftPkgs []syftPkg.Package, pkgs []*Package) map[string][]*Package {
+	ownedLocations := map[string][]*Package{}
+	for i, sp := range syftPkgs {
+		owner, ok := sp.Metadata.(FileOwner)
+		if !ok {
+			continue
+		}
+		for _, loc := range owner.OwnedFiles() {
+			if isForbiddenOwnershipPath(loc) {
+				continue
+			}
+			ownedLocations[loc] = append(ownedLocations[loc], pkgs[i])
+		}
+	}
+	return ownedLocations
+}
+
+// recreateOwnershipByFileOverlap links each non-OS package to the packages that own one of its locations.
+// syftPkgs and pkgs must be parallel: pkgs[i] is the grype package made from syftPkgs[i].
+func recreateOwnershipByFileOverlap(syftPkgs []syftPkg.Package, pkgs []*Package) {
+	ownedLocations := ownedLocationsByPath(syftPkgs, pkgs)
+	if len(ownedLocations) == 0 {
+		return
+	}
+
+	for _, p := range pkgs {
+		// overlap suppression applies only to non-OS packages owned by another package
+		if isOSPackage(p) {
+			continue
+		}
+		for _, loc := range p.Locations.ToUnorderedSlice() {
+			if loc.RealPath == "" {
+				continue
+			}
+			for _, ownerPackage := range ownedLocations[loc.RealPath] {
+				if ownerPackage == p {
+					continue
+				}
+				if p.RelatedPackages == nil {
+					p.RelatedPackages = map[artifact.RelationshipType][]*Package{}
+				}
+				if !slices.Contains(p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], ownerPackage) {
+					p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship] = append(p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], ownerPackage)
+				}
+			}
+		}
+	}
+}
+
+func isForbiddenOwnershipPath(path string) bool {
+	for _, glob := range globsForbiddenFromBeingOwned {
+		matched, err := doublestar.Match(glob, path)
+		if err != nil {
+			log.WithFields("glob", glob, "path", path, "error", err).Trace("failed to match ownership exclusion glob")
+			continue
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
+// isOSPackage reports whether p is an operating-system package managed by a distro package manager.
 func isOSPackage(p *Package) bool {
+	if p == nil {
+		return false
+	}
 	switch p.Type {
 	case syftPkg.DebPkg, syftPkg.RpmPkg, syftPkg.PortagePkg, syftPkg.AlpmPkg, syftPkg.ApkPkg:
 		return true
@@ -363,6 +423,47 @@ func dataFromPkg(p syftPkg.Package) (any, []UpstreamPackage) {
 	return metadata, upstreams
 }
 
+// archFromPkg returns the architecture recorded in the package metadata, falling back to the
+// PURL "arch" qualifier (e.g. for SBOM inputs which carry a PURL but no metadata)
+func archFromPkg(p syftPkg.Package) string {
+	var arch string
+	switch m := p.Metadata.(type) {
+	case syftPkg.RpmDBEntry:
+		arch = m.Arch
+	case syftPkg.RpmArchive:
+		arch = m.Arch
+	case syftPkg.DpkgDBEntry:
+		arch = m.Architecture
+	case syftPkg.DpkgArchiveEntry:
+		arch = m.Architecture
+	case syftPkg.ApkDBEntry:
+		arch = m.Architecture
+	case syftPkg.AlpmDBEntry:
+		arch = m.Architecture
+	case syftPkg.GolangBinaryBuildinfoEntry:
+		arch = m.Architecture
+	case syftPkg.GolangSourceEntry:
+		arch = m.Architecture
+	case syftPkg.CondaMetaPackage:
+		arch = m.Arch
+	case syftPkg.BitnamiSBOMEntry:
+		arch = m.Architecture
+	case syftPkg.SnapEntry:
+		arch = m.Architecture
+	case syftPkg.ELFBinaryPackageNoteJSONPayload:
+		arch = m.Architecture
+	}
+	if arch != "" || p.PURL == "" {
+		return arch
+	}
+
+	purl, err := packageurl.FromString(p.PURL)
+	if err != nil {
+		return ""
+	}
+	return purl.Qualifiers.Map()["arch"]
+}
+
 func javaVMDataFromPkg(p syftPkg.Package) any {
 	if value, ok := p.Metadata.(syftPkg.JavaVMInstallation); ok {
 		return JavaVMInstallationMetadata{
@@ -382,7 +483,7 @@ func apkMetadataFromPkg(p syftPkg.Package) any {
 	if m, ok := p.Metadata.(syftPkg.ApkDBEntry); ok {
 		// Grype's APK Metadata only has files, so return early
 		// and leave the field blank if there are no files.
-		if len(m.Files) == 0 && m.Architecture == "" {
+		if len(m.Files) == 0 {
 			return nil
 		}
 
@@ -394,7 +495,6 @@ func apkMetadataFromPkg(p syftPkg.Package) any {
 
 		return ApkMetadata{
 			Files: fileRecords,
-			Arch:  m.Architecture,
 		}
 	}
 
@@ -459,49 +559,44 @@ func rpmDataFromPkg(p syftPkg.Package) (metadata *RpmMetadata, upstreams []Upstr
 	switch m := p.Metadata.(type) {
 	case syftPkg.RpmDBEntry:
 		if m.SourceRpm != "" {
-			upstreams = handleSourceRPM(p.Name, m.SourceRpm)
+			upstreams = handleSourceRPM(m.SourceRpm)
 		}
 
-		if m.Epoch != nil || m.ModularityLabel != nil || m.Arch != "" {
+		if m.Epoch != nil || m.ModularityLabel != nil {
 			metadata = &RpmMetadata{
 				Epoch:           m.Epoch,
 				ModularityLabel: m.ModularityLabel,
-				Arch:            m.Arch,
 			}
 		}
 	case syftPkg.RpmArchive:
 		if m.SourceRpm != "" {
-			upstreams = handleSourceRPM(p.Name, m.SourceRpm)
+			upstreams = handleSourceRPM(m.SourceRpm)
 		}
 
-		if m.Epoch != nil || m.ModularityLabel != nil || m.Arch != "" {
+		if m.Epoch != nil || m.ModularityLabel != nil {
 			metadata = &RpmMetadata{
 				Epoch:           m.Epoch,
 				ModularityLabel: m.ModularityLabel,
-				Arch:            m.Arch,
 			}
 		}
 	}
 	return metadata, upstreams
 }
 
-func handleSourceRPM(pkgName, sourceRpm string) []UpstreamPackage {
-	var upstreams []UpstreamPackage
+// handleSourceRPM returns the source rpm as an upstream package. It is kept even when it shares the
+// binary's name: the source is searched separately, tagged "src", from the binary and its own arch.
+func handleSourceRPM(sourceRpm string) []UpstreamPackage {
 	name, version := getNameAndELVersion(sourceRpm)
-	if name == "" && version == "" {
+	if name == "" || version == "" {
 		log.Debugf("unable to extract name and version from SourceRPM=%q", sourceRpm)
-	} else if name != pkgName {
-		// don't include matches if the source package name matches the current package name
-		if name != "" && version != "" {
-			upstreams = append(upstreams,
-				UpstreamPackage{
-					Name:    name,
-					Version: version,
-				},
-			)
-		}
+		return nil
 	}
-	return upstreams
+	return []UpstreamPackage{
+		{
+			Name:    name,
+			Version: version,
+		},
+	}
 }
 
 func getNameAndELVersion(sourceRpm string) (string, string) {
@@ -598,20 +693,19 @@ func ByID(id ID, pkgs []Package) *Package {
 	return nil
 }
 
-func parseUpstream(pkgName string, value string, pkgType syftPkg.Type) []UpstreamPackage {
+func parseUpstream(value string, pkgType syftPkg.Type) []UpstreamPackage {
 	if pkgType == syftPkg.RpmPkg {
-		return handleSourceRPM(pkgName, value)
+		return handleSourceRPM(value)
 	}
-	return handleDefaultUpstream(pkgName, value)
+	return handleDefaultUpstream(value)
 }
 
-func handleDefaultUpstream(pkgName string, value string) []UpstreamPackage {
+// handleDefaultUpstream parses a "name[@version]" upstream. As with source rpms, an upstream that
+// shares the package's name is kept so it is searched as a source package too.
+func handleDefaultUpstream(value string) []UpstreamPackage {
 	fields := strings.Split(value, "@")
 	switch len(fields) {
 	case 2:
-		if fields[0] == pkgName {
-			return nil
-		}
 		return []UpstreamPackage{
 			{
 				Name:    fields[0],
@@ -619,9 +713,6 @@ func handleDefaultUpstream(pkgName string, value string) []UpstreamPackage {
 			},
 		}
 	case 1:
-		if fields[0] == pkgName {
-			return nil
-		}
 		return []UpstreamPackage{
 			{
 				Name: fields[0],

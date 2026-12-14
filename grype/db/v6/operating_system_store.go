@@ -42,6 +42,11 @@ type OSSpecifier struct {
 	// When set, only exact version matches are returned (no major-only fallback).
 	// Used for EOL lookups where we don't want e.g. Alpine 3.24 to match Alpine 3.12.
 	DisableFallback bool
+
+	// RequireVersion prevents a specifier with no major and no minor version from matching every
+	// release of the named operating system. It is set for a distribution whose records apply only
+	// to the release they were published for.
+	RequireVersion bool
 }
 
 func (d *OSSpecifier) clean() {
@@ -316,23 +321,7 @@ func applyOverride(d *OSSpecifier, override OperatingSystemSpecifierOverride) bo
 }
 
 func canUseOverride(override OperatingSystemSpecifierOverride, clientVersion *version.Version) (bool, error) {
-	if override.ApplicableClientDBSchemas == "" || clientVersion == nil {
-		return true, nil
-	}
-	c, err := version.GetConstraint(override.ApplicableClientDBSchemas, version.SemanticFormat)
-	if err != nil {
-		return true, fmt.Errorf("unable to parse version constraint: %w", err)
-	}
-	ok, err := c.Satisfied(clientVersion)
-	if err != nil {
-		return true, fmt.Errorf("unable to check if client constraint: %w", err)
-	}
-	if !ok {
-		// explicitly told that this override does not apply to this client version
-		return false, nil
-	}
-
-	return true, nil
+	return clientSchemaAllows(override.ApplicableClientDBSchemas, clientVersion)
 }
 
 func (s *operatingSystemStore) prepareQuery(d OSSpecifier) *gorm.DB {
@@ -370,6 +359,9 @@ func (s *operatingSystemStore) searchForOSExactVersions(query *gorm.DB, d OSSpec
 	}
 
 	if d.MajorVersion == "" && d.MinorVersion == "" {
+		if d.RequireVersion {
+			return nil, nil
+		}
 		return handleQuery(query, "name and codename only")
 	}
 
