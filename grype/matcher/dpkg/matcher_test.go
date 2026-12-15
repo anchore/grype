@@ -141,3 +141,17 @@ func TestMatcherDpkg_CPEMatchingWhenEnabled(t *testing.T) {
 		})
 	}
 }
+
+// a package with an empty name has nothing to search the DB by, so it matches no Debian 11 record.
+func TestMatcherDpkg_NamelessPackageHasNoMatches(t *testing.T) {
+	dbtest.SharedDBs(t, "all").
+		Run(func(t *testing.T, db *dbtest.DB) {
+			matcher := Matcher{}
+
+			p := dbtest.NewPackage("", "1.1.1k-1", syftPkg.DebPkg).
+				WithDistro(dbtest.Debian11).
+				Build()
+
+			db.Match(t, &matcher, p).IsEmpty()
+		})
+}
