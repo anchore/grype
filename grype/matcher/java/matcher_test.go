@@ -419,3 +419,90 @@ func TestMatcherJava_shouldSearchMavenBySha(t *testing.T) {
 		})
 	}
 }
+
+// namelessJavaPackage mirrors a jar catalogued by a syft version before anchore/syft#2132: no name, no
+// version, a pkg:maven/ PURL that names nothing, and no POM fields, only an archive SHA-1.
+func namelessJavaPackage() *dbtest.PackageBuilder {
+	return dbtest.NewPackage("", "", syftPkg.JavaPkg).
+		WithLanguage(syftPkg.Java).
+		WithPURL("pkg:maven/").
+		WithMetadata(pkg.JavaMetadata{
+			ArchiveDigests: []pkg.Digest{
+				{Algorithm: "sha1", Value: "236e3bfdbdc6c86629237a74f0f11414adb4e211"},
+			},
+		})
+}
+
+// a package with an empty name has nothing to search the DB by, so the name search must find nothing,
+// however many records the DB holds for the empty name's would-be neighbors.
+func TestMatcherJava_NamelessPackageHasNoNameMatches(t *testing.T) {
+	dbtest.DBs(t, "spring-webmvc").
+		Run(func(t *testing.T, db *dbtest.DB) {
+			p := namelessJavaPackage().Build()
+			matcher := &Matcher{cfg: MatcherConfig{}}
+
+			db.Match(t, matcher, p).IsEmpty()
+		})
+}
+
+// matchIDsAndDetailTypes returns each match's vulnerability ID mapped to its detail types. The dbtest
+// FindingsAssertion cannot be used for a package with an empty name, because it asserts that such a
+// package has no matches at all.
+func matchIDsAndDetailTypes(t *testing.T, matches []match.Match) map[string][]match.Type {
+	t.Helper()
+	out := make(map[string][]match.Type)
+	for _, m := range matches {
+		require.NotEmpty(t, m.Details, "match %s has no details", m.Vulnerability.ID)
+		for _, d := range m.Details {
+			out[m.Vulnerability.ID] = append(out[m.Vulnerability.ID], d.Type)
+		}
+	}
+	return out
+}
+
+// a nameless jar whose SHA-1 resolves through Maven still matches, by the name Maven reports.
+func TestMatcherJava_NamelessPackageMatchesThroughMavenSha(t *testing.T) {
+	dbtest.DBs(t, "spring-webmvc").
+		Run(func(t *testing.T, db *dbtest.DB) {
+			p := namelessJavaPackage().Build()
+			resolved := springPackage(pkg.JavaMetadata{
+				PomArtifactID: "spring-webmvc",
+				PomGroupID:    "org.springframework",
+			})
+			matcher := &Matcher{
+				cfg:           MatcherConfig{ExternalSearchConfig: ExternalSearchConfig{SearchMavenUpstream: true}},
+				MavenSearcher: mockMavenSearcher{pkg: resolved},
+			}
+
+			matches, _, err := matcher.Match(db, p)
+			require.NoError(t, err)
+
+			assert.Equal(t, map[string][]match.Type{
+				"GHSA-7phw-cxx7-q9vq": {match.ExactIndirectMatch},
+				"GHSA-r936-gwx5-v52f": {match.ExactIndirectMatch},
+			}, matchIDsAndDetailTypes(t, matches))
+		})
+}
+
+// a nameless package carrying a CPE is still found by the CPE search, which has no name criterion.
+func TestMatcherJava_NamelessPackageMatchesByCPE(t *testing.T) {
+	dbtest.SharedDBs(t, "all").
+		Run(func(t *testing.T, db *dbtest.DB) {
+			p := namelessJavaPackage().
+				WithCPE("cpe:2.3:a:openssl:openssl:1.1.1k:*:*:*:*:*:*:*").
+				Build()
+			matcher := &Matcher{cfg: MatcherConfig{UseCPEs: true}}
+
+			matches, _, err := matcher.Match(db, p)
+			require.NoError(t, err)
+
+			assert.Equal(t, map[string][]match.Type{
+				"CVE-2022-0778": {match.CPEMatch},
+				"CVE-2023-0286": {match.CPEMatch},
+				"CVE-2024-0727": {match.CPEMatch},
+			}, matchIDsAndDetailTypes(t, matches))
+			for _, m := range matches {
+				assert.Equal(t, "nvd:cpe", m.Vulnerability.Namespace, m.Vulnerability.ID)
+			}
+		})
+}
