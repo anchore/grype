@@ -96,9 +96,8 @@ func TestNewVulnerabilityProvider_SearchRuleDefaults(t *testing.T) { //nolint:fu
 			want: KnownSearchRules(),
 		},
 		{
-			// hydrating a DB built before the table existed creates it empty. Such a DB has none of the data
-			// the built-in rules route searches to, so applying them would leave a rerouted package with nothing
-			name: "hydrated DB predating the table applies no rules",
+			// hydrating a DB built before the table existed creates it empty
+			name: "hydrated DB predating the table applies only version-agnostic rules",
 			setup: func(t *testing.T, dir string) {
 				s := setupTestStore(t, dir)
 				require.NoError(t, s.db.Migrator().DropTable(&SearchRule{}))
@@ -106,16 +105,16 @@ func TestNewVulnerabilityProvider_SearchRuleDefaults(t *testing.T) { //nolint:fu
 				require.NoError(t, s.Close())
 				require.NoError(t, Hydrater()(dir))
 			},
-			want: nil,
+			want: versionAgnosticSearchRules(),
 		},
 		{
-			name: "DB predating the table applies no rules",
+			name: "DB predating the table applies only version-agnostic rules",
 			setup: func(t *testing.T, dir string) {
 				s := setupTestStore(t, dir)
 				require.NoError(t, s.db.Migrator().DropTable(&SearchRule{}))
 				require.NoError(t, s.db.Model(&DBMetadata{}).Where("true").Update("addition", searchRulesIntroduced.Addition-1).Error)
 			},
-			want: nil,
+			want: versionAgnosticSearchRules(),
 		},
 		{
 			name: "a read error falls back to defaults",

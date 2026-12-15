@@ -77,7 +77,7 @@ func logRuledSearch(rule *SearchRule, base, next []vulnerability.Criteria, baseD
 // name, ecosystem, distro and CPE criteria (-1 for none), which a rule's search replaces. A value the
 // search's criteria do not state is that of the package it is for: its search.WithPackage criteria's,
 // else the one SearchRewrites is given. That is not always the cataloged package: matchers search under
-// other names and versions (upstreams, rootio names, epoch-patched rpm versions).
+// other names and versions (upstreams, resolver names, epoch-patched rpm versions).
 type searchParts struct {
 	all                                  []vulnerability.Criteria
 	nameAt, ecosystemAt, distroAt, cpeAt int

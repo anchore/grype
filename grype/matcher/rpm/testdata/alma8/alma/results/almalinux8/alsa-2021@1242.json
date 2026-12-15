@@ -767,7 +767,7 @@
         "record_type": "advisory"
       }
     },
-    "details": "MariaDB is a multi-user, multi-threaded SQL database server that is binary compatible with MySQL. \nThe following packages have been upgraded to a later upstream version: mariadb (10.3.28), galera (25.3.32).\nSecurity Fix(es):\n* mariadb: writable system variables allows a database user with SUPER privilege to execute arbitrary code as the system mysql user (CVE-2021-27928)\nFor more details about the security issue(s), including the impact, a CVSS score, acknowledgments, and other related information, refer to the CVE page(s) listed in the References section.",
+    "details": "MariaDB is a multi-user, multi-threaded SQL database server that is binary compatible with MySQL. \n\nThe following packages have been upgraded to a later upstream version: mariadb (10.3.28), galera (25.3.32).\n\nSecurity Fix(es):\n\n* mariadb: writable system variables allows a database user with SUPER privilege to execute arbitrary code as the system mysql user (CVE-2021-27928)\n\nFor more details about the security issue(s), including the impact, a CVSS score, acknowledgments, and other related information, refer to the CVE page(s) listed in the References section.",
     "id": "ALSA-2021:1242",
     "modified": "2023-03-13T16:34:13Z",
     "published": "2021-04-19T00:00:00Z",
@@ -796,7 +796,11 @@
     "related": [
       "CVE-2021-27928"
     ],
-    "summary": "Important: mariadb:10.3 and mariadb-devel:10.3 security update"
+    "schema_version": "1.7.0",
+    "summary": "Important: mariadb:10.3 and mariadb-devel:10.3 security update",
+    "upstream": [
+      "CVE-2021-27928"
+    ]
   },
   "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/osv/schema-1.7.0.json"
 }

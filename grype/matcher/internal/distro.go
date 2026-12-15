@@ -14,9 +14,9 @@ import (
 	"github.com/anchore/grype/internal/log"
 )
 
-// FindResultsByDistro searches the distro feed under every name the provider claims for p and splits
-// the union once (see SplitVulnerable), so a rootio NAK under `rootio-libssl3` denies a disclosure
-// under `libssl3`.
+// FindResultsByDistro searches the distro feed under every name the provider claims for p, and every
+// search its search rules add, and splits the union once (see SplitVulnerable), so a vendor's NAK under
+// one name denies a disclosure under another.
 func FindResultsByDistro(provider vulnerability.Provider, p pkg.Package, matcherType match.MatcherType, cfg *version.ComparisonConfig) (vulnerable, notVulnerable result.Set, err error) {
 	return findResultsByDistro(provider, p, p, nil, matcherType, cfg)
 }

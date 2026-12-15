@@ -291,7 +291,13 @@
       "CVE-2021-26691",
       "CVE-2021-20325"
     ],
-    "summary": "Important: httpd:2.4 security update"
+    "schema_version": "1.7.0",
+    "summary": "Important: httpd:2.4 security update",
+    "upstream": [
+      "CVE-2021-20325",
+      "CVE-2021-26691",
+      "CVE-2021-40438"
+    ]
   },
   "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/osv/schema-1.7.0.json"
 }

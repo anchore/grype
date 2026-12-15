@@ -649,6 +649,100 @@ func TestVulnerabilityProvider_SearchRewrites_KnownRules(t *testing.T) { //nolin
 	runRewrites(t, tests, KnownSearchRules()...)
 }
 
+func TestVulnerabilityProvider_SearchRewrites_KnownRootIORules(t *testing.T) { //nolint:funlen // one case per naming shape
+	ubuntu := *distro.New(distro.Ubuntu, "22.04", "")
+	alpine := *distro.New(distro.Alpine, "3.18", "")
+	apk, deb := syftPkg.ApkPkg, syftPkg.DebPkg
+	py, npm, java := syftPkg.PythonPkg, syftPkg.NpmPkg, syftPkg.JavaPkg
+
+	const (
+		ubu = "ubuntu@22.04+"
+		alp = "alpine@3.18+"
+	)
+
+	// cpeOf is a search by the CPE vendor:product for p
+	cpeOf := func(vendor, product string, p pkg.Package) []vulnerability.Criteria {
+		return []vulnerability.Criteria{search.ByCPE(cpe.Must("cpe:2.3:a:"+vendor+":"+product+":*:*:*:*:*:*:*:*", "")), search.WithPackage(p)}
+	}
+
+	tests := []rewriteCase{
+		// OS packages: replaced by the upstream name
+		{
+			name:   "prefixed deb searches its upstream name",
+			search: nameSearch(searchOf("rootio-gnupg2", "2.2.27-3ubuntu2.4.root.io.1", ubuntu, deb)),
+			want:   []searched{ruled(ubu, "gnupg2", 0)},
+		},
+		{
+			name:   "prefixed apk searches its upstream name",
+			search: nameSearch(searchOf("rootio-libuv", "1.44.2-r20071", alpine, apk)),
+			want:   []searched{ruled(alp, "libuv", 0)},
+		},
+
+		// language packages: upstream name added
+		{
+			name:   "prefixed python searches its upstream name",
+			search: nameSearch(searchOf("rootio-requests", "2.31.0+root.io.1", py)),
+			want:   []searched{base("", "rootio-requests").eco("python"), ruled("", "requests", 0).eco("python")},
+		},
+		{
+			name:   "prefixed python with an underscore searches its upstream name",
+			search: nameSearch(searchOf("rootio_requests", "2.31.0+root.io.1", py)),
+			want:   []searched{base("", "rootio_requests").eco("python"), ruled("", "requests", 0).eco("python")},
+		},
+		{
+			name:   "prefixed npm searches its upstream name",
+			search: nameSearch(searchOf("@rootio/semver", "5.7.1-root.io.1", npm)),
+			want:   []searched{base("", "@rootio/semver").eco("npm"), ruled("", "semver", 0).eco("npm")},
+		},
+		{
+			name:   "prefixed scoped npm searches its upstream scoped name",
+			search: nameSearch(searchOf("@rootio/babel__core", "7.0.0-root.io.1", npm)),
+			want:   []searched{base("", "@rootio/babel__core").eco("npm"), ruled("", "@babel/core", 0).eco("npm")},
+		},
+		{
+			name:   "prefixed unscoped npm searches its upstream name",
+			search: nameSearch(searchOf("rootio-semver", "5.7.1-root.io.1", npm)),
+			want:   []searched{base("", "rootio-semver").eco("npm"), ruled("", "semver", 0).eco("npm")},
+		},
+		{
+			name:   "prefixed java groupID searches its upstream group",
+			search: nameSearch(searchOf("io.root.org.springframework:spring-core", "5.3.40-root.io.1", java)),
+			want: []searched{base("", "io.root.org.springframework:spring-core").eco("java-archive"),
+				ruled("", "org.springframework:spring-core", 0).eco("java-archive")},
+		},
+
+		// upstream-named builds: unchanged
+		{
+			name:   "upstream-named deb",
+			search: nameSearch(searchOf("gnupg2", "2.2.27-3ubuntu2.4.root.io.1", ubuntu, deb)),
+			want:   []searched{base(ubu, "gnupg2")},
+		},
+		{
+			name:   "upstream-named python",
+			search: nameSearch(searchOf("requests", "2.31.0+root.io.1", py)),
+			want:   []searched{base("", "requests").eco("python")},
+		},
+
+		// CPE searches
+		{
+			name:   "prefixed apk CPE searches the upstream CPE",
+			search: cpeOf("rootio-openssh", "rootio_openssh", searchOf("rootio-openssh", "9.3_p2-r20074", alpine, apk)),
+			want:   []searched{base("", "cpe:rootio-openssh:rootio_openssh"), ruled("", "cpe:openssh:openssh", 0)},
+		},
+		{
+			name:   "a CPE prefixed in the product alone is not rewritten",
+			search: cpeOf("rootio", "rootio-openssh", searchOf("rootio-openssh", "9.3_p2-r20074", alpine, apk)),
+			want:   []searched{base("", "cpe:rootio:rootio-openssh")},
+		},
+		{
+			name:   "a prefixed python package's CPE search is not given a name",
+			search: cpeOf("rootio-requests", "rootio-requests", searchOf("rootio-requests", "2.31.0+root.io.1", py)),
+			want:   []searched{base("", "cpe:rootio-requests:rootio-requests")},
+		},
+	}
+	runRewrites(t, tests, KnownSearchRules()...)
+}
+
 // One case per replacement a rule can make, each reached by the searched package alone.
 func TestVulnerabilityProvider_SearchRewrites_NamedOSIsExact(t *testing.T) {
 	alma := *distro.New(distro.AlmaLinux, "9", "")
@@ -880,10 +974,10 @@ func TestVulnerabilityProvider_SearchRewrites_Replacements(t *testing.T) { //nol
 			want:   []searched{base(debX, "rf-curl"), ruled(debX, "curl", 0)},
 		},
 		{
-			name:   "package name: named group, on an ecosystem search (rootio shape)",
-			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageName: `rootio[-_](?P<upstream>.+)`, ReplacementPackageName: "${upstream}"}},
-			search: nameSearch(searchOf("rootio-requests", "2.31.0", syftPkg.PythonPkg)),
-			want:   []searched{base("", "rootio-requests").eco("python"), ruled("", "requests", 0).eco("python")},
+			name:   "package name: named group, on an ecosystem search",
+			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageName: `vendor[-_](?P<upstream>.+)`, ReplacementPackageName: "${upstream}"}},
+			search: nameSearch(searchOf("vendor-requests", "2.31.0", syftPkg.PythonPkg)),
+			want:   []searched{base("", "vendor-requests").eco("python"), ruled("", "requests", 0).eco("python")},
 		},
 		{
 			name:   "package name: named group of the version pattern",
@@ -893,9 +987,9 @@ func TestVulnerabilityProvider_SearchRewrites_Replacements(t *testing.T) { //nol
 		},
 		{
 			name:   "package name: added to a CPE search, which has none",
-			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageName: `rootio[-_](?P<upstream>.+)`, ReplacementPackageName: "${upstream}"}},
-			search: cpeSearch(searchOf("rootio-requests", "2.31.0", syftPkg.PythonPkg)),
-			want:   []searched{base("", "cpe:vendor:rootio-requests"), ruled("", "requests", 0)},
+			rules:  []SearchRule{{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageName: `vendor[-_](?P<upstream>.+)`, ReplacementPackageName: "${upstream}"}},
+			search: cpeSearch(searchOf("vendor-requests", "2.31.0", syftPkg.PythonPkg)),
+			want:   []searched{base("", "cpe:vendor:vendor-requests"), ruled("", "requests", 0)},
 		},
 		{
 			name: "package name: the searched name is not added",
@@ -1106,9 +1200,9 @@ func TestVulnerabilityProvider_SearchRewrites_Package(t *testing.T) { //nolint:f
 	})
 
 	t.Run("the ecosystem falls back to the language", func(t *testing.T) {
-		vp := rulesProvider(t, SearchRule{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageName: `rootio-(?P<upstream>.+)`, ReplacementPackageName: "${upstream}"})
-		got := rewritten(vp, nameSearch(searchOf("rootio-requests", "", syftPkg.Python)))
-		assert.ElementsMatch(t, []searched{base("", "rootio-requests").eco("python"), ruled("", "requests", 0).eco("python")}, got)
+		vp := rulesProvider(t, SearchRule{Action: SearchRuleAdd, MatchEcosystem: "python", MatchPackageName: `vendor-(?P<upstream>.+)`, ReplacementPackageName: "${upstream}"})
+		got := rewritten(vp, nameSearch(searchOf("vendor-requests", "", syftPkg.Python)))
+		assert.ElementsMatch(t, []searched{base("", "vendor-requests").eco("python"), ruled("", "requests", 0).eco("python")}, got)
 	})
 
 	t.Run("exclude patterns reject only a present subject", func(t *testing.T) {
