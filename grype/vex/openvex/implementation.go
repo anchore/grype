@@ -12,6 +12,7 @@ import (
 
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/grype/pkg"
+	"github.com/anchore/grype/grype/vex/internal/vulnids"
 	vexStatus "github.com/anchore/grype/grype/vex/status"
 	"github.com/anchore/packageurl-go"
 	"github.com/anchore/syft/syft/source"
@@ -252,20 +253,23 @@ func subcomponentIdentifiersFromMatch(m *match.Match) []string {
 }
 
 // findMatchingStatement searches a VEX document for a statement matching the
-// given vulnerability. It performs a two-pass search:
+// given vulnerability IDs. IDs are tried in order, so the match's own ID is
+// preferred over a related alias. For each ID it performs a two-pass search:
 //  1. Try SBOM/context product identifiers (handles image-as-product cases)
 //  2. Try the match's own package identifiers as the product (handles
 //     package-as-product cases, where the VEX product is a package PURL)
-func findMatchingStatement(doc *openvex.VEX, vulnID string, products []string, subcmp []string) (stmt *openvex.Statement, product string, subcomponents []string) {
-	for _, product := range products {
-		if stmts := doc.Matches(vulnID, product, subcmp); len(stmts) != 0 {
-			return &stmts[0], product, subcmp
+func findMatchingStatement(doc *openvex.VEX, vulnIDs []string, products []string, subcmp []string) (stmt *openvex.Statement, product string, subcomponents []string) {
+	for _, vulnID := range vulnIDs {
+		for _, product := range products {
+			if stmts := doc.Matches(vulnID, product, subcmp); len(stmts) != 0 {
+				return &stmts[0], product, subcmp
+			}
 		}
-	}
 
-	for _, pkgID := range subcmp {
-		if stmts := doc.Matches(vulnID, pkgID, nil); len(stmts) != 0 {
-			return &stmts[0], pkgID, nil
+		for _, pkgID := range subcmp {
+			if stmts := doc.Matches(vulnID, pkgID, nil); len(stmts) != 0 {
+				return &stmts[0], pkgID, nil
+			}
 		}
 	}
 
@@ -293,7 +297,7 @@ func (ovm *Processor) FilterMatches(
 	sorted := matches.Sorted()
 	for i := range sorted {
 		subcmp := subcomponentIdentifiersFromMatch(&sorted[i])
-		statement, _, _ := findMatchingStatement(doc, sorted[i].Vulnerability.ID, products, subcmp)
+		statement, _, _ := findMatchingStatement(doc, vulnids.MatchVulnerabilityIDs(&sorted[i]), products, subcmp)
 
 		// No data about this match's component. Next.
 		if statement == nil {
@@ -399,7 +403,7 @@ func (ovm *Processor) AugmentMatches(
 	for i := range ignoredMatches {
 		subcmp := subcomponentIdentifiersFromMatch(&ignoredMatches[i].Match)
 
-		statement, matchedProduct, matchedSubcmp := findMatchingStatement(doc, ignoredMatches[i].Vulnerability.ID, products, subcmp)
+		statement, matchedProduct, matchedSubcmp := findMatchingStatement(doc, vulnids.MatchVulnerabilityIDs(&ignoredMatches[i].Match), products, subcmp)
 
 		// Only augment for affected or under_investigation statuses
 		if statement == nil || (statement.Status != openvex.StatusAffected && statement.Status != openvex.StatusUnderInvestigation) {
