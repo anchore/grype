@@ -250,3 +250,43 @@ func TestFuzzyVersion_Compare_NilScenarios(t *testing.T) {
 		})
 	}
 }
+
+func Test_fuzzyVersionComparison_RemainingLengthTieBreak(t *testing.T) {
+	tests := []struct {
+		name string
+		v1   string
+		v2   string
+		want int
+	}{
+		{
+			name: "leading zeros do not make shorter version equal to longer version",
+			v1:   "1.001",
+			v2:   "1.1.2",
+			want: -1,
+		},
+		{
+			name: "leading zeros do not make shorter version greater than longer version",
+			v1:   "1.0001",
+			v2:   "1.1.2",
+			want: -1,
+		},
+		{
+			name: "leading zeros on equal segments compare equal",
+			v1:   "1.01",
+			v2:   "1.1",
+			want: 0,
+		},
+		{
+			name: "longer version with extra segment wins over shorter version",
+			v1:   "1.1.2",
+			v2:   "1.0001",
+			want: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, fuzzyVersionComparison(tt.v1, tt.v2))
+		})
+	}
+}
