@@ -1,7 +1,7 @@
 package csaf
 
 import (
-	"slices"
+	openvex "github.com/openvex/go-vex/pkg/vex"
 
 	"github.com/gocsaf/csaf/v3/csaf"
 )
@@ -65,23 +65,28 @@ func (m *advisoryMatch) statement() string {
 
 type advisories []*csaf.Advisory
 
-// matches returns the first CSAF advisory to match for a given vulnerability ID and package URL
+// matches returns the first CSAF advisory to match for a given vulnerability ID and candidate identifiers
 //
 //nolint:gocognit
-func (advisories advisories) matches(vulnID, purl string) *advisoryMatch {
+func (advisories advisories) matches(vulnID string, identifiers ...string) *advisoryMatch {
 	for _, adv := range advisories {
 		if adv == nil || adv.Vulnerabilities == nil {
 			continue
 		}
 
-		// Auxiliary function to find in the advisory the 1st product ID that matches a given pURL
-		findProductID := func(products csaf.Products, purl string) csaf.ProductID {
+		// Auxiliary function to find in the advisory the 1st product ID that matches a given identifier
+		findProductID := func(products csaf.Products, identifiers []string) csaf.ProductID {
 			for _, p := range products {
 				if p == nil {
 					continue
 				}
-				if slices.Contains(purlsFromProductIdentificationHelpers(adv.ProductTree.CollectProductIdentificationHelpers(*p)), purl) {
-					return *p
+				purls := purlsFromProductIdentificationHelpers(adv.ProductTree.CollectProductIdentificationHelpers(*p))
+				for _, productPurl := range purls {
+					for _, identifier := range identifiers {
+						if purlMatches(productPurl, identifier) {
+							return *p
+						}
+					}
 				}
 			}
 			return ""
@@ -106,7 +111,7 @@ func (advisories advisories) matches(vulnID, purl string) *advisoryMatch {
 				if products == nil {
 					continue
 				}
-				if productID := findProductID(*products, purl); productID != "" {
+				if productID := findProductID(*products, identifiers); productID != "" {
 					return &advisoryMatch{vuln, status, productID}
 				}
 			}
@@ -114,6 +119,15 @@ func (advisories advisories) matches(vulnID, purl string) *advisoryMatch {
 	}
 
 	return nil
+}
+
+// purlMatches reports whether a CSAF product PURL identifies the candidate using
+// the same version and qualifier semantics as OpenVEX.
+func purlMatches(productPurl, identifier string) bool {
+	if productPurl == identifier {
+		return true
+	}
+	return openvex.PurlMatches(productPurl, identifier)
 }
 
 // purlsFromProductIdentificationHelpers returns a slice of PackageURLs (string format) given a slice of ProductIdentificationHelpers.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/grype/pkg"
+	grypeOpenVEX "github.com/anchore/grype/grype/vex/openvex"
 	vexStatus "github.com/anchore/grype/grype/vex/status"
 )
 
@@ -80,7 +81,7 @@ func newerCurrentReleaseDateFirst(a, b *csaf.Advisory) int {
 // FilterMatches takes a set of scanning results and moves any results marked in
 // the VEX data as fixed or not_affected to the ignored list.
 func (*Processor) FilterMatches(
-	docRaw any, ignoreRules []match.IgnoreRule, _ *pkg.Context, matches *match.Matches, ignoredMatches []match.IgnoredMatch,
+	docRaw any, ignoreRules []match.IgnoreRule, pkgContext *pkg.Context, matches *match.Matches, ignoredMatches []match.IgnoredMatch,
 ) (*match.Matches, []match.IgnoredMatch, error) {
 	advisories, ok := docRaw.(advisories)
 	if !ok {
@@ -91,7 +92,7 @@ func (*Processor) FilterMatches(
 	for _, m := range matches.Sorted() {
 		// Seek if our advisories have information about a vulnerability affecting
 		// the product for which we have a match.
-		advMatch := advisories.matches(m.Vulnerability.ID, m.Package.PURL)
+		advMatch := advisories.matches(m.Vulnerability.ID, matchCandidates(pkgContext, m.Package.PURL)...)
 		if advMatch == nil {
 			remainingMatches.Add(m)
 			continue
@@ -123,7 +124,7 @@ func (*Processor) FilterMatches(
 // about an affected VEX product is found on loaded VEX documents. Matches
 // are moved from the ignore list back to active matches.
 func (*Processor) AugmentMatches(
-	docRaw any, ignoreRules []match.IgnoreRule, _ *pkg.Context, matches *match.Matches, ignoredMatches []match.IgnoredMatch,
+	docRaw any, ignoreRules []match.IgnoreRule, pkgContext *pkg.Context, matches *match.Matches, ignoredMatches []match.IgnoredMatch,
 ) (*match.Matches, []match.IgnoredMatch, error) {
 	advisories, ok := docRaw.(advisories)
 	if !ok {
@@ -132,7 +133,7 @@ func (*Processor) AugmentMatches(
 
 	remainingIgnoredMatches := []match.IgnoredMatch{}
 	for _, m := range ignoredMatches {
-		if advMatch := advisories.matches(m.Vulnerability.ID, m.Package.PURL); advMatch != nil {
+		if advMatch := advisories.matches(m.Vulnerability.ID, matchCandidates(pkgContext, m.Package.PURL)...); advMatch != nil {
 			if rule := matchingRule(ignoreRules, m.Match, advMatch, vexStatus.AugmentList()); rule != nil {
 				newMatch := m.Match
 				newMatch.Details = append(newMatch.Details, match.Detail{
@@ -153,6 +154,17 @@ func (*Processor) AugmentMatches(
 	}
 
 	return matches, remainingIgnoredMatches, nil
+}
+
+// matchCandidates returns the identifiers that can match a CSAF product: the
+// scanned image identifiers first, then the matched package's PURL. This mirrors
+// the OpenVEX lookup order.
+func matchCandidates(pkgContext *pkg.Context, packagePURL string) []string {
+	candidates := grypeOpenVEX.ProductIdentifiersFromContext(pkgContext)
+	if packagePURL != "" {
+		candidates = append(candidates, packagePURL)
+	}
+	return candidates
 }
 
 // matchingRule cycles through a set of ignore rules and returns the first
