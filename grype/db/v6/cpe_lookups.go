@@ -451,6 +451,12 @@ var CPEPackageSpecifierLookup = buildCPEPackageSpecifierLookup(
 				"cpe:2.3:a:vllm:vllm:*:*:*:*:*:python:*:*",
 			},
 		},
+		{
+			Package: PackageSpecifier{Name: "orjson", Ecosystem: string(pkg.PythonPkg)},
+			CPEs: []string{
+				"cpe:2.3:a:ijl:orjson:*:*:*:*:*:python:*:*",
+			},
+		},
 	},
 )
 
