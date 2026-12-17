@@ -19,9 +19,13 @@ import (
 	"github.com/anchore/grype/grype/version"
 	"github.com/anchore/grype/internal/log"
 	"github.com/anchore/syft/syft/cpe"
+	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
 var cwePattern = regexp.MustCompile(`^CWE-\d+$`)
+
+// springGroupIDs are the maven group ids (including any nested below them) used by the projects on https://spring.io/security
+var springGroupIDs = []string{"org.springframework", "io.micrometer", "io.projectreactor"}
 
 type Config struct {
 	CPEParts            *strset.Set
@@ -322,16 +326,14 @@ func affectedApplicationPackage(cfg Config, vulnerability unmarshal.NVDVulnerabi
 	} else {
 		// We currently only attempt to create AffectedPackageHandle entries when there are no Platform CPEs.  We may choose to handle
 		// this case in future, but it adds complexity and is not necessary for any of the currently curated mappings
-		if packageSpecs, ok := db.CPEPackageSpecifierLookup[cpe.String()]; ok {
-			for _, packageSpec := range packageSpecs {
-				packageHandles = append(packageHandles, db.AffectedPackageHandle{
-					Package: &db.Package{Name: packageSpec.Name, Ecosystem: packageSpec.Ecosystem, CPEs: []db.Cpe{*cpe}},
-					BlobValue: &db.PackageBlob{
-						CVEs:   []string{vulnerability.ID},
-						Ranges: getRanges(cfg, p.VulnerableCPE, p.Ranges.toSlice(), vulnerability.ID, &packageSpec),
-					},
-				})
-			}
+		for _, packageSpec := range packageSpecifiers(*cpe) {
+			packageHandles = append(packageHandles, db.AffectedPackageHandle{
+				Package: &db.Package{Name: packageSpec.Name, Ecosystem: packageSpec.Ecosystem, CPEs: []db.Cpe{*cpe}},
+				BlobValue: &db.PackageBlob{
+					CVEs:   []string{vulnerability.ID},
+					Ranges: getRanges(cfg, p.VulnerableCPE, p.Ranges.toSlice(), vulnerability.ID, &packageSpec),
+				},
+			})
 		}
 	}
 
@@ -345,6 +347,25 @@ func affectedApplicationPackage(cfg Config, vulnerability unmarshal.NVDVulnerabi
 	})
 
 	return cpeHandles, packageHandles
+}
+
+// packageSpecifiers returns the packages a CPE is known to correspond to, if any.
+func packageSpecifiers(c db.Cpe) []db.PackageSpecifier {
+	if specs, ok := db.CPEPackageSpecifierLookup[c.String()]; ok {
+		return specs
+	}
+
+	// Curated Spring CPEs are always <maven group id>:<maven artifact id>. Handle these by rule rather than with an entry
+	// per artifact since there are over a hundred, and the first advisory for an unlisted one would silently never match.
+	if c.TargetSoftware == "maven" {
+		for _, groupID := range springGroupIDs {
+			if c.Vendor == groupID || strings.HasPrefix(c.Vendor, groupID+".") {
+				return []db.PackageSpecifier{{Name: c.Vendor + ":" + c.Product, Ecosystem: string(syftPkg.JavaPkg)}}
+			}
+		}
+	}
+
+	return nil
 }
 
 func getRanges(cfg Config, c cpe.Attributes, ras []affectedCPERange, vulnID string, packageSpec *db.PackageSpecifier) []db.Range {
