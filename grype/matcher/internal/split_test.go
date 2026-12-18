@@ -13,6 +13,7 @@ import (
 	"github.com/anchore/grype/grype/version"
 	"github.com/anchore/grype/grype/vulnerability"
 	"github.com/anchore/grype/grype/vulnerability/mock"
+	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
 // splitPkg states no version, so each split compares its records at the version it is called with
@@ -166,6 +167,99 @@ func TestSet_SplitVulnerable_OwnWindowsDoNotResolveEachOther(t *testing.T) {
 	require.Len(t, vulnerable.Vulnerabilities(), 1)
 	require.Equal(t, ">= 9.0.0-beta.1, < 9.2.1 (semantic)", vulnerable.Vulnerabilities()[0].Constraint.String())
 	require.Empty(t, notVulnerable)
+}
+
+//nolint:funlen,goconst // one table verifies the same split contract across every Echo ecosystem
+func TestSplitVulnerable_EchoBuildsUseBaseForUpstreamAndFullVersionForNAK(t *testing.T) {
+	tests := []struct {
+		name       string
+		base       string
+		format     version.Format
+		nakFormat  version.Format
+		fixedBuild string
+		pkgType    syftPkg.Type
+	}{
+		{name: "PyPI", base: "2.32.0", format: version.PythonFormat, nakFormat: version.UnknownFormat, fixedBuild: "2.32.0+echo.2", pkgType: syftPkg.PythonPkg},
+		{name: "npm", base: "3.1.9", format: version.SemanticFormat, nakFormat: version.EchoFormat, fixedBuild: "3.1.9+echo.2", pkgType: syftPkg.NpmPkg},
+		{name: "Maven", base: "5.3.39", format: version.MavenFormat, nakFormat: version.UnknownFormat, fixedBuild: "5.3.39+echo.2", pkgType: syftPkg.JavaPkg},
+		{name: "NuGet", base: "13.0.3", format: version.SemanticFormat, nakFormat: version.EchoFormat, fixedBuild: "13.0.3+echo.2", pkgType: syftPkg.DotnetPkg},
+		{name: "NuGet four-part version", base: "4.3.0.1", format: version.SemanticFormat, nakFormat: version.EchoFormat, fixedBuild: "4.3.0.1+echo.2", pkgType: syftPkg.DotnetPkg},
+		{name: "Go", base: "v0.55.0", format: version.GolangFormat, nakFormat: version.EchoFormat, fixedBuild: "v0.55.0+echo.2", pkgType: syftPkg.GoModulePkg},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			const cveID = "CVE-2026-1"
+			const unrelatedID = "CVE-2026-2"
+			upstream := vulnerability.Vulnerability{
+				Reference:   vulnerability.Reference{ID: cveID, Namespace: "upstream:language"},
+				PackageName: splitPkg.Name,
+				Constraint:  version.MustGetConstraint("<= "+tt.base, tt.format),
+				Fix:         vulnerability.Fix{State: vulnerability.FixStateNotFixed},
+			}
+			unrelated := upstream
+			unrelated.ID = unrelatedID
+			echoNAK := vulnerability.Vulnerability{
+				Reference:   vulnerability.Reference{ID: "ECHO-1", Namespace: "echo:language+echo"},
+				PackageName: splitPkg.Name,
+				Constraint:  version.MustGetConstraint(">= "+tt.fixedBuild, tt.nakFormat),
+				RelatedVulnerabilities: []vulnerability.Reference{
+					{ID: cveID},
+				},
+				Unaffected: true,
+			}
+			recordsAt := func(raw string) result.Set {
+				records := setOf(cveID, upstream).
+					Merge(setOf(unrelatedID, unrelated)).
+					Merge(setOf("ECHO-1", echoNAK))
+				for id, results := range records {
+					for i := range results {
+						searchedPackage := *results[i].Package
+						searchedPackage.Version = raw
+						searchedPackage.Type = tt.pkgType
+						results[i].Package = &searchedPackage
+					}
+					records[id] = results
+				}
+				return records
+			}
+			splitAt := func(raw string) (result.Set, result.Set) {
+				return SplitVulnerable(recordsAt(raw), version.New(raw, tt.format))
+			}
+
+			vulnerable, _ := splitAt(tt.base + "+echo.1")
+			require.Len(t, vulnerable.Vulnerabilities(), 2, "an Echo build before the fix must retain both upstream findings")
+
+			vulnerable, notVulnerable := splitAt(tt.fixedBuild)
+			require.NotContains(t, vulnerable, cveID, "the fixed Echo build must suppress the matching finding")
+			require.Contains(t, vulnerable, unrelatedID, "an unrelated upstream finding must remain")
+			require.NotEmpty(t, notVulnerable)
+
+			vulnerable, _ = splitAt(tt.fixedBuild + ".frntr.1")
+			require.NotContains(t, vulnerable, cveID, "a Frontier build must inherit the regular Echo fix")
+			require.Contains(t, vulnerable, unrelatedID, "a regular Echo fix must not suppress unrelated findings")
+
+			vulnerable, _ = splitAt(tt.base)
+			require.Len(t, vulnerable.Vulnerabilities(), 2, "the plain upstream build must never receive the Echo NAK")
+		})
+	}
+}
+
+func TestSplitVulnerable_DoesNotStripEchoTextFromDistroVersion(t *testing.T) {
+	const id = "CVE-2026-1"
+	p := splitPkg
+	p.Type = syftPkg.DebPkg
+	p.Version = "1.0+echo.1"
+	vuln := record(id, nativeNS, "<= 1.0")
+	records := result.Set{id: {{
+		ID:              vuln.ID,
+		Package:         &p,
+		Vulnerabilities: []vulnerability.Vulnerability{vuln},
+	}}}
+
+	vulnerable, _ := SplitVulnerable(records, debVersion(p.Version))
+
+	require.Empty(t, vulnerable, "non-language package versions must keep their native comparison semantics")
 }
 
 func TestSet_SplitVulnerable_OutOfRangeWithNoFixIsNotVulnerable(t *testing.T) {
