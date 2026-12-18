@@ -1,0 +1,77 @@
+{
+  "identifier": "github:python/ghsa-75c5-xw7c-p5pm",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2024-53861"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 2.2,
+          "base_severity": "Low",
+          "exploitability_score": 0.7,
+          "impact_score": 1.4
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:L/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2024-12-03",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.10.1",
+          "name": "PyJWT",
+          "namespace": "github:python",
+          "range": "= 2.10.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2024-53861"
+        ]
+      },
+      "Severity": "Low",
+      "Summary": "PyJWT Issuer field partial matches allowed",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:L/A:N",
+          "version": "3.1"
+        },
+        {
+          "vector": "CVSS:4.0/AV:N/AC:L/AT:P/PR:H/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+          "version": "4.0"
+        }
+      ],
+      "ghsaId": "GHSA-75c5-xw7c-p5pm",
+      "namespace": "github:python",
+      "published": "2024-12-02T18:34:11Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-75c5-xw7c-p5pm"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-53861"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/commit/1570e708672aa9036bc772476beae8bfa48f4131#diff-6893ad4a1c5a36b8af3028db8c8bc3b62418149843fc382faf901eaab008e380R366"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/commit/33022c25525c1020869c71ce2a4109e44ae4ced1"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-75c5-xw7c-p5pm"
+        }
+      ],
+      "updated": "2024-12-02T18:34:12Z",
+      "url": "https://github.com/advisories/GHSA-75c5-xw7c-p5pm",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

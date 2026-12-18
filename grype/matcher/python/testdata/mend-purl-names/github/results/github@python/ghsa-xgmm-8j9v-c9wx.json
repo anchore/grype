@@ -1,0 +1,70 @@
+{
+  "identifier": "github:python/ghsa-xgmm-8j9v-c9wx",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-48526"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 7.4,
+          "base_severity": "High",
+          "exploitability_score": 2.2,
+          "impact_score": 5.2
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2026-06-16",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.13.0",
+          "name": "pyjwt",
+          "namespace": "github:python",
+          "range": "\u003c 2.13.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-48526"
+        ]
+      },
+      "Severity": "High",
+      "Summary": "PyJWT: Public-key JWK accepted as HMAC secret enables forged HS256 tokens when mixed families are allowed",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-xgmm-8j9v-c9wx",
+      "namespace": "github:python",
+      "published": "2026-06-15T19:28:06Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-xgmm-8j9v-c9wx"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-48526"
+        },
+        {
+          "url": "https://github.com/pypa/advisory-database/tree/main/vulns/pyjwt/PYSEC-2026-179.yaml"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-xgmm-8j9v-c9wx"
+        }
+      ],
+      "updated": "2026-06-15T19:28:08Z",
+      "url": "https://github.com/advisories/GHSA-xgmm-8j9v-c9wx",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

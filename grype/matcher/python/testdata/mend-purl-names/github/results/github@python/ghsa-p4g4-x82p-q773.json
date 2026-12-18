@@ -1,0 +1,73 @@
+{
+  "identifier": "github:python/ghsa-p4g4-x82p-q773",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-102271"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 7.4,
+          "base_severity": "High",
+          "exploitability_score": 2.2,
+          "impact_score": 5.2
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2026-09-30",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.14.0",
+          "name": "pyjwt",
+          "namespace": "github:python",
+          "range": "\u003e= 2.4.0 \u003c 2.14.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-102271"
+        ]
+      },
+      "Severity": "High",
+      "Summary": "PyJWT: Public keys in DER form are accepted as HMAC secrets, bypassing the CVE-2022-29217 guard",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-p4g4-x82p-q773",
+      "namespace": "github:python",
+      "published": "2026-09-29T23:14:33Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-p4g4-x82p-q773"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-102271"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/commit/2798504fa2663364573cf2d1043d8d7fef389499"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/releases/tag/2.14.0"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-p4g4-x82p-q773"
+        }
+      ],
+      "updated": "2026-09-29T23:14:34Z",
+      "url": "https://github.com/advisories/GHSA-p4g4-x82p-q773",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

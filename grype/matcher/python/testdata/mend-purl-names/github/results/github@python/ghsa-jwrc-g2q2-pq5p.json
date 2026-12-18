@@ -1,0 +1,73 @@
+{
+  "identifier": "github:python/ghsa-jwrc-g2q2-pq5p",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-102270"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 4.4,
+          "base_severity": "Medium",
+          "exploitability_score": 0.7,
+          "impact_score": 3.6
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:N/A:H",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2026-09-30",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.14.0",
+          "name": "pyjwt",
+          "namespace": "github:python",
+          "range": "\u003c= 2.13.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-102270"
+        ]
+      },
+      "Severity": "Medium",
+      "Summary": "PyJWT: ReDoS vulnerability when calling the `is_pem_format` function.",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:N/A:H",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-jwrc-g2q2-pq5p",
+      "namespace": "github:python",
+      "published": "2026-09-30T14:40:25Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-jwrc-g2q2-pq5p"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-102270"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/commit/8b4e233a22206b34ec1186e912e75c0b2396ac07"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/releases/tag/2.14.0"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-jwrc-g2q2-pq5p"
+        }
+      ],
+      "updated": "2026-09-30T14:40:26Z",
+      "url": "https://github.com/advisories/GHSA-jwrc-g2q2-pq5p",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}
