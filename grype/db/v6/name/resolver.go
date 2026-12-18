@@ -22,6 +22,8 @@ func FromType(t syftPkg.Type) Resolver {
 		return &githubActionResolver{}
 	case syftPkg.GithubActionWorkflowPkg:
 		return &githubActionWorkflowResolver{}
+	case syftPkg.GoModulePkg:
+		return &goModuleResolver{}
 	case syftPkg.HexPkg:
 		return &hexResolver{}
 	case syftPkg.CpanPkg:

@@ -17,8 +17,7 @@ import (
 
 // purlName returns "<namespace>/<name>", or the bare name when the PURL has no namespace: the name
 // the DB stores for most language ecosystems. An npm scope is the namespace ("@babel/traverse",
-// which an SBOM may name without its scope); a Go module path is namespace and name, and its
-// subpath, a package within the module, is dropped ("github.com/ulikunitz/xz").
+// which an SBOM may name without its scope). Go modules keep the subpath: see goModuleResolver.
 func purlName(p grypePkg.Package) string {
 	purl, ok := parsePURL(p)
 	if !ok {

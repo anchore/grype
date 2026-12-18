@@ -76,9 +76,24 @@ func TestPackageNames(t *testing.T) {
 			expected: []string{"wasmvm", "github.com/cosmwasm/wasmvm/v2"},
 		},
 		{
-			name:     "go: subpath is a package within the module, not part of the module path",
+			// syft before v1.39.0 wrote github.com/hashicorp/nomad/api this way; nomad's advisories
+			// are for the separate github.com/hashicorp/nomad module and must not be searched
+			name:     "go: old syft module purl keeps the subpath as part of the module path",
+			pkg:      grypePkg.Package{Type: syftPkg.GoModulePkg, Name: "github.com/hashicorp/nomad/api", PURL: "pkg:golang/github.com/hashicorp/nomad@v0.0.0-20220707195938-75f4c2237b28#api"},
+			expected: []string{"github.com/hashicorp/nomad/api"},
+		},
+		{
+			// syft before v1.39.0 wrote the major version suffix of github.com/mattermost/mattermost-server/v6 as the subpath
+			name:     "go: old syft major version suffix subpath is not dropped",
+			pkg:      grypePkg.Package{Type: syftPkg.GoModulePkg, Name: "github.com/mattermost/mattermost-server/v6", PURL: "pkg:golang/github.com/mattermost/mattermost-server@v7.4.0#v6"},
+			expected: []string{"github.com/mattermost/mattermost-server/v6"},
+		},
+		{
+			// the subpath could be a package within google.golang.org/genproto or the separate module
+			// google.golang.org/genproto/googleapis/api; the joined name never searches the wrong module
+			name:     "go: subpath is joined, never dropped",
 			pkg:      grypePkg.Package{Type: syftPkg.GoModulePkg, Name: "genproto", PURL: "pkg:golang/google.golang.org/genproto@v0.0.0-20200513103714-09dca8ec2884#googleapis/api/annotations"},
-			expected: []string{"genproto", "google.golang.org/genproto"},
+			expected: []string{"genproto", "google.golang.org/genproto/googleapis/api/annotations"},
 		},
 		{
 			name:     "composer: vendor/name",
