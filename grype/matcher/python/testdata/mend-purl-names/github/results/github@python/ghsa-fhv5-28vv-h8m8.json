@@ -1,0 +1,73 @@
+{
+  "identifier": "github:python/ghsa-fhv5-28vv-h8m8",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-48524"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 3.7,
+          "base_severity": "Low",
+          "exploitability_score": 2.2,
+          "impact_score": 1.4
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2026-06-15",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.13.0",
+          "name": "pyjwt",
+          "namespace": "github:python",
+          "range": "\u003e= 2.0.0 \u003c= 2.12.1"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-48524"
+        ]
+      },
+      "Severity": "Low",
+      "Summary": "PyJWKClient unbounded JWKS endpoint requests via attacker-controlled kid values (DoS)",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-fhv5-28vv-h8m8",
+      "namespace": "github:python",
+      "published": "2026-06-15T17:28:46Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-fhv5-28vv-h8m8"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-48524"
+        },
+        {
+          "url": "https://github.com/pypa/advisory-database/tree/main/vulns/pyjwt/PYSEC-2026-177.yaml"
+        },
+        {
+          "url": "https://github.com/github/advisory-database/pull/8522"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-fhv5-28vv-h8m8"
+        }
+      ],
+      "updated": "2026-07-31T22:13:03Z",
+      "url": "https://github.com/advisories/GHSA-fhv5-28vv-h8m8",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

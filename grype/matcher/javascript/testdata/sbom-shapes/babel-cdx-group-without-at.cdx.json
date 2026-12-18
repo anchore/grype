@@ -1,0 +1,22 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "fixture",
+      "bom-ref": "root"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "c1",
+      "name": "traverse",
+      "version": "7.23.0",
+      "purl": "pkg:npm/%40babel/traverse@7.23.0",
+      "group": "babel"
+    }
+  ]
+}

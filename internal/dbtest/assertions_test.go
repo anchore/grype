@@ -1033,6 +1033,39 @@ func TestEcosystemDetailAssertion_HasMatchType_Failure(t *testing.T) {
 	assert.True(t, mockT.Failed(), "expected HasMatchType to fail on EcosystemDetailAssertion")
 }
 
+func TestEcosystemDetailAssertion_SearchedByName_Failure(t *testing.T) {
+	mockT := newMockT()
+	p := pkg.Package{Name: "PyJWT/pyjwt-2.13.0-py3-none-any.whl", Version: "2.13.0", PURL: "pkg:pypi/pyjwt@2.13.0"}
+	matches := []match.Match{
+		{
+			Vulnerability: makeVuln("CVE-2024-0001", "github:language:python"),
+			Package:       p,
+			Details: []match.Detail{
+				{
+					Type: match.ExactDirectMatch,
+					SearchedBy: match.EcosystemParameters{
+						Package:   match.PackageParameter{Name: "pyjwt", Version: "2.13.0"},
+						Language:  "python",
+						Namespace: "github:language:python",
+					},
+					Found: match.EcosystemResult{
+						VulnerabilityID:   "CVE-2024-0001",
+						VersionConstraint: "< 2.14.0",
+					},
+				},
+			},
+		},
+	}
+
+	AssertFindings(mockT, matches, p).SkipCompleteness().
+		SelectMatch().
+		SelectDetailByType().
+		AsEcosystemSearch().
+		SearchedByName(p.Name) // searched by the PURL name, not the package's own name
+
+	assert.True(t, mockT.Failed(), "expected SearchedByName to fail on EcosystemDetailAssertion")
+}
+
 func TestConstraintValidation_Failure(t *testing.T) {
 	mockT := newMockT()
 	p := pkg.Package{Name: "curl", Version: "7.88.1"}

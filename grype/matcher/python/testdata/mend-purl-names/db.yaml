@@ -1,0 +1,29 @@
+auto-generate: true
+# Every GHSA record for PyJWT in the github provider as of 2026-12-18 (grype#3757). 15 cover 2.13.0;
+# the other 9 do not.
+extractions:
+    github:
+        - github:python/ghsa-2gx3-rcp4-g85q
+        - github:python/ghsa-42vr-xj54-vc7v
+        - github:python/ghsa-752w-5fwx-jx9f
+        - github:python/ghsa-75c5-xw7c-p5pm
+        - github:python/ghsa-8wjv-2p76-3863
+        - github:python/ghsa-993g-76c3-p5m4
+        - github:python/ghsa-9j54-fg26-wv3r
+        - github:python/ghsa-9v7f-9g4p-ffgj
+        - github:python/ghsa-ffc3-869f-jxw9
+        - github:python/ghsa-ffqj-6fqr-9h24
+        - github:python/ghsa-fhv5-28vv-h8m8
+        - github:python/ghsa-gvp8-978c-rx2q
+        - github:python/ghsa-hxm8-2xgr-2p9m
+        - github:python/ghsa-jq35-7prp-9v3f
+        - github:python/ghsa-jwrc-g2q2-pq5p
+        - github:python/ghsa-p4g4-x82p-q773
+        - github:python/ghsa-pxh4-856f-4h89
+        - github:python/ghsa-r6x4-923q-g947
+        - github:python/ghsa-r9jw-mwhq-wp62
+        - github:python/ghsa-w2cx-738m-mc7w
+        - github:python/ghsa-w6j9-cwv2-h6wq
+        - github:python/ghsa-w7vc-732c-9m39
+        - github:python/ghsa-x33g-cr3x-6449
+        - github:python/ghsa-xgmm-8j9v-c9wx
