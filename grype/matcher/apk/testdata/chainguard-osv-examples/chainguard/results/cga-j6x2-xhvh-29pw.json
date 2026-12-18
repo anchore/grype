@@ -1,0 +1,286 @@
+{
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/osv/schema-1.7.0.json",
+  "identifier": "chainguard:rolling/CGA-j6x2-xhvh-29pw",
+  "item": {
+    "published": "2026-06-17T21:18:28Z",
+    "modified": "2026-09-15T00:12:16Z",
+    "schema_version": "1.7.5",
+    "id": "CGA-j6x2-xhvh-29pw",
+    "severity": [
+      {
+        "type": "CVSS_V3",
+        "score": "CVSS:3.1/AV:L/AC:H/PR:N/UI:N/S:C/C:N/I:H/A:H"
+      }
+    ],
+    "upstream": [
+      "CVE-2025-7425",
+      "GHSA-8c4w-j52q-j4jq"
+    ],
+    "references": [
+      {
+        "type": "WEB",
+        "url": "http://www.openwall.com/lists/oss-security/2025/07/11/2"
+      },
+      {
+        "type": "WEB",
+        "url": "http://seclists.org/fulldisclosure/2025/Jul/30"
+      },
+      {
+        "type": "WEB",
+        "url": "http://seclists.org/fulldisclosure/2025/Jul/32"
+      },
+      {
+        "type": "WEB",
+        "url": "http://seclists.org/fulldisclosure/2025/Jul/35"
+      },
+      {
+        "type": "WEB",
+        "url": "http://seclists.org/fulldisclosure/2025/Jul/37"
+      },
+      {
+        "type": "WEB",
+        "url": "https://lists.debian.org/debian-lts-announce/2025/09/msg00035.html"
+      },
+      {
+        "type": "WEB",
+        "url": "http://seclists.org/fulldisclosure/2025/Aug/0"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:13314"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:15308"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:21885"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:13335"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:14818"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:13267"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:13309"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:14396"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:14853"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:15672"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:13622"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:14858"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:12450"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:13308"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:13310"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:18219"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:21913"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:0934"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:13312"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:13313"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:13464"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:14059"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:13311"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:14819"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:15827"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:15828"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2025:12447"
+      },
+      {
+        "type": "REPORT",
+        "url": "https://gitlab.gnome.org/GNOME/libxslt/-/issues/140"
+      },
+      {
+        "type": "REPORT",
+        "url": "https://bugzilla.redhat.com/show_bug.cgi?id=2379274"
+      },
+      {
+        "type": "WEB",
+        "url": "https://access.redhat.com/downloads/content/package-browser/"
+      },
+      {
+        "type": "WEB",
+        "url": "https://catalog.redhat.com/software/containers/"
+      },
+      {
+        "type": "WEB",
+        "url": "https://cert-portal.siemens.com/productcert/html/ssa-032379.html"
+      },
+      {
+        "type": "WEB",
+        "url": "https://cert-portal.siemens.com/productcert/html/ssa-082556.html"
+      },
+      {
+        "type": "WEB",
+        "url": "https://cert-portal.siemens.com/productcert/html/ssa-265688.html"
+      },
+      {
+        "type": "WEB",
+        "url": "https://cert-portal.siemens.com/productcert/html/ssa-577017.html"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHBA-2025:12345"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:11503"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/security/cve/CVE-2025-7425"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://github.com/CVEProject/cvelistV5/tree/main/cves/2025/7xxx/CVE-2025-7425.json"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-7425"
+      },
+      {
+        "type": "PACKAGE",
+        "url": "https://gitlab.gnome.org/GNOME/libxml2/"
+      }
+    ],
+    "affected": [
+      {
+        "package": {
+          "ecosystem": "Chainguard",
+          "name": "libxslt",
+          "purl": "pkg:apk/chainguard/libxslt?arch=x86_64"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              }
+            ]
+          }
+        ],
+        "database_specific": {
+          "chainguard": {
+            "applies_to_subpackages": false
+          }
+        },
+        "ecosystem_specific": {
+          "components": [
+            {
+              "component_name": "libxslt",
+              "component_version": "1.1.45-r3",
+              "component_type": "apk",
+              "component_location": "/.PKGINFO",
+              "component_purl": "pkg:apk/libxslt@1.1.45-r3",
+              "latest_event_status": "pending_upstream_fix",
+              "latest_event_timestamp": "2026-09-15T00:12:16Z"
+            }
+          ]
+        }
+      },
+      {
+        "package": {
+          "ecosystem": "Wolfi",
+          "name": "libxslt",
+          "purl": "pkg:apk/wolfi/libxslt?arch=x86_64"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              }
+            ]
+          }
+        ],
+        "database_specific": {
+          "chainguard": {
+            "applies_to_subpackages": false
+          }
+        },
+        "ecosystem_specific": {
+          "components": [
+            {
+              "component_name": "libxslt",
+              "component_version": "1.1.45-r3",
+              "component_type": "apk",
+              "component_location": "/.PKGINFO",
+              "component_purl": "pkg:apk/libxslt@1.1.45-r3",
+              "latest_event_status": "pending_upstream_fix",
+              "latest_event_timestamp": "2026-09-15T00:12:16Z"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

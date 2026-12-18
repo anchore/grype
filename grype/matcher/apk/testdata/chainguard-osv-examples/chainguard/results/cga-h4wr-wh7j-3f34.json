@@ -1,0 +1,89 @@
+{
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/osv/schema-1.7.0.json",
+  "identifier": "chainguard:rolling/CGA-h4wr-wh7j-3f34",
+  "item": {
+    "published": "2026-10-15T01:22:40Z",
+    "modified": "2026-10-16T12:29:05Z",
+    "schema_version": "1.7.5",
+    "id": "CGA-h4wr-wh7j-3f34",
+    "severity": null,
+    "upstream": [
+      "CVE-2026-97030",
+      "GHSA-22jx-p735-qcpm",
+      "GO-2026-6600"
+    ],
+    "references": null,
+    "affected": [
+      {
+        "package": {
+          "ecosystem": "Chainguard",
+          "name": "go-1.25",
+          "purl": "pkg:apk/chainguard/go-1.25?arch=x86_64"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              }
+            ]
+          }
+        ],
+        "database_specific": {
+          "chainguard": {
+            "applies_to_subpackages": false
+          }
+        },
+        "ecosystem_specific": {
+          "components": [
+            {
+              "component_name": "go-1.25",
+              "component_version": "1.25.14-r3",
+              "component_type": "apk",
+              "component_location": "/.PKGINFO",
+              "component_purl": "pkg:apk/go-1.25@1.25.14-r3",
+              "latest_event_status": "fix_not_planned",
+              "latest_event_timestamp": "2026-10-16T12:29:05Z"
+            }
+          ]
+        }
+      },
+      {
+        "package": {
+          "ecosystem": "Wolfi",
+          "name": "go-1.25",
+          "purl": "pkg:apk/wolfi/go-1.25?arch=x86_64"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              }
+            ]
+          }
+        ],
+        "database_specific": {
+          "chainguard": {
+            "applies_to_subpackages": false
+          }
+        },
+        "ecosystem_specific": {
+          "components": [
+            {
+              "component_name": "go-1.25",
+              "component_version": "1.25.14-r3",
+              "component_type": "apk",
+              "component_location": "/.PKGINFO",
+              "component_purl": "pkg:apk/go-1.25@1.25.14-r3",
+              "latest_event_status": "fix_not_planned",
+              "latest_event_timestamp": "2026-10-16T12:29:05Z"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

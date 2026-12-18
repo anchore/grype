@@ -45,6 +45,10 @@ func (m *Matcher) Type() match.MatcherType {
 // A nil distro is not an error: the distro-feed and NAK paths simply contribute nothing, and the
 // package is still matched against NVD.
 func (m *Matcher) Match(vp vulnerability.Provider, p pkg.Package) ([]match.Match, []match.IgnoreFilter, error) {
+	if shouldUseChainguardMatching(p.Distro) {
+		return m.matchChainguard(vp, p)
+	}
+
 	// the distro feed is the authority for an apk. What it considers this version vulnerable to
 	// becomes matches; the rest -- already fixed at this version, explicitly unaffected, or NAK'd --
 	// is what the other sources reconcile against, and becomes ignores for packages overlapping this
@@ -92,6 +96,15 @@ func (m *Matcher) distroResults(vp vulnerability.Provider, p pkg.Package) (vulne
 // as ignore filters. NAK entries never produce matches; they only allow later rules to suppress the
 // same vulnerability on packages that overlap this one by location.
 func (m *Matcher) nakIgnores(vp vulnerability.Provider, p pkg.Package) ([]match.IgnoreFilter, error) {
+	naks, err := m.naks(vp, p)
+	if err != nil {
+		return nil, err
+	}
+	return internal.OwnershipIgnores(p, ignorereasons.DistroNAK, naks.Vulnerabilities()...), nil
+}
+
+// naks finds the explicit NAK ("< 0") entries for the package and its upstreams.
+func (m *Matcher) naks(vp vulnerability.Provider, p pkg.Package) (result.Set, error) {
 	if p.Distro == nil {
 		return nil, nil
 	}
@@ -127,7 +140,7 @@ func (m *Matcher) nakIgnores(vp vulnerability.Provider, p pkg.Package) ([]match.
 		naks = naks.Merge(upstreamNaks)
 	}
 
-	return internal.OwnershipIgnores(p, ignorereasons.DistroNAK, naks.Vulnerabilities()...), nil
+	return naks, nil
 }
 
 // cpeResults finds NVD (CPE-indexed) results for the package itself and for each of its

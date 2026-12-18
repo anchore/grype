@@ -17,14 +17,13 @@ import (
 // chainguardOS / wolfiOS are small constructors used by TestChainguardTransform
 // to keep expected AffectedPackageHandle entries readable. Each ecosystem gets
 // its own OS row (Name == ReleaseID == lowercased ecosystem) with a shared
-// LabelVersion of "rolling" — both distros are rolling-release with no version
-// number to attach, so the OS-specifier-override layer matches on Name/ReleaseID
-// alone.
+// LabelVersion of "cga", which keeps CGA-sourced data apart from the secdb data
+// the same provider writes under the "rolling" label.
 func chainguardOS() *db.OperatingSystem {
 	return &db.OperatingSystem{
 		Name:         "chainguard",
 		ReleaseID:    "chainguard",
-		LabelVersion: "rolling",
+		LabelVersion: "cga",
 	}
 }
 
@@ -32,7 +31,7 @@ func wolfiOS() *db.OperatingSystem {
 	return &db.OperatingSystem{
 		Name:         "wolfi",
 		ReleaseID:    "wolfi",
-		LabelVersion: "rolling",
+		LabelVersion: "cga",
 	}
 }
 
@@ -91,21 +90,21 @@ func TestChainguardTransform(t *testing.T) {
 			name:        "multi-ecosystem with arch qualifiers, upstream aliases, and a fixed=0 degenerate range",
 			fixturePath: "testdata/CGA-xcpc-gm23-prj9.json",
 			want: []transformers.RelatedEntries{{
+				MergeByName: true,
 				VulnerabilityHandle: &db.VulnerabilityHandle{
-					Name:          "CGA-xcpc-gm23-prj9",
+					Name:          "CVE-2025-68121",
 					Status:        db.VulnerabilityActive,
 					ProviderID:    "osv",
 					Provider:      expectedProvider(),
 					ModifiedDate:  timeRef(time.Date(2026, time.February, 20, 0, 0, 0, 0, time.UTC)),
 					PublishedDate: timeRef(time.Date(2026, time.February, 20, 0, 0, 0, 0, time.UTC)),
 					BlobValue: &db.VulnerabilityBlob{
-						ID: "CGA-xcpc-gm23-prj9",
+						ID: "CVE-2025-68121",
 						// Description is empty: the fixture uses `summary`, not `details`.
 						// The cg strategy reads vuln.Details so this round-trips to "".
 						Description: "",
 						References: []db.Reference{
 							{
-								ID:   "CGA-xcpc-gm23-prj9",
 								URL:  "https://nvd.nist.gov/vuln/detail/CVE-2025-68121",
 								Tags: []string{"ADVISORY"},
 							},
@@ -114,9 +113,6 @@ func TestChainguardTransform(t *testing.T) {
 								Tags: []string{"FIX"},
 							},
 						},
-						// Aliases are populated solely from the `upstream` field
-						// (this fixture has no top-level `aliases`).
-						Aliases: []string{"CVE-2025-68121", "GHSA-qgxr-kfqx-v5q9"},
 						Severities: []db.Severity{{
 							Scheme: db.SeveritySchemeCVSS,
 							Value: db.CVSSSeverity{
@@ -134,7 +130,7 @@ func TestChainguardTransform(t *testing.T) {
 							Ecosystem: "apk",
 						},
 						BlobValue: &db.PackageBlob{
-							CVEs: []string{"CVE-2025-68121", "GHSA-qgxr-kfqx-v5q9"},
+							CVEs: []string{"CVE-2025-68121", "GHSA-qgxr-kfqx-v5q9", "CGA-xcpc-gm23-prj9"},
 							Qualifiers: &db.PackageQualifiers{
 								Architecture: stringRef("x86_64"),
 							},
@@ -157,7 +153,7 @@ func TestChainguardTransform(t *testing.T) {
 							Ecosystem: "apk",
 						},
 						BlobValue: &db.PackageBlob{
-							CVEs: []string{"CVE-2025-68121", "GHSA-qgxr-kfqx-v5q9"},
+							CVEs: []string{"CVE-2025-68121", "GHSA-qgxr-kfqx-v5q9", "CGA-xcpc-gm23-prj9"},
 							Qualifiers: &db.PackageQualifiers{
 								Architecture: stringRef("aarch64"),
 							},
@@ -180,7 +176,7 @@ func TestChainguardTransform(t *testing.T) {
 							Ecosystem: "apk",
 						},
 						BlobValue: &db.PackageBlob{
-							CVEs: []string{"CVE-2025-68121", "GHSA-qgxr-kfqx-v5q9"},
+							CVEs: []string{"CVE-2025-68121", "GHSA-qgxr-kfqx-v5q9", "CGA-xcpc-gm23-prj9"},
 							Qualifiers: &db.PackageQualifiers{
 								Architecture: stringRef("x86_64"),
 							},
@@ -203,7 +199,7 @@ func TestChainguardTransform(t *testing.T) {
 							Ecosystem: "apk",
 						},
 						BlobValue: &db.PackageBlob{
-							CVEs: []string{"CVE-2025-68121", "GHSA-qgxr-kfqx-v5q9"},
+							CVEs: []string{"CVE-2025-68121", "GHSA-qgxr-kfqx-v5q9", "CGA-xcpc-gm23-prj9"},
 							Qualifiers: &db.PackageQualifiers{
 								Architecture: stringRef("x86_64"),
 							},
@@ -226,24 +222,23 @@ func TestChainguardTransform(t *testing.T) {
 			name:        "single ADVISORY ref with multi-ecosystem packages",
 			fixturePath: "testdata/CGA-22hv-wp9q-4779.json",
 			want: []transformers.RelatedEntries{{
+				MergeByName: true,
 				VulnerabilityHandle: &db.VulnerabilityHandle{
-					Name:          "CGA-22hv-wp9q-4779",
+					Name:          "CVE-2026-24398",
 					Status:        db.VulnerabilityActive,
 					ProviderID:    "osv",
 					Provider:      expectedProvider(),
 					ModifiedDate:  timeRef(time.Date(2026, time.February, 24, 13, 7, 8, 0, time.UTC)),
 					PublishedDate: timeRef(time.Date(2026, time.February, 24, 13, 7, 8, 0, time.UTC)),
 					BlobValue: &db.VulnerabilityBlob{
-						ID:          "CGA-22hv-wp9q-4779",
+						ID:          "CVE-2026-24398",
 						Description: "",
 						References: []db.Reference{
 							{
-								ID:   "CGA-22hv-wp9q-4779",
 								URL:  "https://nvd.nist.gov/vuln/detail/CVE-2026-24398",
 								Tags: []string{"ADVISORY"},
 							},
 						},
-						Aliases: []string{"CVE-2026-24398", "GHSA-r354-f388-2fhh"},
 						Severities: []db.Severity{{
 							Scheme: db.SeveritySchemeCVSS,
 							Value: db.CVSSSeverity{
@@ -261,7 +256,7 @@ func TestChainguardTransform(t *testing.T) {
 							Ecosystem: "apk",
 						},
 						BlobValue: &db.PackageBlob{
-							CVEs: []string{"CVE-2026-24398", "GHSA-r354-f388-2fhh"},
+							CVEs: []string{"CVE-2026-24398", "GHSA-r354-f388-2fhh", "CGA-22hv-wp9q-4779"},
 							Qualifiers: &db.PackageQualifiers{
 								Architecture: stringRef("x86_64"),
 							},
@@ -284,7 +279,7 @@ func TestChainguardTransform(t *testing.T) {
 							Ecosystem: "apk",
 						},
 						BlobValue: &db.PackageBlob{
-							CVEs: []string{"CVE-2026-24398", "GHSA-r354-f388-2fhh"},
+							CVEs: []string{"CVE-2026-24398", "GHSA-r354-f388-2fhh", "CGA-22hv-wp9q-4779"},
 							Qualifiers: &db.PackageQualifiers{
 								Architecture: stringRef("aarch64"),
 							},
@@ -307,7 +302,7 @@ func TestChainguardTransform(t *testing.T) {
 							Ecosystem: "apk",
 						},
 						BlobValue: &db.PackageBlob{
-							CVEs: []string{"CVE-2026-24398", "GHSA-r354-f388-2fhh"},
+							CVEs: []string{"CVE-2026-24398", "GHSA-r354-f388-2fhh", "CGA-22hv-wp9q-4779"},
 							Qualifiers: &db.PackageQualifiers{
 								Architecture: stringRef("x86_64"),
 							},
@@ -330,29 +325,27 @@ func TestChainguardTransform(t *testing.T) {
 			name:        "multiple ADVISORY refs and a PURL with no arch qualifier",
 			fixturePath: "testdata/CGA-224q-ccj5-2p53.json",
 			want: []transformers.RelatedEntries{{
+				MergeByName: true,
 				VulnerabilityHandle: &db.VulnerabilityHandle{
-					Name:          "CGA-224q-ccj5-2p53",
+					Name:          "CVE-2025-32464",
 					Status:        db.VulnerabilityActive,
 					ProviderID:    "osv",
 					Provider:      expectedProvider(),
 					ModifiedDate:  timeRef(time.Date(2026, time.January, 7, 0, 0, 0, 0, time.UTC)),
 					PublishedDate: timeRef(time.Date(2026, time.January, 7, 0, 0, 0, 0, time.UTC)),
 					BlobValue: &db.VulnerabilityBlob{
-						ID:          "CGA-224q-ccj5-2p53",
+						ID:          "CVE-2025-32464",
 						Description: "",
 						References: []db.Reference{
 							{
-								ID:   "CGA-224q-ccj5-2p53",
 								URL:  "https://nvd.nist.gov/vuln/detail/CVE-2025-32464",
 								Tags: []string{"ADVISORY"},
 							},
 							{
-								ID:   "CGA-224q-ccj5-2p53",
 								URL:  "https://github.com/advisories/GHSA-frg5-h47x-75j9",
 								Tags: []string{"ADVISORY"},
 							},
 						},
-						Aliases: []string{"CVE-2025-32464", "GHSA-frg5-h47x-75j9"},
 						Severities: []db.Severity{{
 							Scheme: db.SeveritySchemeCVSS,
 							Value: db.CVSSSeverity{
@@ -370,7 +363,7 @@ func TestChainguardTransform(t *testing.T) {
 							Ecosystem: "apk",
 						},
 						BlobValue: &db.PackageBlob{
-							CVEs: []string{"CVE-2025-32464", "GHSA-frg5-h47x-75j9"},
+							CVEs: []string{"CVE-2025-32464", "GHSA-frg5-h47x-75j9", "CGA-224q-ccj5-2p53"},
 							Qualifiers: &db.PackageQualifiers{
 								Architecture: stringRef("x86_64"),
 							},
@@ -393,7 +386,7 @@ func TestChainguardTransform(t *testing.T) {
 							Ecosystem: "apk",
 						},
 						BlobValue: &db.PackageBlob{
-							CVEs: []string{"CVE-2025-32464", "GHSA-frg5-h47x-75j9"},
+							CVEs: []string{"CVE-2025-32464", "GHSA-frg5-h47x-75j9", "CGA-224q-ccj5-2p53"},
 							Qualifiers: &db.PackageQualifiers{
 								Architecture: stringRef("x86_64"),
 							},
@@ -416,7 +409,7 @@ func TestChainguardTransform(t *testing.T) {
 							Ecosystem: "apk",
 						},
 						BlobValue: &db.PackageBlob{
-							CVEs: []string{"CVE-2025-32464", "GHSA-frg5-h47x-75j9"},
+							CVEs: []string{"CVE-2025-32464", "GHSA-frg5-h47x-75j9", "CGA-224q-ccj5-2p53"},
 							Qualifiers: &db.PackageQualifiers{
 								Architecture: stringRef("aarch64"),
 							},
@@ -439,7 +432,7 @@ func TestChainguardTransform(t *testing.T) {
 							Ecosystem: "apk",
 						},
 						BlobValue: &db.PackageBlob{
-							CVEs: []string{"CVE-2025-32464", "GHSA-frg5-h47x-75j9"},
+							CVEs: []string{"CVE-2025-32464", "GHSA-frg5-h47x-75j9", "CGA-224q-ccj5-2p53"},
 							// haproxy-3.1's PURL omits `?arch=...`, so the integration path
 							// must produce nil Qualifiers here. Without this case the only
 							// signal that "missing arch" round-trips correctly is the unit
@@ -464,17 +457,15 @@ func TestChainguardTransform(t *testing.T) {
 	runTransformCases(t, tests)
 }
 
-// TestChainguardTransform_UpstreamToAliases is the focused unit covering the
-// `upstream` → aliases augmentation in isolation. The integration case above
-// covers the same path through a real fixture; this case lets us assert the
-// behavior without dragging in the whole record shape, so a regression in the
-// alias-merging line is obvious in test output.
-func TestChainguardTransform_UpstreamToAliases(t *testing.T) {
+// TestChainguardTransform_Identifiers covers where a record's identifiers land. Name and
+// BlobValue.ID must match, and the CGA is kept on the package row.
+func TestChainguardTransform_Identifiers(t *testing.T) {
 	vuln := unmarshal.OSVVulnerability{
 		Upstream: []string{"CVE-2026-99999", "GHSA-aaaa-bbbb-cccc"},
 	}
 	vuln.ID = "CGA-abcd-efgh-ijkl"
 	vuln.Aliases = []string{"ALEX-1"} // pre-existing aliases must be preserved
+	vuln.Related = []string{"CVE-2026-77777"}
 	vuln.Affected = []osvmodel.Affected{
 		{
 			Package: osvmodel.Package{
@@ -502,19 +493,176 @@ func TestChainguardTransform_UpstreamToAliases(t *testing.T) {
 
 	rel, ok := entries[0].Data.(transformers.RelatedEntries)
 	require.True(t, ok)
+	require.True(t, rel.MergeByName,
+		"cg entries must be marked for merging; without it every CGA stays its own handle")
 
-	require.Equal(t,
-		[]string{"ALEX-1", "CVE-2026-99999", "GHSA-aaaa-bbbb-cccc"},
-		rel.VulnerabilityHandle.BlobValue.Aliases,
-		"VulnerabilityBlob.Aliases must be the union of aliases + upstream, in that order")
+	require.Equal(t, "CVE-2026-99999", rel.VulnerabilityHandle.Name,
+		"the strict CVE in upstream wins the name over the CGA")
+	require.Equal(t, "CVE-2026-99999", rel.VulnerabilityHandle.BlobValue.ID,
+		"BlobValue.ID must track Name or blob digests stay per-record and nothing dedupes")
+
+	require.Nil(t, rel.VulnerabilityHandle.BlobValue.Aliases,
+		"the handle is shared by every CGA for the CVE, so a per-CGA id in its aliases would leak to other packages")
 
 	require.Len(t, rel.Related, 1)
 	aph, ok := rel.Related[0].(db.AffectedPackageHandle)
 	require.True(t, ok, "cg emits AffectedPackageHandle (not Unaffected) — CGA records describe vulnerable version ranges, not NAKs")
 	require.Equal(t,
-		[]string{"ALEX-1", "CVE-2026-99999", "GHSA-aaaa-bbbb-cccc"},
+		[]string{"ALEX-1", "CVE-2026-99999", "GHSA-aaaa-bbbb-cccc", "CGA-abcd-efgh-ijkl"},
 		aph.BlobValue.CVEs,
-		"PackageBlob.CVEs must also be the augmented set so downstream consumers see upstream CVEs at the per-package level")
+		"PackageBlob.CVEs is aliases + upstream + the CGA in feed order; `related` means a different vulnerability, so it stays out")
+}
+
+func TestCgNames(t *testing.T) {
+	tests := []struct {
+		name     string
+		id       string
+		aliases  []string
+		upstream []string
+		want     []string
+	}{
+		{
+			name:     "single CVE wins",
+			id:       "CGA-abcd-efgh-ijkl",
+			upstream: []string{"CVE-2026-99999", "GHSA-aaaa-bbbb-cccc", "GO-2026-1234"},
+			want:     []string{"CVE-2026-99999"},
+		},
+		{
+			name:     "two CVEs fan out, in feed order",
+			id:       "CGA-abcd-efgh-ijkl",
+			upstream: []string{"CVE-2026-99999", "CVE-2026-11111"},
+			want:     []string{"CVE-2026-99999", "CVE-2026-11111"},
+		},
+		{
+			// smallest rather than first, so listing order does not matter
+			name:     "no CVE falls to the smallest GHSA only",
+			id:       "CGA-abcd-efgh-ijkl",
+			upstream: []string{"GHSA-dddd-eeee-ffff", "GHSA-aaaa-bbbb-cccc", "GO-2026-1234"},
+			want:     []string{"GHSA-aaaa-bbbb-cccc"},
+		},
+		{
+			name:     "no CVE or GHSA falls to the smallest GO only",
+			id:       "CGA-abcd-efgh-ijkl",
+			upstream: []string{"GO-2026-5678", "GO-2026-1234"},
+			want:     []string{"GO-2026-1234"},
+		},
+		{
+			// CGP is Chainguard's id for a finding with no public id yet, observed as the only upstream id
+			name:     "no CVE, GHSA or GO falls to the smallest CGP",
+			id:       "CGA-9h2w-p3ff-hqpp",
+			upstream: []string{"CGP-xpq5-jm7p-884r", "CGP-gm3f-w8vf-c6p8"},
+			want:     []string{"CGP-gm3f-w8vf-c6p8"},
+		},
+		{
+			name:     "a GO id wins over a CGP",
+			id:       "CGA-abcd-efgh-ijkl",
+			upstream: []string{"CGP-gm3f-w8vf-c6p8", "GO-2026-1234"},
+			want:     []string{"GO-2026-1234"},
+		},
+		{
+			// naming reads upstream only
+			name:     "a CVE only in aliases does not become the name",
+			id:       "CGA-abcd-efgh-ijkl",
+			aliases:  []string{"CVE-2026-99999"},
+			upstream: nil,
+			want:     []string{"CGA-abcd-efgh-ijkl"},
+		},
+		{
+			name:     "empty upstream keeps the CGA",
+			id:       "CGA-abcd-efgh-ijkl",
+			upstream: nil,
+			want:     []string{"CGA-abcd-efgh-ijkl"},
+		},
+		{
+			// observed in the feed as "cve36", "cve31", "cve34"
+			name:     "malformed CVE-ish id does not become a name",
+			id:       "CGA-2fhp-4c5v-pg3h",
+			upstream: []string{"cve36"},
+			want:     []string{"CGA-2fhp-4c5v-pg3h"},
+		},
+		{
+			// observed in the feed: U+2011 non-breaking hyphens
+			name:     "CVE with non-breaking hyphens is rejected",
+			id:       "CGA-pg93-fqx7-3jgq",
+			upstream: []string{"CVE\u20112026\u201155200"},
+			want:     []string{"CGA-pg93-fqx7-3jgq"},
+		},
+		{
+			// observed in the feed: a record whose upstream points at another CGA
+			name:     "CGA self-reference in upstream keeps the record's own CGA",
+			id:       "CGA-3p77-w9cj-m77w",
+			upstream: []string{"CGA-q7jg-8hpq-v668"},
+			want:     []string{"CGA-3p77-w9cj-m77w"},
+		},
+		{
+			name:     "short CVE sequence number is rejected",
+			id:       "CGA-abcd-efgh-ijkl",
+			upstream: []string{"CVE-2026-999"},
+			want:     []string{"CGA-abcd-efgh-ijkl"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vuln := unmarshal.OSVVulnerability{Upstream: tt.upstream}
+			vuln.ID = tt.id
+			vuln.Aliases = tt.aliases
+			require.Equal(t, tt.want, cgNames(vuln))
+		})
+	}
+}
+
+// NewEntries keeps only the last VulnerabilityHandle, so two CVEs need two entries.
+func TestChainguardTransform_FansOutOnMultipleCVEs(t *testing.T) {
+	vuln := unmarshal.OSVVulnerability{
+		Upstream: []string{"CVE-2026-99999", "CVE-2026-11111"},
+	}
+	vuln.ID = "CGA-abcd-efgh-ijkl"
+	vuln.Affected = []osvmodel.Affected{
+		{
+			Package: osvmodel.Package{Ecosystem: "Chainguard", Name: "demo", Purl: "pkg:apk/chainguard/demo?arch=x86_64"},
+			Ranges: []osvmodel.Range{{
+				Type:   osvmodel.RangeEcosystem,
+				Events: []osvmodel.Event{{Introduced: "0"}, {Fixed: "1.0.0-r1"}},
+			}},
+		},
+	}
+
+	entries, err := Transform(vuln, inputProviderState())
+	require.NoError(t, err)
+	require.Len(t, entries, 2, "each CVE must get its own entry")
+
+	var names []string
+	for _, e := range entries {
+		rel := e.Data.(transformers.RelatedEntries)
+		names = append(names, rel.VulnerabilityHandle.Name)
+		require.Equal(t, rel.VulnerabilityHandle.Name, rel.VulnerabilityHandle.BlobValue.ID)
+		require.Len(t, rel.Related, 1, "both entries carry the record's package rows")
+	}
+	require.Equal(t, []string{"CVE-2026-99999", "CVE-2026-11111"}, names)
+
+	// the sibling CVE belongs on this CGA's package rows, not the shared handle
+	for _, e := range entries {
+		rel := e.Data.(transformers.RelatedEntries)
+		require.Nil(t, rel.VulnerabilityHandle.BlobValue.Aliases)
+		aph := rel.Related[0].(db.AffectedPackageHandle)
+		require.Equal(t, []string{"CVE-2026-99999", "CVE-2026-11111", "CGA-abcd-efgh-ijkl"}, aph.BlobValue.CVEs)
+	}
+}
+
+// Reference IDs stay empty: ADVISORY refs include third-party URLs, and a CGA would defeat the merge.
+func TestCgReferences(t *testing.T) {
+	vuln := unmarshal.OSVVulnerability{}
+	vuln.ID = "CGA-abcd-efgh-ijkl"
+	vuln.References = []osvmodel.Reference{
+		{Type: osvmodel.ReferenceAdvisory, URL: "https://access.redhat.com/errata/RHSA-2026:10125"},
+		{Type: osvmodel.ReferenceType("FIX"), URL: "https://github.com/netty/netty/pull/12345"},
+	}
+
+	require.Equal(t, []db.Reference{
+		{URL: "https://access.redhat.com/errata/RHSA-2026:10125", Tags: []string{"ADVISORY"}},
+		{URL: "https://github.com/netty/netty/pull/12345", Tags: []string{"FIX"}},
+	}, cgReferences(vuln))
 }
 
 // TestCgRangeType covers the OSV range-type → grype version-format mapping for
@@ -617,7 +765,7 @@ func TestCgGetQualifiers(t *testing.T) {
 // TestCgOperatingSystem covers the ecosystem → OperatingSystem mapping. CGA
 // records carry per-affected-row ecosystem strings ("Chainguard" / "Wolfi");
 // each maps to its own OS row (Name == ReleaseID == lowercased ecosystem) with
-// a shared LabelVersion of "rolling" — both distros are rolling-release. Any
+// a shared LabelVersion of "cga" to keep it apart from "rolling" secdb data. Any
 // other ecosystem (lowercased variants, unrecognized strings, empty) must
 // return nil so the caller leaves OperatingSystem unset on the
 // AffectedPackageHandle.
@@ -628,21 +776,21 @@ func TestCgOperatingSystem(t *testing.T) {
 		want      *db.OperatingSystem
 	}{
 		{
-			name:      "Chainguard maps to lowercase OS with rolling label",
+			name:      "Chainguard maps to lowercase OS with cga label",
 			ecosystem: "Chainguard",
 			want: &db.OperatingSystem{
 				Name:         "chainguard",
 				ReleaseID:    "chainguard",
-				LabelVersion: "rolling",
+				LabelVersion: "cga",
 			},
 		},
 		{
-			name:      "Wolfi maps to lowercase OS with rolling label",
+			name:      "Wolfi maps to lowercase OS with cga label",
 			ecosystem: "Wolfi",
 			want: &db.OperatingSystem{
 				Name:         "wolfi",
 				ReleaseID:    "wolfi",
-				LabelVersion: "rolling",
+				LabelVersion: "cga",
 			},
 		},
 		{
@@ -665,4 +813,115 @@ func TestCgOperatingSystem(t *testing.T) {
 			}
 		})
 	}
+}
+
+// cgAffectedWithStatus builds an affected entry with the given verdicts and optional fix.
+func cgAffectedWithStatus(fixedVersion string, statuses ...string) osvmodel.Affected {
+	var components []any
+	for _, s := range statuses {
+		components = append(components, map[string]any{"latest_event_status": s})
+	}
+	a := osvmodel.Affected{
+		Package:           osvmodel.Package{Ecosystem: "Chainguard", Name: "demo", Purl: "pkg:apk/chainguard/demo?arch=x86_64"},
+		EcosystemSpecific: map[string]any{"components": components},
+	}
+	events := []osvmodel.Event{{Introduced: "0"}}
+	if fixedVersion != "" {
+		events = append(events, osvmodel.Event{Fixed: fixedVersion})
+	}
+	a.Ranges = []osvmodel.Range{{Type: osvmodel.RangeEcosystem, Events: events}}
+	return a
+}
+
+func TestCgUnfixedFixStatus(t *testing.T) {
+	tests := []struct {
+		name     string
+		statuses []string
+		want     db.FixStatus
+	}{
+		{"fix_not_planned becomes wont-fix", []string{"fix_not_planned"}, db.WontFixStatus},
+		{"pending_upstream_fix becomes not-fixed", []string{"pending_upstream_fix"}, db.NotFixedStatus},
+		{"true_positive_determination becomes not-fixed", []string{"true_positive_determination"}, db.NotFixedStatus},
+		{
+			// not-fixed would assert more than Chainguard does
+			name: "detection stays unknown", statuses: []string{"detection"}, want: db.UnknownFixStatus,
+		},
+		{"unrecognized verdict stays unknown", []string{"something_new"}, db.UnknownFixStatus},
+		{"no verdict stays unknown", nil, db.UnknownFixStatus},
+		{"agreeing components resolve", []string{"fix_not_planned", "fix_not_planned"}, db.WontFixStatus},
+		{
+			// refuse rather than guess
+			name: "disagreeing components refuse to resolve", statuses: []string{"fix_not_planned", "pending_upstream_fix"}, want: db.UnknownFixStatus,
+		},
+		{
+			// silence is not agreement
+			name: "an empty verdict beside a real one refuses to resolve", statuses: []string{"fix_not_planned", ""}, want: db.UnknownFixStatus,
+		},
+		{"a real verdict after an empty one refuses to resolve", []string{"", "fix_not_planned"}, db.UnknownFixStatus},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, cgUnfixedFixStatus(cgAffectedWithStatus("", tt.statuses...)))
+		})
+	}
+}
+
+// A component with no latest_event_status key is silent too, so wont-fix must not be inferred from its sibling.
+func TestCgUnfixedFixStatus_ComponentWithoutStatusIsNotAgreement(t *testing.T) {
+	affected := cgAffectedWithStatus("", "fix_not_planned")
+	components := affected.EcosystemSpecific["components"].([]any)
+	affected.EcosystemSpecific["components"] = append(components, map[string]any{})
+
+	require.Equal(t, db.UnknownFixStatus, cgUnfixedFixStatus(affected))
+}
+
+// Walks an untyped map, so it must not panic on any shape.
+func TestCgLatestEventStatus_MalformedShapes(t *testing.T) {
+	cases := map[string]osvmodel.Affected{
+		"nil ecosystem_specific":  {},
+		"no components key":       {EcosystemSpecific: map[string]any{"other": 1}},
+		"components not a list":   {EcosystemSpecific: map[string]any{"components": "nope"}},
+		"component not an object": {EcosystemSpecific: map[string]any{"components": []any{"nope"}}},
+		"status not a string":     {EcosystemSpecific: map[string]any{"components": []any{map[string]any{"latest_event_status": 7}}}},
+		"status empty string":     {EcosystemSpecific: map[string]any{"components": []any{map[string]any{"latest_event_status": ""}}}},
+	}
+	for name, affected := range cases {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, "", cgLatestEventStatus(affected))
+		})
+	}
+}
+
+// The synthesized range appears only for entries with no range, so a real fix is never overwritten.
+func TestCgWithUnfixedState_OnlyWhenThereIsNoFix(t *testing.T) {
+	t.Run("no ranges gains an inert range carrying the state", func(t *testing.T) {
+		got := cgAffectedPackages(cgVulnWith(cgAffectedWithStatus("", "fix_not_planned")), []string{"CVE-2026-1"})
+		require.Len(t, got, 1)
+		require.Equal(t, []db.Range{{Fix: &db.Fix{State: db.WontFixStatus}}}, got[0].BlobValue.Ranges)
+
+		// no Type or Constraint, so matching is the same as with no range
+		require.Equal(t, db.Version{}, got[0].BlobValue.Ranges[0].Version)
+		require.Empty(t, got[0].BlobValue.Ranges[0].Fix.Version)
+	})
+
+	t.Run("a real fix is left alone", func(t *testing.T) {
+		got := cgAffectedPackages(cgVulnWith(cgAffectedWithStatus("1.2.3-r0", "fix_not_planned")), []string{"CVE-2026-1"})
+		require.Len(t, got, 1)
+		require.Len(t, got[0].BlobValue.Ranges, 1)
+		require.Equal(t, "< 1.2.3-r0", got[0].BlobValue.Ranges[0].Version.Constraint)
+		require.Equal(t, db.FixedStatus, got[0].BlobValue.Ranges[0].Fix.State)
+	})
+
+	t.Run("detection leaves the entry rangeless, exactly as today", func(t *testing.T) {
+		got := cgAffectedPackages(cgVulnWith(cgAffectedWithStatus("", "detection")), []string{"CVE-2026-1"})
+		require.Len(t, got, 1)
+		require.Empty(t, got[0].BlobValue.Ranges)
+	})
+}
+
+func cgVulnWith(affected ...osvmodel.Affected) unmarshal.OSVVulnerability {
+	v := unmarshal.OSVVulnerability{}
+	v.ID = "CGA-abcd-efgh-ijkl"
+	v.Affected = affected
+	return v
 }

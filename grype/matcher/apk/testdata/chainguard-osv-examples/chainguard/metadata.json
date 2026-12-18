@@ -1,0 +1,20 @@
+{
+  "listing": {
+    "algorithm": "xxh64",
+    "digest": "cb7ddfcc54332fa4",
+    "path": "results/listing.xxh64"
+  },
+  "processor": "vunnel@manual",
+  "provider": "chainguard",
+  "schema": {
+    "url": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/provider-workspace-state/schema-1.0.3.json",
+    "version": "1.0.3"
+  },
+  "store": "flat-file",
+  "timestamp": "2026-11-09T00:00:00Z",
+  "urls": [
+    "https://advisories.cgr.dev/chainguard/v3/osv/chainguard-osv.tar.gz",
+    "https://packages.cgr.dev/chainguard/security.json"
+  ],
+  "version": 1
+}

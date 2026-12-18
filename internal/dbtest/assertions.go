@@ -1,13 +1,16 @@
 package dbtest
 
 import (
+	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/scylladb/go-set/strset"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	v6 "github.com/anchore/grype/grype/db/v6"
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/grype/pkg"
 	"github.com/anchore/grype/grype/vulnerability"
@@ -839,6 +842,17 @@ func (s *SingleFindingAssertion) WithAdvisoryLink(id, link string) *SingleFindin
 	return s
 }
 
+// HasRelatedVulnerabilities asserts the match's vulnerability relates exactly the given ids, in any order.
+func (s *SingleFindingAssertion) HasRelatedVulnerabilities(ids ...string) *SingleFindingAssertion {
+	s.t.Helper()
+	got := make([]string, 0, len(s.match.Vulnerability.RelatedVulnerabilities))
+	for _, r := range s.match.Vulnerability.RelatedVulnerabilities {
+		got = append(got, r.ID)
+	}
+	assert.ElementsMatch(s.t, ids, got, "unexpected related vulnerability IDs")
+	return s
+}
+
 // InNamespace asserts the match's vulnerability lives in the expected
 // namespace - useful when one matcher's results are scoped to a different
 // namespace than the package's distro (e.g., AlmaLinux disclosures live in
@@ -1210,6 +1224,10 @@ func assertSearchedDistroMatchesPackage(t TestingT, p pkg.Package, searchedBy ma
 		return
 	}
 	assert.Equal(t, string(p.Distro.Type), searchedBy.Distro.Type, "unexpected distro type in SearchedBy")
+	// Chainguard OSV rows are searched at label "cga" by a search rule, not the package's version
+	if strings.EqualFold(searchedBy.Distro.Version, v6.CGALabelVersion) {
+		return
+	}
 	if p.Distro.Version != "" {
 		assert.Equal(t, p.Distro.Version, searchedBy.Distro.Version, "unexpected distro version in SearchedBy")
 	}
@@ -1336,4 +1354,154 @@ func (e *EcosystemDetailAssertion) HasMatchedSymbols(matchedSymbols ...string) *
 	}
 	assert.Equal(e.t, want, e.found.MatchedSymbols, "unexpected matched symbols in Found")
 	return e
+}
+
+// Chainguard/Wolfi OSV layout //////////////////////////////////////////////////////////////////////
+
+// LabelRow is an affected or unaffected package row by content, so two builds can be compared.
+type LabelRow struct {
+	Table         string // "affected" or "unaffected"
+	OS            string // name@label, e.g. "chainguard@rolling"
+	Package       string // ecosystem/name
+	Vulnerability string
+	Provider      string
+	Status        string
+	Published     string
+	Modified      string
+	VulnBlob      string // the stored JSON
+	PackageBlob   string // the stored JSON
+}
+
+func (r LabelRow) String() string {
+	return fmt.Sprintf("%s %s %s %s (%s) pkg=%s vuln=%s", r.Table, r.OS, r.Package, r.Vulnerability, r.Provider, r.PackageBlob, r.VulnBlob)
+}
+
+// RowsAtLabel returns every affected and unaffected package row under an OS at the given label, sorted.
+func RowsAtLabel(t TestingT, db *DB, label string) []LabelRow {
+	t.Helper()
+	gdb, err := v6.NewLowLevelDB(v6.Config{DBDirPath: db.Path}.DBFilePath(), false, false, false)
+	require.NoError(t, err)
+	if sqlDB, err := gdb.DB(); err == nil {
+		t.Cleanup(func() { _ = sqlDB.Close() })
+	}
+
+	blobs := func(ids []v6.ID) map[v6.ID]string {
+		var rows []v6.Blob
+		require.NoError(t, gdb.Where("id IN ?", ids).Find(&rows).Error)
+		out := map[v6.ID]string{}
+		for _, b := range rows {
+			out[b.ID] = b.Value
+		}
+		return out
+	}
+	toRows := func(table string, handles []v6.AffectedPackageHandle) []LabelRow {
+		var ids []v6.ID
+		for _, h := range handles {
+			ids = append(ids, h.BlobID)
+			if h.Vulnerability != nil {
+				ids = append(ids, h.Vulnerability.BlobID)
+			}
+		}
+		values := blobs(ids)
+		var out []LabelRow
+		for _, h := range handles {
+			r := LabelRow{Table: table, PackageBlob: values[h.BlobID]}
+			if h.OperatingSystem != nil {
+				r.OS = h.OperatingSystem.Name + "@" + h.OperatingSystem.LabelVersion
+			}
+			if h.Package != nil {
+				r.Package = h.Package.Ecosystem + "/" + h.Package.Name
+			}
+			if v := h.Vulnerability; v != nil {
+				r.Vulnerability, r.Provider, r.Status = v.Name, v.ProviderID, string(v.Status)
+				r.VulnBlob = values[v.BlobID]
+				if v.PublishedDate != nil {
+					r.Published = v.PublishedDate.UTC().String()
+				}
+				if v.ModifiedDate != nil {
+					r.Modified = v.ModifiedDate.UTC().String()
+				}
+			}
+			out = append(out, r)
+		}
+		return out
+	}
+	query := func(table string, dest any) {
+		require.NoError(t, gdb.Preload("OperatingSystem").Preload("Package").Preload("Vulnerability").
+			Joins("JOIN operating_systems ON operating_systems.id = "+table+".operating_system_id").
+			Where("operating_systems.label_version = ? COLLATE NOCASE", label).
+			Find(dest).Error)
+	}
+
+	var affected []v6.AffectedPackageHandle
+	query("affected_package_handles", &affected)
+	var unaffected []v6.UnaffectedPackageHandle
+	query("unaffected_package_handles", &unaffected)
+	asAffected := make([]v6.AffectedPackageHandle, len(unaffected))
+	for i, u := range unaffected {
+		asAffected[i] = v6.AffectedPackageHandle(u)
+	}
+
+	rows := append(toRows("affected", affected), toRows("unaffected", asAffected)...)
+	sort.Slice(rows, func(i, j int) bool { return rows[i].String() < rows[j].String() })
+	return rows
+}
+
+// AssertChainguardOSVLayout checks the invariants that keep clients not following the search rules on
+// the secdb rows (see grype/db/v6/osv_redirect.go): chainguard and wolfi each have one ungated override
+// pinned to "rolling", and every row at label "cga" is a Chainguard OSV row. It returns the "cga" rows.
+func AssertChainguardOSVLayout(t TestingT, db *DB) []LabelRow {
+	t.Helper()
+	gdb, err := v6.NewLowLevelDB(v6.Config{DBDirPath: db.Path}.DBFilePath(), false, false, false)
+	require.NoError(t, err)
+	if sqlDB, err := gdb.DB(); err == nil {
+		t.Cleanup(func() { _ = sqlDB.Close() })
+	}
+
+	for _, distroName := range []string{"chainguard", "wolfi"} {
+		var overrides []v6.OperatingSystemSpecifierOverride
+		require.NoError(t, gdb.Where("alias = ? COLLATE NOCASE", distroName).Find(&overrides).Error)
+		if !assert.Len(t, overrides, 1, "%s: exactly one override row, so no client depends on row order", distroName) {
+			continue
+		}
+		o := overrides[0]
+		assert.Empty(t, o.ApplicableClientDBSchemas, "%s: the pin must apply to every client", distroName)
+		if assert.NotNil(t, o.ReplacementLabelVersion, "%s: the override must pin a label", distroName) {
+			assert.Equal(t, "rolling", *o.ReplacementLabelVersion, "%s: pinned label", distroName)
+		}
+		assert.Nil(t, o.ReplacementName, "%s: the override must not rename the distro", distroName)
+		assert.Empty(t, o.Version+o.VersionPattern+o.Codename, "%s: the override must apply to every version", distroName)
+	}
+
+	osvRows := RowsAtLabel(t, db, v6.CGALabelVersion)
+	for _, r := range osvRows {
+		assert.Equal(t, "chainguard", r.Provider, "row at label cga from another provider: %s", r)
+		osName := strings.SplitN(r.OS, "@", 2)[0]
+		assert.Contains(t, []string{"chainguard", "wolfi"}, osName, "row at label cga under another OS: %s", r)
+		var blob v6.PackageBlob
+		require.NoError(t, json.Unmarshal([]byte(r.PackageBlob), &blob))
+		hasCGA := false
+		for _, id := range blob.CVEs {
+			hasCGA = hasCGA || strings.HasPrefix(id, "CGA-")
+		}
+		assert.True(t, hasCGA, "row at label cga not from a CGA record: %s", r)
+	}
+	return osvRows
+}
+
+// AssertOSVRedirectRules checks that the chainguard and wolfi rules are exactly
+// v6.ChainguardOSVSearchRules for the named distros, and that other distros have none.
+func AssertOSVRedirectRules(t TestingT, rules []v6.SearchRule, distros ...string) {
+	t.Helper()
+	var want []v6.SearchRule
+	for _, d := range distros {
+		want = append(want, v6.ChainguardOSVSearchRules()[d]...)
+	}
+	var got []v6.SearchRule
+	for _, r := range rules {
+		if strings.EqualFold(r.MatchDistroName, "chainguard") || strings.EqualFold(r.MatchDistroName, "wolfi") {
+			got = append(got, r)
+		}
+	}
+	assert.ElementsMatch(t, want, got, "chainguard/wolfi search rules")
 }
