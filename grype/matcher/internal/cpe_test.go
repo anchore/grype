@@ -1020,6 +1020,33 @@ func TestFindMatchesByPackageCPE(t *testing.T) {
 	}
 }
 
+func TestFindMatchesByPackageCPEWithUpdate(t *testing.T) {
+	const vulnerableCPE = "cpe:2.3:a:liferay:digital_experience_platform:7.4:update10:*:*:*:*:*:*"
+
+	provider := mock.VulnerabilityProvider([]vulnerability.Vulnerability{
+		{
+			Reference: vulnerability.Reference{
+				ID:        "CVE-2023-42498",
+				Namespace: "nvd:cpe",
+			},
+			PackageName: "digital_experience_platform",
+			Constraint:  version.MustGetConstraint("= 7.4-update10", version.UnknownFormat),
+			CPEs:        []cpe.CPE{cpe.Must(vulnerableCPE, "")},
+		},
+	}...)
+	p := pkg.Package{
+		Name:    "digital_experience_platform",
+		Version: "7.4",
+		Type:    syftPkg.BinaryPkg,
+		CPEs:    []cpe.CPE{cpe.Must(vulnerableCPE, "")},
+	}
+
+	matches, _, err := MatchPackageByCPEs(provider, p, match.StockMatcher)
+	require.NoError(t, err)
+	require.Len(t, matches, 1)
+	assert.Equal(t, "CVE-2023-42498", matches[0].Vulnerability.ID)
+}
+
 // TestMatchPackageByCPEs_multipleRecordsPerCVE covers folding the several database records NVD stores
 // for one CVE -- one per vulnerable CPE -- into a single finding.
 //
