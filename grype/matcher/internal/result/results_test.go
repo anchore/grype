@@ -843,6 +843,41 @@ func TestSet_Filter(t *testing.T) {
 				},
 			},
 		},
+		{
+			// the ESM and EUS matchers use this filter to find the fixes that already apply to the installed
+			// version, so a vulnerability that is kept here is removed from the reported disclosures.
+			name: "filter by fixed version does not keep vulnerabilities with an unparseable fix version",
+			receiver: Set{
+				"vuln-1": []Result{
+					{
+						ID: "vuln-1",
+						Vulnerabilities: []vulnerability.Vulnerability{
+							{
+								Reference:   vulnerability.Reference{ID: "CVE-2021-1"},
+								PackageName: "test-Package",
+								Fix: vulnerability.Fix{
+									Versions: []string{"not-a-version"},
+									State:    vulnerability.FixStateFixed,
+								},
+							},
+							{
+								Reference:   vulnerability.Reference{ID: "CVE-2021-2"},
+								PackageName: "test-Package",
+								Fix: vulnerability.Fix{
+									Versions: []string{"2.0.0"},
+									State:    vulnerability.FixStateFixed,
+								},
+							},
+						},
+						Details: match.Details{{Type: match.ExactDirectMatch}},
+					},
+				},
+			},
+			criteria: []vulnerability.Criteria{
+				search.ByFixedVersion(*version.New("1.0.0", version.SemanticFormat)),
+			},
+			want: Set{},
+		},
 	}
 
 	for _, tt := range tests {
