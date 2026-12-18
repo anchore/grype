@@ -21,7 +21,7 @@ type Grype struct {
 	CheckForAppUpdate          bool               `yaml:"check-for-app-update" json:"check-for-app-update" mapstructure:"check-for-app-update"` // whether to check for an application update on start up or not
 	OnlyFixed                  bool               `yaml:"only-fixed" json:"only-fixed" mapstructure:"only-fixed"`                               // only fail if detected vulns have a fix
 	OnlyNotFixed               bool               `yaml:"only-notfixed" json:"only-notfixed" mapstructure:"only-notfixed"`                      // only fail if detected vulns don't have a fix
-	IgnoreStates               string             `yaml:"ignore-states" json:"ignore-wontfix" mapstructure:"ignore-wontfix"`                    // ignore detections for vulnerabilities matching these comma-separated fix states
+	IgnoreStates               string             `yaml:"ignore-wontfix" json:"ignore-wontfix" mapstructure:"ignore-wontfix"`                   // ignore detections for vulnerabilities matching these comma-separated fix states
 	Platform                   string             `yaml:"platform" json:"platform" mapstructure:"platform"`                                     // --platform, override the target platform for a container image
 	Search                     search             `yaml:"search" json:"search" mapstructure:"search"`
 	Ignore                     []match.IgnoreRule `yaml:"ignore" json:"ignore" mapstructure:"ignore"`
@@ -189,16 +189,15 @@ valid values are: registry, docker, podman, containers-storage`)
   - '/etc/**'
   - './out/**/*.json'
 same as --exclude`)
-	descriptions.Add(&o.File, `if using template output, you must provide a path to a Go template file
+	descriptions.Add(&o.File, `write output report to a file (default is to write to stdout)`)
+	descriptions.Add(&o.OutputTemplateFile, `if using template output, you must provide a path to a Go template file
 see https://github.com/anchore/grype#using-templates for more information on template output
 the default path to the template file is the current working directory
-output-template-file: .grype/html.tmpl
-
-write output report to a file (default is to write to stdout)`)
-	descriptions.Add(&o.Outputs, `the output format of the vulnerability report (options: table, template, json, cyclonedx)
-when using template as the output type, you must also provide a value for 'output-template-file'`)
+same as -t, --template`)
+	descriptions.Add(&o.Outputs, fmt.Sprintf(`the output format of the vulnerability report (options: %s)
+when using template as the output type, you must also provide a value for 'output-template-file'`, formatList(format.AvailableFormats)))
 	descriptions.Add(&o.Pretty, `pretty-print output`)
-	descriptions.Add(&o.FailOn, `upon scanning, if a severity is found at or above the given severity then the return code will be 1
+	descriptions.Add(&o.FailOn, `upon scanning, if a severity is found at or above the given severity then the return code will be 2
 default is unset which will skip this validation (options: negligible, low, medium, high, critical)`)
 	descriptions.Add(&o.Ignore, `a list of vulnerability ignore rules; a match must meet ALL criteria specified in a rule to be ignored.
 This is the full set of supported rule fields:
@@ -239,4 +238,12 @@ func flatten(commaSeparatedEntries []string) []string {
 		}
 	}
 	return out
+}
+
+func formatList(formats []format.Format) string {
+	names := make([]string, len(formats))
+	for i, f := range formats {
+		names[i] = f.String()
+	}
+	return strings.Join(names, ", ")
 }
