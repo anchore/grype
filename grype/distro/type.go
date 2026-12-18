@@ -1,6 +1,8 @@
 package distro
 
 import (
+	"strings"
+
 	"github.com/anchore/syft/syft/linux"
 )
 
@@ -169,33 +171,60 @@ func init() {
 	}
 }
 
-func TypeFromRelease(release linux.Release) Type {
-	// first try the release ID
-	if t, ok := IDMapping[release.ID]; ok {
-		return t
+func lookupKnownType(v string) (Type, bool) {
+	if t, ok := IDMapping[v]; ok {
+		return t, true
 	}
 
-	if t, ok := aliasTypes[release.ID]; ok {
+	if t, ok := aliasTypes[v]; ok {
+		return t, true
+	}
+
+	if lower := strings.ToLower(strings.TrimSpace(v)); lower != v {
+		if t, ok := IDMapping[lower]; ok {
+			return t, true
+		}
+
+		if t, ok := aliasTypes[lower]; ok {
+			return t, true
+		}
+	}
+
+	return "", false
+}
+
+func TypeFromRelease(release linux.Release) Type {
+	// first try the release ID
+	if t, ok := lookupKnownType(release.ID); ok {
 		return t
 	}
 
 	// use ID_LIKE as a backup
 	for _, l := range release.IDLike {
-		if t, ok := IDMapping[l]; ok {
-			return t
-		}
-		if t, ok := aliasTypes[l]; ok {
+		if t, ok := lookupKnownType(l); ok {
 			return t
 		}
 	}
 
 	// then try the release name as a fallback
-	if t, ok := IDMapping[release.Name]; ok {
+	if t, ok := lookupKnownType(release.Name); ok {
 		return t
 	}
 
-	if t, ok := aliasTypes[release.Name]; ok {
-		return t
+	// preserve unrecognized non-empty release identifiers rather than dropping them
+	// to an empty type (consistent with NewFromNameVersion)
+	if id := strings.TrimSpace(release.ID); id != "" {
+		return Type(id)
+	}
+
+	for _, l := range release.IDLike {
+		if like := strings.TrimSpace(l); like != "" {
+			return Type(like)
+		}
+	}
+
+	if name := strings.TrimSpace(release.Name); name != "" {
+		return Type(name)
 	}
 
 	return ""
