@@ -162,6 +162,10 @@ func TestJVMVersion_Compare(t *testing.T) {
 		{"25.0.5.0.3", "25.0.5", 1},
 		{"25.0.5.0.3", "25.0.6", -1},
 		{"25.0.5", "25.0.5.0", 0},
+		// Multi-zero components
+		{"25.0.00.0.3", "25.0.0.0.1", 1},
+		{"25.0.00.0.3", "25.0.0.0.3", 0},
+		{"00.1.0", "0.1.0", 0},
 	}
 
 	for _, test := range tests {
@@ -235,6 +239,21 @@ func TestJVMVersion_ConvertNonCompliantSemver(t *testing.T) {
 			name:     "shorthand u update with minor",
 			input:    "8.0u302",
 			expected: "8.0.302",
+		},
+		{
+			name:     "multi-zero patch with extra segments",
+			input:    "25.0.00.0.3",
+			expected: "25.0.0.0.3",
+		},
+		{
+			name:     "multi-zero major",
+			input:    "00.1.0",
+			expected: "0.1.0",
+		},
+		{
+			name:     "multi-zero build",
+			input:    "8.0-update302-b00",
+			expected: "8.0.302+0",
 		},
 	}
 
