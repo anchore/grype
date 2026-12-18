@@ -114,7 +114,7 @@ func (v Version) compareUsing(comparator Comparator, other *Version) (int, error
 // Compare compares this version to another version.
 // This returns -1, 0, or 1 if this version is smaller,
 // equal, or larger than the other version, respectively.
-func (v Version) Compare(other *Version) (int, error) {
+func (v *Version) Compare(other *Version) (int, error) {
 	if other == nil {
 		return -1, ErrNoVersionProvided
 	}
