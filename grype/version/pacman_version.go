@@ -52,18 +52,22 @@ func (v pacmanVersion) Compare(other *Version) (int, error) {
 
 // Compare returns 0 if v == v2, -1 if v < v2, and +1 if v > v2.
 // Pacman uses a similar scheme to RPM: epoch:version-release
-// If epochs are NOT present and explicit in both versions then they are ignored for the comparison.
+// A missing epoch is 0, as in libalpm's alpm_pkg_vercmp, so an explicit epoch
+// still takes precedence over a version written without one.
 func (v pacmanVersion) compare(v2 pacmanVersion) int {
 	if reflect.DeepEqual(v, v2) {
 		return 0
 	}
 
-	// Only compare epochs if both are present and explicit
-	if epochIsPresent(v.epoch) && epochIsPresent(v2.epoch) {
-		epochResult := compareEpochs(*v.epoch, *v2.epoch)
-		if epochResult != 0 {
-			return epochResult
-		}
+	epoch, otherEpoch := 0, 0
+	if v.epoch != nil {
+		epoch = *v.epoch
+	}
+	if v2.epoch != nil {
+		otherEpoch = *v2.epoch
+	}
+	if epochResult := compareEpochs(epoch, otherEpoch); epochResult != 0 {
+		return epochResult
 	}
 
 	ret := comparePacmanVersions(v.version, v2.version)
