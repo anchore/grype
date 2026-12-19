@@ -17,34 +17,22 @@ var semverPrereleaseNormalizer = strings.NewReplacer(".alpha", "-alpha", ".beta"
 
 type semanticVersion struct {
 	obj *hashiVer.Version
+	// composer applies Composer's patch-suffix normalization
+	// (see normalizePatchSuffix); plain semantic versions do not.
+	composer bool
 }
 
 var versionStartsWithV = regexp.MustCompile(`^[vV]\d+`)
 
-// patchSuffixPattern matches Composer-style patch suffixes (e.g. "2.3.2-p1",
-// "2.3.2-pl1", "2.3.2-patch1"). Composer normalizes these to a patch level
-// above the base release (2.3.2-p1 becomes 2.3.2.0-patch1), so they must not
-// be treated as SemVer pre-releases, which sort before the base release.
-var patchSuffixPattern = regexp.MustCompile(`(?i)^([vV]?\d+(?:\.\d+)*)-(?:p|pl|patch)(\d+)(\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
-
-// normalizePatchSuffix rewrites a patch suffix as an additional numeric
-// segment after padding the base version to four segments, mirroring
-// Composer's normalization: "2.3.2-p1" becomes "2.3.2.0.1", which sorts
-// after "2.3.2" and before "2.3.3", with patch levels compared numerically.
-func normalizePatchSuffix(raw string) string {
-	m := patchSuffixPattern.FindStringSubmatch(raw)
-	if m == nil {
-		return raw
-	}
-	segments := strings.Split(trimLeadingV(m[1]), ".")
-	for len(segments) < 4 {
-		segments = append(segments, "0")
-	}
-	return strings.Join(append(segments, m[2]), ".") + m[3]
+func newSemanticVersion(raw string, strict bool) (semanticVersion, error) {
+	return parseSemanticVersion(raw, strict, false)
 }
 
-func newSemanticVersion(raw string, strict bool) (semanticVersion, error) {
-	clean := normalizePatchSuffix(semverPrereleaseNormalizer.Replace(raw))
+func parseSemanticVersion(raw string, strict, composer bool) (semanticVersion, error) {
+	clean := semverPrereleaseNormalizer.Replace(raw)
+	if composer {
+		clean = normalizePatchSuffix(clean)
+	}
 
 	var verObj *hashiVer.Version
 	var err error
@@ -59,10 +47,15 @@ func newSemanticVersion(raw string, strict bool) (semanticVersion, error) {
 		verObj, err = hashiVer.NewVersion(clean)
 	}
 	if err != nil {
-		return semanticVersion{}, invalidFormatError(SemanticFormat, raw, err)
+		format := SemanticFormat
+		if composer {
+			format = ComposerFormat
+		}
+		return semanticVersion{}, invalidFormatError(format, raw, err)
 	}
 	return semanticVersion{
-		obj: verObj,
+		obj:      verObj,
+		composer: composer,
 	}, nil
 }
 
@@ -71,7 +64,7 @@ func (v semanticVersion) Compare(other *Version) (int, error) {
 		return -1, ErrNoVersionProvided
 	}
 
-	o, err := newSemanticVersion(other.Raw, false)
+	o, err := parseSemanticVersion(other.Raw, false, v.composer)
 	if err != nil {
 		return 0, err
 	}

@@ -133,19 +133,12 @@ func TestSemanticVersion_Constraint(t *testing.T) {
 		{version: "1.0.0-beta", constraint: "> 1.0.0-alpha", satisfied: true},
 		{version: "1.0.0-rc", constraint: "> 1.0.0-beta", satisfied: true},
 
-		// Composer patch suffixes sort after the base release, not before it
-		// as SemVer pre-releases would (2.3.2 < 2.3.2-p1 < 2.3.3)
-		{version: "2.3.2", constraint: ">=2.3,<2.3.2-p1", satisfied: true},
-		{version: "4.0.5", constraint: ">=4.0.0,<=4.0.5-p1", satisfied: true},
-		{version: "2.3.2-p1", constraint: ">=2.3,<2.3.2-p1", satisfied: false},
-		{version: "2.3.2-p1", constraint: "> 2.3.2", satisfied: true},
-		{version: "2.3.2-p1", constraint: "< 2.3.3", satisfied: true},
-		{version: "2.3.2-p1", constraint: "= 2.3.2-p1", satisfied: true},
-		{version: "2.3.2-p2", constraint: "< 2.3.2-p10", satisfied: true},
-		{version: "2.3.2-p10", constraint: "< 2.3.2-p2", satisfied: false},
-		{version: "2.3.2-pl1", constraint: "= 2.3.2-p1", satisfied: true},
-		{version: "2.3.2-patch1", constraint: "= 2.3.2-p1", satisfied: true},
-		{version: "2.3-p1", constraint: "> 2.3, < 2.3.1", satisfied: true},
+		// patch suffixes are ordinary SemVer pre-releases outside Composer:
+		// they sort before the base release (ComposerFormat is the exception)
+		{version: "1.0.0-p1", constraint: "< 1.0.0", satisfied: true},
+		{version: "1.0.0-p1", constraint: ">= 1.0.0", satisfied: false},
+		{version: "1.0.0", constraint: "< 1.0.0-p1", satisfied: false},
+		{version: "2.0.0-patch1", constraint: "< 2.0.0", satisfied: true},
 		// non-patch hyphenated suffixes remain pre-releases
 		{version: "1.0.0-preview1", constraint: "< 1.0.0", satisfied: true},
 		{version: "1.0.0-p", constraint: "< 1.0.0", satisfied: true},

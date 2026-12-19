@@ -15,15 +15,6 @@ import (
 // - optional prefix "v" (e.g. "v1.0.0")
 var pseudoSemverPattern = regexp.MustCompile(`^[vV]?(0|[1-9]\d*)(\.(0|[1-9]\d*))?(\.(0|[1-9]\d*))?(?:(-|alpha|beta|rc)((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$`)
 
-// isPseudoSemver reports whether a version can be handed to the hashicorp
-// constraint checker directly. Patch suffixes such as "-p1" are excluded:
-// that checker would read them as SemVer pre-releases sorting before the
-// base release, while normalizePatchSuffix (applied on the comparison path)
-// sorts them after it, as Composer does.
-func isPseudoSemver(v string) bool {
-	return pseudoSemverPattern.MatchString(v) && !patchSuffixPattern.MatchString(v)
-}
-
 type fuzzyConstraint struct {
 	RawPhrase          string
 	PhraseHint         string
@@ -51,7 +42,7 @@ func newFuzzyConstraint(phrase, hint string) (fuzzyConstraint, error) {
 check:
 	for _, units := range constraints.Units {
 		for _, unit := range units {
-			if !isPseudoSemver(unit.Version) {
+			if !pseudoSemverPattern.MatchString(unit.Version) {
 				valid = false
 				break check
 			}
@@ -99,7 +90,7 @@ func (f fuzzyConstraint) Satisfied(verObj *Version) (bool, error) {
 
 	// attempt semver first, then fallback to fuzzy part matching...
 	if f.SemanticConstraint != nil {
-		if isPseudoSemver(version) {
+		if pseudoSemverPattern.MatchString(version) {
 			// we're stricter about accepting looser semver rules here since we have no context about
 			// the true format of the version, thus we want to reduce the change of false negatives
 			if semver, err := newSemanticVersion(version, true); err == nil {

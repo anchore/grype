@@ -252,18 +252,17 @@ func TestFuzzyVersion_Compare_NilScenarios(t *testing.T) {
 }
 
 func TestFuzzyVersion_Compare_PatchSuffix(t *testing.T) {
+	// Unknown-format versions keep SemVer ordering: a patch suffix is a
+	// pre-release sorting before the base release. Composer ordering is
+	// covered by TestComposerVersion_Compare_PatchSuffix.
 	tests := []struct {
 		name string
 		a    string
 		b    string
 		want int
 	}{
-		{name: "base release sorts before -p1", a: "2.3.2", b: "2.3.2-p1", want: -1},
-		{name: "-p1 sorts after base release", a: "2.3.2-p1", b: "2.3.2", want: 1},
-		{name: "-p1 sorts before next patch release", a: "2.3.2-p1", b: "2.3.3", want: -1},
-		{name: "-p2 sorts before -p10 numerically", a: "2.3.2-p2", b: "2.3.2-p10", want: -1},
-		{name: "-pl1 equals -p1", a: "2.3.2-pl1", b: "2.3.2-p1", want: 0},
-		{name: "-patch1 equals -p1", a: "2.3.2-patch1", b: "2.3.2-p1", want: 0},
+		{name: "-p1 sorts before base release", a: "2.3.2-p1", b: "2.3.2", want: -1},
+		{name: "base release sorts after -p1", a: "2.3.2", b: "2.3.2-p1", want: 1},
 		{name: "-preview1 stays semver prerelease before base", a: "1.0.0-preview1", b: "1.0.0", want: -1},
 	}
 

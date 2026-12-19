@@ -382,40 +382,22 @@ func TestFuzzyVersion_Constraint(t *testing.T) {
 			satisfied:  false,
 		},
 		{
-			name:       "base version satisfies upper bound with Composer -p1 suffix",
-			version:    "2.3.2",
-			constraint: ">=2.3,<2.3.2-p1",
+			name:       "patch suffix is a prerelease for unknown format versions",
+			version:    "1.0.0-p1",
+			constraint: "< 1.0.0",
 			satisfied:  true,
 		},
 		{
-			name:       "base version satisfies inclusive upper bound with Composer -p1 suffix",
-			version:    "4.0.5",
-			constraint: ">=4.0.0,<=4.0.5-p1",
-			satisfied:  true,
-		},
-		{
-			name:       "Composer patch release does not satisfy strict upper bound at itself",
-			version:    "2.3.2-p1",
-			constraint: ">=2.3,<2.3.2-p1",
+			name:       "patch suffix prerelease does not satisfy base release lower bound for unknown format",
+			version:    "1.0.0-p1",
+			constraint: ">= 1.0.0",
 			satisfied:  false,
 		},
 		{
-			name:       "Composer patch release is greater than its base version",
-			version:    "2.3.2-p1",
-			constraint: "> 2.3.2",
-			satisfied:  true,
-		},
-		{
-			name:       "Composer patch release sorts below next patch version",
-			version:    "2.3.2-p1",
-			constraint: "< 2.3.3",
-			satisfied:  true,
-		},
-		{
-			name:       "multi-digit Composer patch level sorts numerically",
-			version:    "2.3.2-p2",
-			constraint: "< 2.3.2-p10",
-			satisfied:  true,
+			name:       "base release is not below patch suffix prerelease for unknown format",
+			version:    "1.0.0",
+			constraint: "< 1.0.0-p1",
+			satisfied:  false,
 		},
 		{
 			name:       "non-patch hyphenated word starting with p remains prerelease",
@@ -451,30 +433,6 @@ func TestPseudoSemverPattern(t *testing.T) {
 		})
 	}
 }
-func TestIsPseudoSemver(t *testing.T) {
-	tests := []struct {
-		name    string
-		version string
-		want    bool
-	}{
-		{name: "plain semver", version: "1.2.3", want: true},
-		{name: "rc prerelease", version: "1.2.3-rc1", want: true},
-		{name: "word starting with p remains prerelease", version: "1.2.3-preview1", want: true},
-		{name: "bare -p without digits", version: "1.2.3-p", want: true},
-		{name: "Composer patch suffix", version: "2.3.2-p1", want: false},
-		{name: "Composer pl suffix", version: "2.3.2-pl1", want: false},
-		{name: "Composer patch word suffix", version: "2.3.2-patch1", want: false},
-		{name: "patch suffix on two-part version", version: "2.3-p1", want: false},
-		{name: "patch suffix with build metadata", version: "2.3.2-p1+build1", want: false},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			assert.Equal(t, test.want, isPseudoSemver(test.version))
-		})
-	}
-}
-
 func TestStripLeadingV(t *testing.T) {
 	cases := []struct {
 		in   string
