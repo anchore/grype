@@ -35,9 +35,18 @@ func TestParseFormat(t *testing.T) {
 			input:  "hex",
 			format: SemanticFormat,
 		},
+		// DartFormat cases
+		{
+			input:  "dart",
+			format: DartFormat,
+		},
+		{
+			input:  "dart-pub",
+			format: DartFormat,
+		},
 		{
 			input:  "pub",
-			format: SemanticFormat,
+			format: DartFormat,
 		},
 		{
 			input:  "swift",
