@@ -132,6 +132,16 @@ func TestSemanticVersion_Constraint(t *testing.T) {
 		{version: "1.0.0-alpha", constraint: "< 1.0.0", satisfied: true},
 		{version: "1.0.0-beta", constraint: "> 1.0.0-alpha", satisfied: true},
 		{version: "1.0.0-rc", constraint: "> 1.0.0-beta", satisfied: true},
+
+		// patch suffixes are ordinary SemVer pre-releases outside Composer:
+		// they sort before the base release (ComposerFormat is the exception)
+		{version: "1.0.0-p1", constraint: "< 1.0.0", satisfied: true},
+		{version: "1.0.0-p1", constraint: ">= 1.0.0", satisfied: false},
+		{version: "1.0.0", constraint: "< 1.0.0-p1", satisfied: false},
+		{version: "2.0.0-patch1", constraint: "< 2.0.0", satisfied: true},
+		// non-patch hyphenated suffixes remain pre-releases
+		{version: "1.0.0-preview1", constraint: "< 1.0.0", satisfied: true},
+		{version: "1.0.0-p", constraint: "< 1.0.0", satisfied: true},
 	}
 
 	for _, test := range tests {
