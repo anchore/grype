@@ -1,14 +1,15 @@
 {
-  "content_hash": "f3ea1451ad425d93",
-  "created_at": "2026-04-30T15:08:27.880204147Z",
+  "content_hash": "59091376eea1750f",
+  "created_at": "2026-12-14T15:44:49.331877Z",
+  "regenerated_at": "2026-12-14T15:44:49.331877Z",
   "providers": {
     "alma": {
-      "vunnel_version": "vunnel@0.55.3.post12+15bf0b9",
-      "timestamp": "2026-04-29T00:45:55.191173Z"
+      "vunnel_version": "vunnel@0.68.0-post.28+0e1a5b8",
+      "timestamp": "2026-12-14T00:26:39.701507Z"
     },
     "rhel": {
-      "vunnel_version": "vunnel@0.56.0.post6+8bb089e",
-      "timestamp": "2026-04-30T21:41:56.058538Z"
+      "vunnel_version": "vunnel@0.66.0-post.31+32e6589",
+      "timestamp": "2026-11-18T08:10:45.628142Z"
     }
   }
 }

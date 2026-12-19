@@ -3,9 +3,12 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	. "github.com/anchore/go-make"
+	"github.com/anchore/go-make/config"
 	"github.com/anchore/go-make/file"
 	"github.com/anchore/go-make/lang"
 	"github.com/anchore/go-make/log"
@@ -20,6 +23,12 @@ const (
 	snapshotBn = "snapshot" // goreleaser dist dir
 )
 
+// buildTags must match the linux build in .goreleaser.yaml so tests and lint compile the same code that ships
+// (containers_image_openpgp compiles in stereoscope's real containers-storage provider instead of its stub).
+// exclude_graphdriver_btrfs drops the cgo-only btrfs driver, which needs libbtrfs headers whenever cgo is on (e.g.
+// under -race); release builds are CGO_ENABLED=0 and never include it anyway.
+const buildTags = "containers_image_openpgp,exclude_graphdriver_btrfs"
+
 func main() {
 	Makefile(
 		golint.Tasks(golint.SkipTests()),
@@ -27,13 +36,15 @@ func main() {
 			gotest.CoverageThreshold(47),
 			// excludes both anchore/grype/test/** and anchore/grype/internal/test/**
 			gotest.ExcludeGlob("**/test/**"),
+			gotest.Tags(buildTags),
 		),
 		goreleaser.Tasks(),
 
 		buildTask(),
-		integrationTask(),
+		smokeTestTask(),
 		cliTask(),
-		qualityTask(),
+		containersStorageTestTask(),
+		integrationTasks(),
 
 		generateTask(),
 		updateOSVModelTask(),
@@ -45,7 +56,6 @@ func main() {
 		fingerprintsTask(),
 
 		fixturesTasks(),
-		updateQualityGateDBTask(),
 
 		showTestImageCacheTask(),
 		cleanCacheTask(),
@@ -77,20 +87,15 @@ func buildTask() Task {
 	}
 }
 
-// integrationTask runs the integration test suite plus a quick race-detector
-// smoke test of the CLI against alpine:latest.
-func integrationTask() Task {
+// smokeTestTask scans alpine:latest with the data race detector on, exercising most of the CLI end to end.
+func smokeTestTask() Task {
 	return Task{
-		Name:        "integration",
-		Description: "run integration tests",
-		RunsOn:      lang.List("test"),
+		Name:        "smoke-test",
+		Description: "scan an image with the race detector enabled",
 		Run: func() {
-			Run(`go test -v ./test/integration`)
-			// update database outside race detector, since doing so with
-			// race detector on is very slow
+			// update the DB outside the race detector, which makes it very slow
 			Run(fmt.Sprintf(`go run ./cmd/%s db update`, project))
-			// exercise most of the CLI with the data race detector enabled
-			Run(fmt.Sprintf(`go run -race ./cmd/%s alpine:latest`, project))
+			Run(fmt.Sprintf(`go run -race -tags=%s ./cmd/%s alpine:latest`, buildTags, project))
 		},
 	}
 }
@@ -126,14 +131,37 @@ func ensureSnapshotBinary() {
 	Run(`go run -C .make . snapshot:single-target`)
 }
 
-func qualityTask() Task {
+// containersStorageTestTask builds a fixture image with BUILDER (podman or buildah) into an isolated local store and
+// scans it with the linux snapshot binary. Linux only, and not hooked into "test" since it needs the builder installed.
+func containersStorageTestTask() Task {
 	return Task{
-		Name:        "quality",
-		Description: "run quality tests",
+		Name:        "containers-storage-test",
+		Description: "run containers-storage tests (BUILDER=podman|buildah)",
 		Run: func() {
-			file.InDir("test/quality", func() { Run("make") })
+			bin := linuxSnapshotBinPath()
+			if !file.Exists(bin) {
+				log.Info("snapshot binary not found at %s; building single-target snapshot", bin)
+				Run(`go run -C .make . build`)
+			}
+			Run(
+				"bash test/containers-storage/source-test.sh "+config.Env("BUILDER", "podman"),
+				run.Env("GRYPE_BINARY_LOCATION", bin),
+			)
 		},
 	}
+}
+
+// linuxSnapshotBinPath returns the absolute path to the linux snapshot binary for the host arch, mirroring
+// goreleaser's <build id>_<goos>_<goarch><microarch level> dist dir naming (see test/cli/utils_test.go).
+func linuxSnapshotBinPath() string {
+	arch := runtime.GOARCH
+	switch arch {
+	case "amd64":
+		arch += "_v1"
+	case "arm64":
+		arch += "_v8.0"
+	}
+	return filepath.Join(RootDir(), snapshotBn, "linux-build_linux_"+arch, project)
 }
 
 // generateTask groups all code-generation entry points. Each sub-task can be
@@ -147,6 +175,7 @@ func generateTask() Task {
 			"generate:db-schema",
 			"generate:codename-data",
 			"generate:osv-model",
+			"generate:rhel-versions",
 		),
 		Tasks: []Task{
 			{
@@ -180,6 +209,14 @@ func generateTask() Task {
 					"(use `update:osv-model` to also fetch latest from github.com/ossf/osv-schema)",
 				Run: func() {
 					Run("go generate ./grype/db/internal/provider/unmarshal/osvmodel/...")
+				},
+			},
+			{
+				Name: "generate:rhel-versions",
+				Description: "regenerate the RHEL minor-version span from Red Hat's product " +
+					"life-cycle API",
+				Run: func() {
+					Run("go generate ./grype/db/v6/build/transformers/os/...")
 				},
 			},
 		},
@@ -294,7 +331,7 @@ func installTestTasks() Task {
 	}
 }
 
-// fingerprintsTask regenerates cache.fingerprint files for the three test
+// fingerprintsTask regenerates cache.fingerprint files for the test
 // suites that participate in CI caching. Not auto-discovered by
 // gotest.FixtureTasks because test/install/Makefile lives outside the
 // testdata/test-fixtures convention.
@@ -304,7 +341,6 @@ func fingerprintsTask() Task {
 		Description: "generate test fixture cache fingerprints",
 		Run: func() {
 			for _, dir := range []string{
-				"test/integration/testdata",
 				"test/install",
 				"test/cli/testdata",
 			} {
@@ -348,20 +384,6 @@ func vunnelDataFlag() string {
 		data = "~/vunnel/data"
 	}
 	return "--vunnel-data " + data
-}
-
-// updateQualityGateDBTask pins the test DB used by the quality test suite to
-// whatever is currently latest in the v6 distribution. Output goes to
-// test/quality/test-db; we use bash -c for the pipe.
-func updateQualityGateDBTask() Task {
-	return Task{
-		Name:        "update-quality-gate-db",
-		Description: "update pinned version of quality gate database",
-		Run: func() {
-			Run(`bash -c 'go run cmd/grype/main.go db list -o json | jq -r ` +
-				`"\"https://grype.anchore.io/databases/v6/\" + .[0].path" > test/quality/test-db'`)
-		},
-	}
 }
 
 func showTestImageCacheTask() Task {

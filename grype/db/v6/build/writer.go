@@ -55,9 +55,32 @@ type Provider struct {
 	LastSuccessfulRun time.Time `json:"lastSuccessfulRun"`
 }
 
-func NewWriter(directory string, states provider.States, failOnMissingFixDate bool, batchSize int) (data.Writer, error) {
+// WriterOption configures optional behavior of NewWriter.
+type WriterOption func(*writerOptions)
+
+type writerOptions struct {
+	sqliteCacheSizeKiB int
+}
+
+// WithSQLiteCacheSizeKiB sets the SQLite page cache size (in KiB) used while building the DB. Zero means use the
+// built-in default (1 GiB).
+func WithSQLiteCacheSizeKiB(kib int) WriterOption {
+	return func(o *writerOptions) {
+		o.sqliteCacheSizeKiB = kib
+	}
+}
+
+func NewWriter(directory string, states provider.States, failOnMissingFixDate bool, batchSize int, opts ...WriterOption) (data.Writer, error) {
+	var o writerOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
+
 	cfg := db.Config{
-		DBDirPath: directory,
+		DBDirPath:    directory,
+		CacheSizeKiB: o.sqliteCacheSizeKiB,
 	}
 	s, err := db.NewWriter(cfg)
 	if err != nil {
@@ -189,6 +212,13 @@ func (w *writer) writeRelatedEntry(vulnHandle *db.VulnerabilityHandle, related a
 			handleCopy := cweHandle
 			return w.store.AddCWE(&handleCopy)
 		})
+	case db.SsvcHandle:
+		// Add SSVC to child batch - copy to avoid pointer reuse
+		ssvcHandle := row
+		return w.addToChildBatch(func() error {
+			handleCopy := ssvcHandle
+			return w.store.AddSsvc(&handleCopy)
+		})
 	case db.OperatingSystemEOLHandle:
 		// Add OS EOL to child batch - copy to avoid pointer reuse
 		eolHandle := row
@@ -282,7 +312,7 @@ func (w *writer) writeUnaffectedCPE(vulnHandle *db.VulnerabilityHandle, row db.U
 // to be processed first before other providers.
 //
 // When the record's primary ID is itself a CVE, the cache is consulted directly. When the primary ID is something
-// else (GO-*, BIT-*, ROOT-*, ALSA-*, GHSA-*…), the record's CVE aliases are walked to find a cached NVD severity.
+// else (GO-*, BIT-*, ALSA-*, GHSA-*…), the record's CVE aliases are walked to find a cached NVD severity.
 // This is what lets feeds that don't ship their own severity — notably govulndb — present as something other than
 // "Unknown" to end users.
 func (w *writer) fillInMissingSeverity(handle *db.VulnerabilityHandle) {

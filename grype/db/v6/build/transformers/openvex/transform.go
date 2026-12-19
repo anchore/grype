@@ -14,6 +14,7 @@ import (
 	"github.com/anchore/grype/grype/db/v6/build/transformers"
 	"github.com/anchore/grype/grype/db/v6/build/transformers/internal"
 	"github.com/anchore/grype/grype/version"
+	"github.com/anchore/grype/internal/log"
 	"github.com/anchore/packageurl-go"
 	syftPkg "github.com/anchore/syft/syft/pkg"
 )
@@ -126,6 +127,13 @@ func getPackageHandle(product *govex.Product, vuln *unmarshal.OpenVEXVulnerabili
 			BlobValue: getPackageBlob(aliases, purl.Version, purl.Type, db.NotAffectedFixStatus, fixes),
 		})
 	case govex.StatusFixed:
+		if purl.Version == "" {
+			// a versionless purl would mark every version fixed, including vulnerable ones. A vendor
+			// meaning that would say not_affected, so treat this as underspecified and skip it.
+			log.WithFields("vulnerability", getName(vuln), "purl", purl.String()).
+				Debug("skipping fixed openvex statement without a version")
+			return nil, nil, nil
+		}
 		uphs = append(uphs, db.UnaffectedPackageHandle{
 			Package:   pkg,
 			BlobValue: getPackageBlob(aliases, purl.Version, purl.Type, db.FixedStatus, fixes),
@@ -158,7 +166,13 @@ func packageNameFromPURL(purl *packageurl.PackageURL) string {
 	switch purl.Type {
 	case packageurl.TypeMaven:
 		return purl.Namespace + ":" + purl.Name
-	case packageurl.TypeNPM:
+	case packageurl.TypeNPM, packageurl.TypeGolang:
+		// For Go the namespace is not metadata, it is the leading part of the
+		// module path: pkg:golang/github.com/gin-gonic/gin splits into
+		// Namespace="github.com/gin-gonic" and Name="gin", and the module is
+		// only identified by the two joined. Dropping it would file the
+		// statement under "gin". A module with no namespace, such as
+		// pkg:golang/stdlib, is returned unchanged by the check above.
 		return purl.Namespace + "/" + purl.Name
 	}
 	return purl.Name
@@ -234,13 +248,18 @@ func getPackageBlob(aliases []string, ver string, ty string, fixState db.FixStat
 		fix.Detail = detail
 	}
 
+	constraint := ""
+	if ver != "" {
+		constraint = fmt.Sprintf("= %s", ver)
+	}
+
 	return &db.PackageBlob{
 		CVEs: aliases,
 		Ranges: []db.Range{
 			{
 				Version: db.Version{
 					Type:       strings.ToLower(version.ParseFormat(ty).String()),
-					Constraint: fmt.Sprintf("= %s", ver),
+					Constraint: constraint,
 				},
 				Fix: fix,
 			},

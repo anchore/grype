@@ -822,6 +822,8 @@ func TestUnaffectedPackageStore_GetUnaffectedPackages(t *testing.T) {
 			expected: []UnaffectedPackageHandle{*pkg2d1},
 		},
 		{
+			// ubuntu 20 resolves to two releases (20.04 and 20.10), and an unaffected record applies only to
+			// its own release
 			name: "distro major version only",
 			pkg:  pkgFromName(pkg2d1.Package.Name),
 			options: &GetPackageOptions{
@@ -830,7 +832,9 @@ func TestUnaffectedPackageStore_GetUnaffectedPackages(t *testing.T) {
 					MajorVersion: "20",
 				}},
 			},
-			expected: []UnaffectedPackageHandle{*pkg2d1, *pkg2d2},
+			wantErr: func(t require.TestingT, err error, _ ...interface{}) {
+				require.ErrorIs(t, err, ErrOSNotPresent)
+			},
 		},
 		{
 			name: "distro codename",

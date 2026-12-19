@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/packageurl-go"
@@ -25,6 +26,7 @@ func TestNew(t *testing.T) {
 		syftPkg   syftPkg.Package
 		metadata  any
 		upstreams []UpstreamPackage
+		arch      string
 	}{
 		{
 			name: "alpm package with source info",
@@ -39,6 +41,7 @@ func TestNew(t *testing.T) {
 					}},
 				},
 			},
+			arch: "arch-info",
 		},
 		{
 			name: "dpkg with source info",
@@ -69,6 +72,7 @@ func TestNew(t *testing.T) {
 					Version: "src-version-info",
 				},
 			},
+			arch: "arch-info",
 		},
 		{
 			name: "dpkg archive with source info",
@@ -99,6 +103,7 @@ func TestNew(t *testing.T) {
 					Version: "src-version-info",
 				},
 			},
+			arch: "arch-info",
 		},
 		{
 			name: "rpm archive with source info",
@@ -130,7 +135,6 @@ func TestNew(t *testing.T) {
 			},
 			metadata: RpmMetadata{
 				Epoch: intRef(30),
-				Arch:  "arch-info",
 			},
 			upstreams: []UpstreamPackage{
 				{
@@ -138,6 +142,7 @@ func TestNew(t *testing.T) {
 					Version: "3.26.0-6.el8",
 				},
 			},
+			arch: "arch-info",
 		},
 		{
 			name: "rpm db entry with source info",
@@ -169,7 +174,6 @@ func TestNew(t *testing.T) {
 			},
 			metadata: RpmMetadata{
 				Epoch: intRef(30),
-				Arch:  "arch-info",
 			},
 			upstreams: []UpstreamPackage{
 				{
@@ -177,6 +181,7 @@ func TestNew(t *testing.T) {
 					Version: "3.26.0-6.el8",
 				},
 			},
+			arch: "arch-info",
 		},
 		{
 			name: "rpm archive with source info that matches the package info",
@@ -186,8 +191,14 @@ func TestNew(t *testing.T) {
 					SourceRpm: "sqlite-3.26.0-6.el8.src.rpm",
 				},
 			},
-			// source matches the package name (so no upstream) and neither epoch nor
-			// modularity is set, so grype keeps nothing: metadata is nil, not an empty struct.
+			// a source sharing the package name is still an upstream (searched as "src"); neither
+			// epoch nor modularity is set, so metadata is nil, not an empty struct.
+			upstreams: []UpstreamPackage{
+				{
+					Name:    "sqlite",
+					Version: "3.26.0-6.el8",
+				},
+			},
 		},
 		{
 			name: "rpm archive with modularity label",
@@ -199,6 +210,12 @@ func TestNew(t *testing.T) {
 				},
 			},
 			metadata: RpmMetadata{ModularityLabel: strRef("abc:2")},
+			upstreams: []UpstreamPackage{
+				{
+					Name:    "sqlite",
+					Version: "3.26.0-6.el8",
+				},
+			},
 		},
 		{
 			name: "java pkg",
@@ -263,37 +280,24 @@ func TestNew(t *testing.T) {
 					InstalledSize: 1,
 				},
 			},
-			metadata: ApkMetadata{
-				Files: []ApkFileRecord{},
-				Arch:  "a",
-			},
 			upstreams: []UpstreamPackage{
 				{
 					Name: "libcurl",
 				},
 			},
+			arch: "a",
 		},
 		{
-			name: "apk with architecture only",
+			name: "apk with no files",
 			syftPkg: syftPkg.Package{
 				Metadata: syftPkg.ApkDBEntry{
+					Package:      "some-pkg",
+					Version:      "1.0.0",
 					Architecture: "amd64",
 				},
 			},
-			metadata: ApkMetadata{
-				Files: []ApkFileRecord{},
-				Arch:  "amd64",
-			},
-		},
-		{
-			name: "apk with no architecture or files",
-			syftPkg: syftPkg.Package{
-				Metadata: syftPkg.ApkDBEntry{
-					Package: "some-pkg",
-					Version: "1.0.0",
-				},
-			},
-			// neither architecture nor files: metadata is nil
+			// no files: metadata is nil (architecture is carried on the package)
+			arch: "amd64",
 		},
 		// the below packages are those that have no metadata or upstream info to parse out
 		{
@@ -383,6 +387,7 @@ func TestNew(t *testing.T) {
 				Metadata: syftPkg.GolangBinaryBuildinfoEntry{
 					BuildSettings:     syftPkg.KeyValues{},
 					GoCompiledVersion: "1.0.0",
+					Architecture:      "arm64",
 					H1Digest:          "a",
 					MainModule:        "myMainModule",
 				},
@@ -390,9 +395,11 @@ func TestNew(t *testing.T) {
 			metadata: GolangBinMetadata{
 				BuildSettings:     syftPkg.KeyValues{},
 				GoCompiledVersion: "1.0.0",
+				Architecture:      "arm64",
 				H1Digest:          "a",
 				MainModule:        "myMainModule",
 			},
+			arch: "arm64",
 		},
 		{
 			name: "golang-mod-metadata",
@@ -760,13 +767,15 @@ func TestNew(t *testing.T) {
 			name: "elf-binary-package",
 			syftPkg: syftPkg.Package{
 				Metadata: syftPkg.ELFBinaryPackageNoteJSONPayload{
-					Type:       "a",
-					Vendor:     "a",
-					System:     "a",
-					SourceRepo: "a",
-					Commit:     "a",
+					Type:         "a",
+					Vendor:       "a",
+					System:       "a",
+					SourceRepo:   "a",
+					Commit:       "a",
+					Architecture: "x86_64",
 				},
 			},
+			arch: "x86_64",
 		},
 		{
 			name: "php-pecl-entry",
@@ -869,10 +878,12 @@ func TestNew(t *testing.T) {
 			name: "bitnami-sbom-entry",
 			syftPkg: syftPkg.Package{
 				Metadata: syftPkg.BitnamiSBOMEntry{
-					Name:    "a",
-					Version: "1",
+					Name:         "a",
+					Version:      "1",
+					Architecture: "amd64",
 				},
 			},
+			arch: "amd64",
 		},
 		{
 			name: "terraform-lock-provider-entry",
@@ -925,8 +936,10 @@ func TestNew(t *testing.T) {
 					Build:       "py39h20b1b1c_0",
 					BuildNumber: 0,
 					Channel:     "conda-forge",
+					Arch:        "x86_64",
 				},
 			},
+			arch: "x86_64",
 		},
 		{
 			name: "golang source entry metadata",
@@ -946,6 +959,7 @@ func TestNew(t *testing.T) {
 				BuildTags:       "release",
 				CgoEnabled:      true,
 			},
+			arch: "amd64",
 		},
 		{
 			name: "snap-entry",
@@ -958,6 +972,7 @@ func TestNew(t *testing.T) {
 					Architecture: "amd64",
 				},
 			},
+			arch: "amd64",
 		},
 		{
 			name: "python-pdm-lock-entry",
@@ -987,6 +1002,7 @@ func TestNew(t *testing.T) {
 			},
 		},
 		{
+			// the model architecture ("arch") is not a CPU architecture, so the package has none
 			name: "gguf-file-header",
 			syftPkg: syftPkg.Package{
 				Metadata: syftPkg.GGUFFileHeader{
@@ -1073,6 +1089,71 @@ func TestNew(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "cpan-distribution",
+			syftPkg: syftPkg.Package{
+				Metadata: syftPkg.CpanDistribution{
+					Dist:   "URI-5.35",
+					Author: "OALDERS",
+					Path:   "O/OA/OALDERS/URI-5.35.tar.gz",
+					Modules: []syftPkg.CpanModule{
+						{
+							Name:    "URI::Escape",
+							Version: "5.35",
+						},
+					},
+					Files: []string{"/usr/local/share/perl5/URI/Escape.pm"},
+				},
+			},
+		},
+		{
+			name: "cpan-unpacked-release",
+			syftPkg: syftPkg.Package{
+				Metadata: syftPkg.CpanUnpackedRelease{
+					Modules: []syftPkg.CpanModule{
+						{
+							Name:    "URI::Escape",
+							Version: "5.35",
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "metadata arch preferred over purl",
+			syftPkg: syftPkg.Package{
+				PURL:     "pkg:rpm/redhat/glibc@2.28-1.el8?arch=aarch64",
+				Metadata: syftPkg.RpmDBEntry{Arch: "x86_64"},
+			},
+			arch: "x86_64",
+		},
+		{
+			name: "arch falls back to purl when metadata has none",
+			syftPkg: syftPkg.Package{
+				PURL:     "pkg:deb/debian/libc6@2.36-9?arch=arm64&distro=debian-12",
+				Metadata: syftPkg.DpkgDBEntry{Package: "libc6"},
+			},
+			arch: "arm64",
+		},
+		{
+			name: "arch falls back to purl when there is no metadata",
+			syftPkg: syftPkg.Package{
+				PURL: "pkg:rpm/redhat/glibc@2.28-1.el8?arch=src",
+			},
+			arch: "src",
+		},
+		{
+			name: "purl without arch",
+			syftPkg: syftPkg.Package{
+				PURL: "pkg:npm/lodash@4.17.21",
+			},
+		},
+		{
+			name: "invalid purl",
+			syftPkg: syftPkg.Package{
+				PURL: "not-a-purl",
+			},
+		},
 	}
 
 	// capture each observed metadata type, we should see all of them relate to what syft provides by the end of testing
@@ -1085,6 +1166,7 @@ func TestNew(t *testing.T) {
 			p := New(test.syftPkg)
 			assert.Equal(t, test.metadata, p.Metadata, "unexpected metadata")
 			assert.Equal(t, test.upstreams, p.Upstreams, "unexpected upstream")
+			assert.Equal(t, test.arch, p.Arch, "unexpected arch")
 		})
 	}
 }
@@ -1683,7 +1765,7 @@ func Test_ExcludeRetainsCorrectRelationships(t *testing.T) {
 
 	d := distro.FromRelease(s.Artifacts.LinuxDistribution, nil)
 	pkgs := FromCollection(s.Artifacts.Packages, s.Relationships, SynthesisConfig{},
-		setDistroFromPURL(func(d *distro.Distro) bool { return true }),
+		setDistroFromPURL(func(d *distro.Distro) {}),
 		func(out *Package, _ packageurl.PackageURL, _ syftPkg.Package) {
 			if out.Type == syftPkg.ApkPkg {
 				out.Distro = d
@@ -1806,4 +1888,187 @@ func withLinuxRelease(s *sbom.SBOM, id string) *sbom.SBOM {
 
 func strRef(s string) *string {
 	return &s
+}
+
+func Test_distroFeedIsComprehensive(t *testing.T) {
+	tests := []struct {
+		name string
+		dst  *distro.Distro
+		want bool
+	}{
+		{name: "nil distro", dst: nil, want: false},
+		{name: "debian", dst: distro.New(distro.Debian, "13", ""), want: true},
+		{name: "like debian", dst: distro.New(distro.Type("custom"), "1", "", "debian"), want: true},
+		{name: "amazon linux like rhel", dst: distro.New(distro.AmazonLinux, "2", "", "rhel"), want: false},
+		{name: "dhi like debian", dst: distro.New(distro.DHI, "13", "", "debian"), want: false},
+		{name: "dhi like alpine", dst: distro.New(distro.DHI, "3.24", "", "alpine"), want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, distroFeedIsComprehensive(tt.dst))
+		})
+	}
+}
+
+func TestIsOSPackage(t *testing.T) {
+	assert.False(t, isOSPackage(nil))
+	for _, osType := range []syftPkg.Type{syftPkg.DebPkg, syftPkg.RpmPkg, syftPkg.PortagePkg, syftPkg.AlpmPkg, syftPkg.ApkPkg} {
+		assert.True(t, isOSPackage(&Package{Type: osType}), "expected %s to be OS package", osType)
+	}
+	for _, nonOSType := range []syftPkg.Type{syftPkg.PythonPkg, syftPkg.GoModulePkg, syftPkg.BinaryPkg, syftPkg.NpmPkg} {
+		assert.False(t, isOSPackage(&Package{Type: nonOSType}), "expected %s not to be OS package", nonOSType)
+	}
+}
+
+func testLocationSet(paths ...string) file.LocationSet {
+	locs := make([]file.Location, len(paths))
+	for i, p := range paths {
+		locs[i] = file.NewLocation(p)
+	}
+	return file.NewLocationSet(locs...)
+}
+
+func testDebPkg(name, ver string, locs, owned []string) syftPkg.Package {
+	files := make([]syftPkg.DpkgFileRecord, len(owned))
+	for i, p := range owned {
+		files[i] = syftPkg.DpkgFileRecord{Path: p}
+	}
+	p := syftPkg.Package{
+		Name: name, Version: ver, Type: syftPkg.DebPkg,
+		Locations: testLocationSet(locs...),
+		Metadata:  syftPkg.DpkgDBEntry{Package: name, Version: ver, Files: files},
+	}
+	p.SetID()
+	return p
+}
+
+func testRpmPkg(name, ver, rel string, locs, owned []string) syftPkg.Package {
+	files := make([]syftPkg.RpmFileRecord, len(owned))
+	for i, p := range owned {
+		files[i] = syftPkg.RpmFileRecord{Path: p}
+	}
+	p := syftPkg.Package{
+		Name: name, Version: ver + "-" + rel, Type: syftPkg.RpmPkg,
+		Locations: testLocationSet(locs...),
+		Metadata:  syftPkg.RpmDBEntry{Name: name, Version: ver, Release: rel, Files: files},
+	}
+	p.SetID()
+	return p
+}
+
+func TestFromPackages_OwnershipByFileOverlap_OSPackages(t *testing.T) {
+	const (
+		dpkgStatusPath    = "/var/lib/dpkg/status"
+		curlCopyrightPath = "/usr/share/doc/curl/copyright"
+		curlBinPath       = "/usr/bin/curl"
+		pkgCopyrightPath  = "/usr/share/doc/python3-packaging/copyright"
+	)
+
+	t.Run("deb versions across layers sharing copyright and dpkg metadata do not overlap", func(t *testing.T) {
+		locs := []string{dpkgStatusPath, "/var/lib/dpkg/info/curl.md5sums", curlCopyrightPath}
+		owned := []string{curlBinPath, curlCopyrightPath}
+		pkgs := FromPackages([]syftPkg.Package{
+			testDebPkg("curl", "7.81.0-1ubuntu1.30", locs, owned),
+			testDebPkg("curl", "7.81.0-1", locs, owned),
+		}, nil, SynthesisConfig{})
+		require.Len(t, pkgs, 2)
+		for _, p := range pkgs {
+			assert.Empty(t, p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], "OS package %s@%s must not overlap", p.Name, p.Version)
+		}
+	})
+
+	t.Run("OS packages sharing a non-forbidden path do not create OS-to-OS overlap", func(t *testing.T) {
+		pkgs := FromPackages([]syftPkg.Package{
+			testRpmPkg("curl", "7.76.1", "1.el9", []string{curlBinPath}, []string{curlBinPath}),
+			testRpmPkg("curl", "7.76.1", "29.el9", []string{curlBinPath}, []string{curlBinPath}),
+		}, nil, SynthesisConfig{})
+		require.Len(t, pkgs, 2)
+		for _, p := range pkgs {
+			assert.Empty(t, p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], "OS package %s@%s must not overlap", p.Name, p.Version)
+		}
+	})
+
+	t.Run("OS package still owns non-OS package via real files without duplicating owner", func(t *testing.T) {
+		locs := []string{dpkgStatusPath, pkgCopyrightPath}
+		pyFiles := []string{
+			"/usr/lib/python3/dist-packages/packaging-24.0.dist-info/METADATA",
+			"/usr/lib/python3/dist-packages/packaging-24.0.dist-info/RECORD",
+		}
+		debV1 := testDebPkg("python3-packaging", "24.0-1", locs, append([]string{pkgCopyrightPath}, pyFiles...))
+		debV2 := testDebPkg("python3-packaging", "24.0-2", locs, []string{pkgCopyrightPath})
+		pyPkg := syftPkg.Package{Name: "packaging", Version: "24.0", Type: syftPkg.PythonPkg, Locations: testLocationSet(pyFiles...)}
+		pyPkg.SetID()
+
+		pkgs := FromPackages([]syftPkg.Package{debV1, debV2, pyPkg}, nil, SynthesisConfig{})
+		byID := map[ID]*Package{}
+		for _, p := range pkgs {
+			byID[p.ID] = p
+		}
+		require.Len(t, byID, 3)
+		assert.Empty(t, byID[ID(debV1.ID())].RelatedPackages[artifact.OwnershipByFileOverlapRelationship])
+		assert.Empty(t, byID[ID(debV2.ID())].RelatedPackages[artifact.OwnershipByFileOverlapRelationship])
+		related := byID[ID(pyPkg.ID())].RelatedPackages[artifact.OwnershipByFileOverlapRelationship]
+		require.Len(t, related, 1)
+		assert.Equal(t, ID(debV1.ID()), related[0].ID)
+	})
+}
+
+func TestFromPackages_OwnershipByFileOverlap_InputEdges(t *testing.T) {
+	const (
+		name     = "curl"
+		statusDB = "/var/lib/dpkg/status"
+		binPath  = "/usr/bin/curl"
+	)
+	patched := testDebPkg(name, "7.81.0-1ubuntu1.30", []string{statusDB}, []string{binPath})
+	vulnerable := testDebPkg(name, "7.81.0-1", []string{statusDB}, []string{binPath})
+	binCurl := syftPkg.Package{Name: name, Version: "7.81.0", Type: syftPkg.BinaryPkg, Locations: testLocationSet(binPath)}
+	binCurl.SetID()
+	rels := []artifact.Relationship{
+		{From: patched, To: vulnerable, Type: artifact.OwnershipByFileOverlapRelationship},
+		{From: patched, To: binCurl, Type: artifact.OwnershipByFileOverlapRelationship},
+	}
+
+	pkgs := FromPackages([]syftPkg.Package{patched, vulnerable, binCurl}, rels, SynthesisConfig{})
+	byID := map[ID]*Package{}
+	for _, p := range pkgs {
+		byID[p.ID] = p
+	}
+	require.Len(t, byID, 3)
+	// an input overlap edge onto an OS package is dropped
+	assert.Empty(t, byID[ID(vulnerable.ID())].RelatedPackages[artifact.OwnershipByFileOverlapRelationship])
+	// an input overlap edge onto a non-OS package is kept
+	related := byID[ID(binCurl.ID())].RelatedPackages[artifact.OwnershipByFileOverlapRelationship]
+	require.Len(t, related, 1)
+	assert.Equal(t, ID(patched.ID()), related[0].ID)
+}
+
+func TestFromPackages_OwnershipByFileOverlap_ForbiddenPaths(t *testing.T) {
+	const (
+		apkInstalledDB    = "/lib/apk/db/installed"
+		dpkgStatusPath    = "/var/lib/dpkg/status"
+		curlCopyrightPath = "/usr/share/doc/curl/copyright"
+	)
+	forbiddenPaths := []string{
+		curlCopyrightPath,
+		"usr/share/doc/curl/copyright",
+		dpkgStatusPath,
+		"/var/lib/dpkg/status.d/base",
+		"/var/lib/dpkg/info/curl:amd64.md5sums",
+		"/var/lib/rpm/Packages",
+		"/usr/lib/sysimage/rpm/rpmdb.sqlite",
+		apkInstalledDB,
+		"/var/lib/pacman/local/curl-8.0-1/desc",
+	}
+	for _, forbiddenPath := range forbiddenPaths {
+		t.Run(forbiddenPath, func(t *testing.T) {
+			owner := testDebPkg("owner-pkg", "1.0.0", nil, []string{forbiddenPath})
+			child := syftPkg.Package{Name: "child-bin", Version: "1.0.0", Type: syftPkg.BinaryPkg, Locations: testLocationSet(forbiddenPath)}
+			child.SetID()
+			pkgs := FromPackages([]syftPkg.Package{owner, child}, nil, SynthesisConfig{})
+			require.Len(t, pkgs, 2)
+			for _, p := range pkgs {
+				assert.Empty(t, p.RelatedPackages[artifact.OwnershipByFileOverlapRelationship], "forbidden path %q must not create overlap", forbiddenPath)
+			}
+		})
+	}
 }

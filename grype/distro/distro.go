@@ -3,6 +3,7 @@ package distro
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/anchore/grype/grype/version"
 	"github.com/anchore/grype/internal/log"
@@ -17,6 +18,9 @@ type Distro struct {
 	Codename string   // in lieu of a version e.g. "fossa" instead of "20.04"
 	Channels []string // distinguish between different feeds for fix and vulnerability data, e.g. "eus" for RHEL
 	IDLike   []string
+
+	// SupportEnd is the SUPPORT_END date declared by the OS release file, if present and parseable.
+	SupportEnd *time.Time
 
 	// fields populated in the constructor
 
@@ -84,8 +88,8 @@ func parseVersion(version string) (major, minor, remaining, versionWithoutSuffix
 }
 
 // ParseDistroString parses a user-provided distro string in the format "name<separator>version"
-// where separator can be "-", ":", or "@". It handles the special case of opensuse-leap
-// which contains a hyphen in its distro ID. Returns the distro name and version parts.
+// where separator can be "-", ":", or "@". Known distro IDs containing a separator (e.g.
+// "opensuse-leap", "rapidfort-ubuntu") are matched first.
 func ParseDistroString(s string) (name, version string) {
 	if s == "" {
 		return "", ""
@@ -93,21 +97,8 @@ func ParseDistroString(s string) (name, version string) {
 
 	s = strings.TrimSpace(s)
 
-	// Special handling for opensuse-leap which has a hyphen in its ID
-	// Check if it starts with "opensuse-leap" and handle accordingly
-	const opensuseLeap = "opensuse-leap"
-	if strings.HasPrefix(strings.ToLower(s), opensuseLeap) {
-		// Check if there's a separator after "opensuse-leap"
-		remaining := s[len(opensuseLeap):]
-		if len(remaining) == 0 {
-			return opensuseLeap, ""
-		}
-		// If the next character is a separator, split there
-		if remaining[0] == '-' || remaining[0] == ':' || remaining[0] == '@' {
-			return opensuseLeap, strings.TrimSpace(remaining[1:])
-		}
-		// Otherwise, treat the whole thing as the name
-		return s, ""
+	if id, remaining, ok := splitKnownCompoundID(s); ok {
+		return id, remaining
 	}
 
 	// Find the first occurrence of any separator
@@ -129,22 +120,62 @@ func ParseDistroString(s string) (name, version string) {
 	return strings.TrimSpace(s[:minIdx]), strings.TrimSpace(s[minIdx+len(foundSep):])
 }
 
+const distroStringSeparators = "-:@"
+
+func isDistroStringSeparator(b byte) bool {
+	return strings.IndexByte(distroStringSeparators, b) >= 0
+}
+
+// splitKnownCompoundID splits s after the longest known distro ID prefix that contains a separator.
+func splitKnownCompoundID(s string) (name, version string, ok bool) {
+	lower := strings.ToLower(s)
+	var match string
+	for id := range IDMapping {
+		if !strings.ContainsAny(id, distroStringSeparators) {
+			continue
+		}
+		if strings.HasPrefix(lower, id) && len(id) > len(match) {
+			match = id
+		}
+	}
+	if match == "" {
+		return "", "", false
+	}
+	remaining := s[len(match):]
+	if len(remaining) == 0 {
+		return match, "", true
+	}
+	if isDistroStringSeparator(remaining[0]) {
+		return match, strings.TrimSpace(remaining[1:]), true
+	}
+	// a longer name that begins with the known ID
+	return s, "", true
+}
+
 // NewFromNameVersion creates a new Distro object derived from the provided name and version
 func NewFromNameVersion(name, version string) *Distro {
+	// separate any channel suffix before the codename heuristic below. Without this a value like
+	// "jammy+esm" is swallowed whole into the codename, which matches no OS record and silently
+	// yields zero results.
+	base, channels, hasChannels := strings.Cut(version, "+")
+
 	var codename string
 
 	// if there are no digits in the version, it is likely a codename
-	if !strings.ContainsAny(version, "0123456789") {
-		codename = version
-		version = ""
+	if !strings.ContainsAny(base, "0123456789") {
+		codename = base
+		base = ""
 	}
 
-	typ := IDMapping[name]
-	if typ == "" {
-		typ = Type(name)
+	if hasChannels {
+		// re-attach the suffix so that channel splitting stays in parseVersion alone. When the base
+		// was a codename this leaves a bare "+esm", which parseVersion handles as an empty version.
+		base += "+" + channels
 	}
 
-	return New(typ, version, codename, string(typ))
+	typ := TypeFromID(name)
+
+	return New(typ, base, codename, string(typ))
 }
 
 // FromRelease attempts to get a distro from the linux release, only logging any errors
@@ -191,8 +222,25 @@ func NewFromRelease(release linux.Release, channels []FixChannel) (*Distro, erro
 
 	d := New(t, selectedVersion, release.VersionCodename, release.IDLike...)
 	d.Channels = applyChannels(release, selectedVersionObj, d.Channels, channels)
+	d.SupportEnd = parseSupportEnd(release.SupportEnd)
 
 	return d, nil
+}
+
+// parseSupportEnd parses the os-release SUPPORT_END value, which is specified as YYYY-MM-DD.
+func parseSupportEnd(value string) *time.Time {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+
+	t, err := time.Parse(time.DateOnly, value)
+	if err != nil {
+		log.WithFields("value", value, "error", err).Debug("unable to parse SUPPORT_END date from OS release")
+		return nil
+	}
+
+	return &t
 }
 
 func (d Distro) Name() string {

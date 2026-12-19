@@ -1,7 +1,7 @@
 {
   "provider": "alma",
   "version": 1,
-  "processor": "vunnel@0.55.3.post12+15bf0b9",
+  "processor": "vunnel@0.68.0-post.28+0e1a5b8",
   "schema": {
     "version": "1.0.3",
     "url": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/provider-workspace-state/schema-1.0.3.json"
@@ -9,10 +9,10 @@
   "urls": [
     "https://github.com/AlmaLinux/osv-database.git"
   ],
-  "timestamp": "2026-04-29T00:45:55Z",
+  "timestamp": "2026-12-14T00:26:39Z",
   "listing": {
     "path": "results/listing.xxh64",
-    "digest": "1edefdfe86a1413e",
+    "digest": "6764a40a1eb0aa6b",
     "algorithm": "xxh64"
   },
   "store": "flat-file"

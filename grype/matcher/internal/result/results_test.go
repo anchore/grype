@@ -605,6 +605,54 @@ func TestSet_ToMatches(t *testing.T) {
 			},
 		},
 		{
+			// results may carry the same detail more than once; match.Matches.Add collapses them
+			name: "duplicate details collapse into one",
+			receiver: Set{
+				"vuln-1": []Result{
+					{
+						ID: "vuln-1",
+						Vulnerabilities: []vulnerability.Vulnerability{
+							{Reference: vulnerability.Reference{ID: "CVE-2021-1"}},
+						},
+						Details: match.Details{
+							{Type: match.ExactDirectMatch, SearchedBy: "attr", Found: "value", Matcher: "matcher"},
+							{Type: match.ExactDirectMatch, SearchedBy: "attr", Found: "value", Matcher: "matcher"},
+						},
+						Package: &testPkg,
+					},
+				},
+			},
+			want: []match.Match{
+				{
+					Vulnerability: vulnerability.Vulnerability{Reference: vulnerability.Reference{ID: "CVE-2021-1"}},
+					Package:       testPkg,
+					Details:       match.Details{{Type: match.ExactDirectMatch, SearchedBy: "attr", Found: "value", Matcher: "matcher"}},
+				},
+			},
+		},
+		{
+			name: "results found through a related package are attributed to the target",
+			receiver: Set{
+				"vuln-1": []Result{
+					{
+						ID: "vuln-1",
+						Vulnerabilities: []vulnerability.Vulnerability{
+							{Reference: vulnerability.Reference{ID: "CVE-2021-1"}},
+						},
+						Details: match.Details{{Type: match.ExactIndirectMatch}},
+						Package: &pkg.Package{Name: "test-source", Version: "0.9.0", Type: syftPkg.DebPkg},
+					},
+				},
+			},
+			want: []match.Match{
+				{
+					Vulnerability: vulnerability.Vulnerability{Reference: vulnerability.Reference{ID: "CVE-2021-1"}},
+					Package:       testPkg,
+					Details:       match.Details{{Type: match.ExactIndirectMatch}},
+				},
+			},
+		},
+		{
 			name:     "empty set returns no matches",
 			receiver: Set{},
 			want:     []match.Match{},
@@ -613,7 +661,7 @@ func TestSet_ToMatches(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := tt.receiver.ToMatches()
+			got := tt.receiver.ToMatches(testPkg)
 			opts := cmp.Options{
 				cmpopts.IgnoreUnexported(file.LocationSet{}),
 				cmpopts.EquateEmpty(),
@@ -872,258 +920,76 @@ func TestSet_Contains(t *testing.T) {
 	}
 }
 
-func TestSet_Update(t *testing.T) {
-	// Simple update function that replaces the Status field
-	replaceStatus := func(existing *Result, incoming Result) {
-		for i := range existing.Vulnerabilities {
-			for _, incomingVuln := range incoming.Vulnerabilities {
-				existing.Vulnerabilities[i].Status = incomingVuln.Status
-			}
+func TestSet_Map(t *testing.T) {
+	// fn replaces the Vulnerabilities slice (the safe pattern for the shallow copy) setting Status.
+	setStatus := func(r *Result) {
+		vulns := make([]vulnerability.Vulnerability, len(r.Vulnerabilities))
+		for i, v := range r.Vulnerabilities {
+			v.Status = "mapped"
+			vulns[i] = v
 		}
+		r.Vulnerabilities = vulns
 	}
 
 	tests := []struct {
-		name     string
-		base     Set
-		incoming Set
-		want     Set
+		name string
+		in   Set
+		want Set
 	}{
 		{
-			name: "update by exact ID match",
-			base: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "original",
-							},
-						},
-					},
+			name: "applies fn to every result under every id",
+			in: Set{
+				"CVE-1": []Result{
+					{ID: "CVE-1", Vulnerabilities: []vulnerability.Vulnerability{{Reference: vulnerability.Reference{ID: "CVE-1"}, Status: "orig"}}},
 				},
-			},
-			incoming: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "updated",
-							},
-						},
-					},
+				"CVE-2": []Result{
+					{ID: "CVE-2", Vulnerabilities: []vulnerability.Vulnerability{{Reference: vulnerability.Reference{ID: "CVE-2"}, Status: "orig"}}},
+					{ID: "CVE-2", Vulnerabilities: []vulnerability.Vulnerability{{Reference: vulnerability.Reference{ID: "CVE-2"}, Status: "orig"}}},
 				},
 			},
 			want: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "updated",
-							},
-						},
-					},
+				"CVE-1": []Result{
+					{ID: "CVE-1", Vulnerabilities: []vulnerability.Vulnerability{{Reference: vulnerability.Reference{ID: "CVE-1"}, Status: "mapped"}}},
+				},
+				"CVE-2": []Result{
+					{ID: "CVE-2", Vulnerabilities: []vulnerability.Vulnerability{{Reference: vulnerability.Reference{ID: "CVE-2"}, Status: "mapped"}}},
+					{ID: "CVE-2", Vulnerabilities: []vulnerability.Vulnerability{{Reference: vulnerability.Reference{ID: "CVE-2"}, Status: "mapped"}}},
 				},
 			},
 		},
 		{
-			name: "update by alias - identities overlap",
-			base: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "original",
-							},
-						},
-					},
-				},
-			},
-			incoming: Set{
-				"VULN-2023-001": []Result{
-					{
-						ID: "VULN-2023-001",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "VULN-2023-001"},
-								RelatedVulnerabilities: []vulnerability.Reference{
-									{ID: "CVE-2023-1234"},
-								},
-								Status: "updated via alias",
-							},
-						},
-					},
-				},
-			},
-			want: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "updated via alias",
-							},
-						},
-					},
-				},
-			},
-		},
-		{
-			name: "no match - base unchanged",
-			base: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "original",
-							},
-						},
-					},
-				},
-			},
-			incoming: Set{
-				"CVE-2023-9999": []Result{
-					{
-						ID: "CVE-2023-9999",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-9999"},
-								Status:    "different",
-							},
-						},
-					},
-				},
-			},
-			want: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "original",
-							},
-						},
-					},
-				},
-			},
-		},
-		{
-			name: "empty incoming set - no updates",
-			base: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "original",
-							},
-						},
-					},
-				},
-			},
-			incoming: Set{},
-			want: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "original",
-							},
-						},
-					},
-				},
-			},
-		},
-		{
-			name: "empty base set returns empty",
-			base: Set{},
-			incoming: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "some status",
-							},
-						},
-					},
-				},
-			},
+			name: "empty set",
+			in:   Set{},
 			want: Set{},
-		},
-		{
-			name: "preserves Details field from base",
-			base: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "original",
-							},
-						},
-						Details: match.Details{
-							{Type: match.ExactDirectMatch, SearchedBy: map[string]any{"key": "value"}},
-						},
-					},
-				},
-			},
-			incoming: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "updated",
-							},
-						},
-						Details: match.Details{
-							{Type: match.ExactIndirectMatch},
-						},
-					},
-				},
-			},
-			want: Set{
-				"CVE-2023-1234": []Result{
-					{
-						ID: "CVE-2023-1234",
-						Vulnerabilities: []vulnerability.Vulnerability{
-							{
-								Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
-								Status:    "updated",
-							},
-						},
-						Details: match.Details{
-							{Type: match.ExactDirectMatch, SearchedBy: map[string]any{"key": "value"}},
-						},
-					},
-				},
-			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := tt.base.Update(tt.incoming, IdentitiesOverlap, replaceStatus)
+			got := tt.in.Map(setStatus)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("Set.Update() mismatch (-want +got):\n%s", diff)
+				t.Errorf("Set.Map() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
+}
+
+func TestSet_Map_doesNotMutateSource(t *testing.T) {
+	src := Set{
+		"CVE-1": []Result{
+			{ID: "CVE-1", Vulnerabilities: []vulnerability.Vulnerability{{Reference: vulnerability.Reference{ID: "CVE-1"}, Status: "orig"}}},
+		},
+	}
+
+	// fn replaces the slice (as callers must); the source must be untouched.
+	_ = src.Map(func(r *Result) {
+		vulns := make([]vulnerability.Vulnerability, len(r.Vulnerabilities))
+		for i, v := range r.Vulnerabilities {
+			v.Status = "mapped"
+			vulns[i] = v
+		}
+		r.Vulnerabilities = vulns
+	})
+
+	require.Equal(t, "orig", string(src["CVE-1"][0].Vulnerabilities[0].Status))
 }

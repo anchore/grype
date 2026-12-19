@@ -1,13 +1,18 @@
 package rpm
 
 import (
+	"fmt"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
 	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/grype/match"
+	"github.com/anchore/grype/grype/matcher/internal/result"
 	"github.com/anchore/grype/grype/pkg"
+	"github.com/anchore/grype/grype/version"
 	"github.com/anchore/grype/grype/vulnerability"
 	"github.com/anchore/grype/internal/dbtest"
 	syftPkg "github.com/anchore/syft/syft/pkg"
@@ -69,8 +74,8 @@ func TestAlmaLinuxMatching_ModularVulnerable(t *testing.T) {
 				WithArchitecture("x86_64").
 				WithDistro(dbtest.AlmaLinux8).
 				WithMetadata(pkg.RpmMetadata{
-					Epoch:           intPtr(0),
-					ModularityLabel: strPtr("httpd:2.4:1234:5678"),
+					Epoch:           new(0),
+					ModularityLabel: new("httpd:2.4:1234:5678"),
 				}).
 				Build()
 
@@ -100,8 +105,8 @@ func TestAlmaLinuxMatching_ModularFixed(t *testing.T) {
 				WithID(pkgID).
 				WithDistro(dbtest.AlmaLinux8).
 				WithMetadata(pkg.RpmMetadata{
-					Epoch:           intPtr(0),
-					ModularityLabel: strPtr("httpd:2.4:1234:5678"),
+					Epoch:           new(0),
+					ModularityLabel: new("httpd:2.4:1234:5678"),
 				}).
 				Build()
 
@@ -126,8 +131,8 @@ func TestAlmaLinuxMatching_ModularityMismatch(t *testing.T) {
 				WithArchitecture("aarch64").
 				WithDistro(dbtest.AlmaLinux8).
 				WithMetadata(pkg.RpmMetadata{
-					Epoch:           intPtr(0),
-					ModularityLabel: strPtr("httpd:2.6:1234:5678"),
+					Epoch:           new(0),
+					ModularityLabel: new("httpd:2.6:1234:5678"),
 				}).
 				Build()
 
@@ -190,7 +195,7 @@ func TestAlmaLinuxMatching_WontFixPassesThrough(t *testing.T) {
 			p := dbtest.NewPackage("tar", "2:1.30-5.el8", syftPkg.RpmPkg).
 				WithArchitecture("aarch64").
 				WithDistro(dbtest.AlmaLinux8).
-				WithMetadata(pkg.RpmMetadata{Epoch: intPtr(2)}).
+				WithMetadata(pkg.RpmMetadata{Epoch: new(2)}).
 				Build()
 
 			db.Match(t, &matcher, p).
@@ -219,8 +224,8 @@ func TestAlmaLinuxMatching_UpstreamMatchWithFixReplacement(t *testing.T) {
 				WithDistro(dbtest.AlmaLinux8).
 				WithUpstream("httpd", "2.4.37-30.module_el8.3.0+1234+abcd").
 				WithMetadata(pkg.RpmMetadata{
-					Epoch:           intPtr(0),
-					ModularityLabel: strPtr("httpd:2.4:1234:5678"),
+					Epoch:           new(0),
+					ModularityLabel: new("httpd:2.4:1234:5678"),
 				}).
 				Build()
 
@@ -231,6 +236,129 @@ func TestAlmaLinuxMatching_UpstreamMatchWithFixReplacement(t *testing.T) {
 				SelectDetailByDistro("redhat", "8"). // alma matching queries the rhel namespace
 				HasMatchType(match.ExactIndirectMatch)
 		})
+}
+
+// TestAlmaLinuxMatching_FixReplacementCarriesAlmaDate verifies that the replaced fix reports the date
+// from the AlmaLinux record (ALSA-2021:4537 published 2021-11-09) and not RHEL's (2021-10-14).
+func TestAlmaLinuxMatching_FixReplacementCarriesAlmaDate(t *testing.T) {
+	dbtest.DBs(t, "alma8").
+		SelectOnly("rhel:8/cve-2021-40438", "almalinux8/alsa-2021:4537").
+		Run(func(t *testing.T, db *dbtest.DB) {
+			matcher := Matcher{}
+			db.Match(t, &matcher, httpdToolsPackage()).
+				SelectMatch("CVE-2021-40438").
+				HasFix(vulnerability.FixStateFixed, "2.4.37-43.module_el8.5.0+2597+c4b14997.alma").
+				HasFixAvailable("2.4.37-43.module_el8.5.0+2597+c4b14997.alma", "2021-11-09", "advisory").
+				SelectDetailByDistro("redhat", "8").
+				HasMatchType(match.ExactIndirectMatch)
+		})
+}
+
+// TestAlmaLinuxMatching_FixReplacementDropsRHELDate verifies that RHEL's date is not kept when the
+// AlmaLinux record has none (this fixture's ALSA predates fix dates in the alma provider).
+func TestAlmaLinuxMatching_FixReplacementDropsRHELDate(t *testing.T) {
+	dbtest.DBs(t, "alma8-nodates").
+		SelectOnly("rhel:8/cve-2021-40438", "almalinux8/alsa-2021:4537").
+		Run(func(t *testing.T, db *dbtest.DB) {
+			matcher := Matcher{}
+			db.Match(t, &matcher, httpdToolsPackage()).
+				SelectMatch("CVE-2021-40438").
+				HasFix(vulnerability.FixStateFixed, "2.4.37-43.module_el8.5.0+2597+c4b14997.alma").
+				HasNoFixAvailable().
+				SelectDetailByDistro("redhat", "8").
+				HasMatchType(match.ExactIndirectMatch)
+		})
+}
+
+func TestAvailableForVersion(t *testing.T) {
+	almaFix := vulnerability.FixAvailable{
+		Version: "2.4.37-43.module_el8.5.0+2597+c4b14997.alma",
+		Date:    time.Date(2021, 11, 9, 0, 0, 0, 0, time.UTC),
+		Kind:    "advisory",
+	}
+	otherFix := vulnerability.FixAvailable{
+		Version: "2.4.37-47.module_el8.6.0+2972+c4b14997.alma",
+		Date:    time.Date(2022, 5, 10, 0, 0, 0, 0, time.UTC),
+		Kind:    "advisory",
+	}
+
+	tests := []struct {
+		name       string
+		available  []vulnerability.FixAvailable
+		fixVersion string
+		expected   []vulnerability.FixAvailable
+	}{
+		{
+			name:       "nil input",
+			available:  nil,
+			fixVersion: almaFix.Version,
+			expected:   nil,
+		},
+		{
+			name:       "single matching entry",
+			available:  []vulnerability.FixAvailable{almaFix},
+			fixVersion: almaFix.Version,
+			expected:   []vulnerability.FixAvailable{almaFix},
+		},
+		{
+			name:       "date for a different version is dropped",
+			available:  []vulnerability.FixAvailable{otherFix},
+			fixVersion: almaFix.Version,
+			expected:   nil,
+		},
+		{
+			name:       "only the matching entry is kept",
+			available:  []vulnerability.FixAvailable{otherFix, almaFix},
+			fixVersion: almaFix.Version,
+			expected:   []vulnerability.FixAvailable{almaFix},
+		},
+		{
+			name:       "epoch prefix must match exactly",
+			available:  []vulnerability.FixAvailable{almaFix},
+			fixVersion: "0:" + almaFix.Version,
+			expected:   nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, availableForVersion(tt.available, tt.fixVersion))
+		})
+	}
+}
+
+// TestAlmaLinuxMatching_RHELFixKeepsDateWithoutAlmaRecord verifies that a RHEL fix with no overlapping
+// ALSA keeps its own date.
+func TestAlmaLinuxMatching_RHELFixKeepsDateWithoutAlmaRecord(t *testing.T) {
+	dbtest.DBs(t, "alma8").
+		SelectOnly("rhel:8/cve-2019-13636").
+		Run(func(t *testing.T, db *dbtest.DB) {
+			matcher := Matcher{}
+			p := dbtest.NewPackage("patch", "2.7.6-10.el8", syftPkg.RpmPkg).
+				WithArchitecture("x86_64").
+				WithDistro(dbtest.AlmaLinux8).
+				WithMetadata(pkg.RpmMetadata{Epoch: new(0)}).
+				Build()
+
+			db.Match(t, &matcher, p).
+				SelectMatch("CVE-2019-13636").
+				HasFix(vulnerability.FixStateFixed).
+				HasFixAvailable("0:2.7.6-11.el8", "2020-07-28", "first-observed").
+				SelectDetailByDistro("redhat", "8").
+				HasMatchType(match.ExactDirectMatch)
+		})
+}
+
+func httpdToolsPackage() pkg.Package {
+	return dbtest.NewPackage("httpd-tools", "2.4.37-30.module_el8.3.0+1234+abcd", syftPkg.RpmPkg).
+		WithArchitecture("x86_64").
+		WithDistro(dbtest.AlmaLinux8).
+		WithUpstream("httpd", "2.4.37-30.module_el8.3.0+1234+abcd").
+		WithMetadata(pkg.RpmMetadata{
+			Epoch:           new(0),
+			ModularityLabel: new("httpd:2.4:1234:5678"),
+		}).
+		Build()
 }
 
 // TestAlmaLinuxMatching_LowerAlmaModuleBuildFiltersVulnerability is the
@@ -260,8 +388,8 @@ func TestAlmaLinuxMatching_LowerAlmaModuleBuildFiltersVulnerability(t *testing.T
 				WithID(pkgID).
 				WithDistro(dbtest.AlmaLinux8).
 				WithMetadata(pkg.RpmMetadata{
-					Epoch:           intPtr(3),
-					ModularityLabel: strPtr("mariadb:10.3:1234:abcd"),
+					Epoch:           new(3),
+					ModularityLabel: new("mariadb:10.3:1234:abcd"),
 				}).
 				Build()
 
@@ -290,8 +418,8 @@ func TestAlmaLinuxMatching_BelowBothModuleBuildsStillVulnerable(t *testing.T) {
 				WithArchitecture("aarch64").
 				WithDistro(dbtest.AlmaLinux8).
 				WithMetadata(pkg.RpmMetadata{
-					Epoch:           intPtr(3),
-					ModularityLabel: strPtr("mariadb:10.3:1234:abcd"),
+					Epoch:           new(3),
+					ModularityLabel: new("mariadb:10.3:1234:abcd"),
 				}).
 				Build()
 
@@ -392,8 +520,8 @@ func TestAlmaLinuxIgnoreFilters_AlmaUnaffectedAndAliasUnwind(t *testing.T) {
 				WithID(pkgID).
 				WithDistro(dbtest.AlmaLinux8).
 				WithMetadata(pkg.RpmMetadata{
-					Epoch:           intPtr(0),
-					ModularityLabel: strPtr("httpd:2.4:1234:5678"),
+					Epoch:           new(0),
+					ModularityLabel: new("httpd:2.4:1234:5678"),
 				}).
 				Build()
 
@@ -415,4 +543,90 @@ func TestAlmaLinuxIgnoreFilters_AlmaUnaffectedAndAliasUnwind(t *testing.T) {
 				"CVE-2021-20325").
 				ForPackage(pkgID)
 		})
+}
+
+// almaResult builds a single-vulnerability Result the way result.Provider.FindResults does.
+func almaResult(id, alias, constraint string) result.Result {
+	v := vulnerability.Vulnerability{Reference: vulnerability.Reference{ID: id}, Constraint: version.MustGetConstraint(constraint, version.RpmFormat)}
+	if alias != "" {
+		v.RelatedVulnerabilities = []vulnerability.Reference{{ID: alias}}
+	}
+	return result.Result{ID: id, Vulnerabilities: []vulnerability.Vulnerability{v}}
+}
+
+// Two ALSAs cover CVE-2024-8176 for expat on almalinux 9; the package stops being affected at the
+// lower bound (ALSA-2025:3531), so that must be the reported fix regardless of visit order.
+// Records sit under one key so each order below is visited deterministically; overwriting with
+// each visited record would report whichever came last.
+func TestApplyAlmaLinuxUnaffectedFiltering_LowestOverlappingFixWins(t *testing.T) {
+	tests := []struct {
+		name       string
+		unaffected []result.Result
+		wantFix    string
+		wantALSA   string
+	}{
+		{
+			name: "lowest overlapping fix wins",
+			unaffected: []result.Result{
+				almaResult("ALSA-2025:3531", "CVE-2024-8176", ">= 2.5.0-3.el9_5.3"),
+				almaResult("ALSA-2025:7444", "CVE-2024-8176", ">= 2.5.0-5.el9_6"),
+			},
+			wantFix:  "2.5.0-3.el9_5.3",
+			wantALSA: "ALSA-2025:3531",
+		},
+		{
+			name: "lower fix on a record for another CVE is ignored",
+			unaffected: []result.Result{
+				almaResult("ALSA-2025:7444", "CVE-2024-8176", ">= 2.5.0-5.el9_6"),
+				almaResult("ALSA-2025:1111", "CVE-2024-0001", ">= 2.5.0-3.el9_5.1"),
+			},
+			wantFix:  "2.5.0-5.el9_6",
+			wantALSA: "ALSA-2025:7444",
+		},
+	}
+	for _, tt := range tests {
+		for _, reversed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/reversed=%v", tt.name, reversed), func(t *testing.T) {
+				records := slices.Clone(tt.unaffected)
+				if reversed {
+					slices.Reverse(records)
+				}
+				// tag each record's advisory with its ID so the chosen record is visible on the match
+				for i := range records {
+					records[i].Vulnerabilities[0].Advisories = []vulnerability.Advisory{{ID: records[i].ID}}
+				}
+				disclosures := result.Set{"CVE-2024-8176": {almaResult("CVE-2024-8176", "", "< 2.5.0-3.el9_5.3")}}
+				got := applyAlmaLinuxUnaffectedFiltering(disclosures, result.Set{"ALSA": records}, version.New("2.5.0-2.el9_4.1", version.RpmFormat))
+				v := got["CVE-2024-8176"][0].Vulnerabilities[0]
+				assert.Equal(t, []string{tt.wantFix}, v.Fix.Versions)
+				assert.Equal(t, "< "+tt.wantFix, v.Constraint.Value())
+				assert.Equal(t, []vulnerability.Advisory{{ID: tt.wantALSA}}, v.Advisories)
+			})
+		}
+	}
+}
+
+// almaResultWithAdvisory is almaResult with an advisory, so which record was applied is observable.
+func almaResultWithAdvisory(id, alias, constraint, advisoryID string) result.Result {
+	r := almaResult(id, alias, constraint)
+	r.Vulnerabilities[0].Advisories = []vulnerability.Advisory{{ID: advisoryID}}
+	return r
+}
+
+// Two advisories can report the same fix version, and then which of them is applied still has to be
+// fixed: the lower ID wins, so the advisory and its availability do not change between scans of the
+// same package.
+func TestApplyAlmaLinuxUnaffectedFiltering_EqualFixVersionsBreakTieByID(t *testing.T) {
+	a := almaResultWithAdvisory("ALSA-2025:1111", "CVE-X", ">= 2.0-1", "ALSA-2025:1111")
+	b := almaResultWithAdvisory("ALSA-2025:2222", "CVE-X", ">= 2.0-1", "ALSA-2025:2222")
+	for _, order := range [][]result.Result{{a, b}, {b, a}} {
+		disclosures := result.Set{"CVE-X": {almaResult("CVE-X", "", "< 99:0")}}
+		got := applyAlmaLinuxUnaffectedFiltering(disclosures, result.Set{"ALSA": order}, version.New("1.0-1", version.RpmFormat))
+		v := got["CVE-X"][0].Vulnerabilities[0]
+		assert.Equal(t, []string{"2.0-1"}, v.Fix.Versions, "order %s,%s", order[0].ID, order[1].ID)
+		if !assert.Len(t, v.Advisories, 1, "order %s,%s", order[0].ID, order[1].ID) {
+			continue
+		}
+		assert.Equal(t, "ALSA-2025:1111", v.Advisories[0].ID, "order %s,%s", order[0].ID, order[1].ID)
+	}
 }

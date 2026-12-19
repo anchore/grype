@@ -650,6 +650,53 @@ func (m *MultipleFindingAssertion) WithDetailType(detailType match.Type) *Single
 	return newSingleFindingAssertion(m.t, m.parent.pkg, &m.parent.matches[matchIdx], matchIdx, tracker)
 }
 
+// HasCount asserts how many matches share the selected vulnerability ID.
+func (m *MultipleFindingAssertion) HasCount(count int) *MultipleFindingAssertion {
+	m.t.Helper()
+	var got []string
+	for _, idx := range m.indices {
+		got = append(got, m.parent.matches[idx].Vulnerability.Namespace)
+	}
+	assert.Len(m.t, m.indices, count, "unexpected number of matches for %s (namespaces: %v)", m.vulnID, got)
+	return m
+}
+
+// WithNamespace selects the single match in namespace, failing on zero or several. The match is
+// tracked for completeness.
+func (m *MultipleFindingAssertion) WithNamespace(namespace string) *SingleFindingAssertion {
+	m.t.Helper()
+
+	matchIdx := -1
+	var got []string
+	for _, idx := range m.indices {
+		ns := m.parent.matches[idx].Vulnerability.Namespace
+		got = append(got, ns)
+		if ns != namespace {
+			continue
+		}
+		if matchIdx != -1 {
+			m.t.Fatalf("SelectMatches(%q).WithNamespace(%q) expected exactly one match in that namespace, but found multiple", m.vulnID, namespace)
+			return nil
+		}
+		matchIdx = idx
+	}
+	if matchIdx == -1 {
+		m.t.Fatalf("SelectMatches(%q).WithNamespace(%q) found no match in that namespace (have %v)", m.vulnID, namespace, got)
+		return nil
+	}
+
+	tracker := m.parent.assertedMatches[matchIdx]
+	if tracker == nil {
+		tracker = &singleFindingTracker{
+			selectedDetails:  make(map[int]bool),
+			completedDetails: make(map[int]bool),
+		}
+		m.parent.assertedMatches[matchIdx] = tracker
+	}
+
+	return newSingleFindingAssertion(m.t, m.parent.pkg, &m.parent.matches[matchIdx], matchIdx, tracker)
+}
+
 // SingleFindingAssertion provides detailed string-based assertions on a single
 // finding. There is intentionally no Match() accessor returning the underlying
 // match.Match: the assertion API is a façade so that the internal struct
@@ -725,6 +772,38 @@ func (s *SingleFindingAssertion) HasFix(state vulnerability.FixState, versions .
 	if len(versions) > 0 {
 		assert.Equal(s.t, versions, s.match.Vulnerability.Fix.Versions, "unexpected fix versions")
 	}
+	return s
+}
+
+// HasFixAvailable asserts the match's vulnerability carries exactly one fix availability entry
+// with the given version, date (YYYY-MM-DD, UTC) and kind.
+func (s *SingleFindingAssertion) HasFixAvailable(version, date, kind string) *SingleFindingAssertion {
+	s.t.Helper()
+	if !assert.Len(s.t, s.match.Vulnerability.Fix.Available, 1, "unexpected fix availability entries") {
+		return s
+	}
+	got := s.match.Vulnerability.Fix.Available[0]
+	assert.Equal(s.t, version, got.Version, "unexpected fix availability version")
+	assert.Equal(s.t, date, got.Date.UTC().Format("2006-01-02"), "unexpected fix availability date")
+	assert.Equal(s.t, kind, got.Kind, "unexpected fix availability kind")
+	return s
+}
+
+// HasNoFixAvailable asserts the match's vulnerability carries no fix availability entries.
+func (s *SingleFindingAssertion) HasNoFixAvailable() *SingleFindingAssertion {
+	s.t.Helper()
+	assert.Empty(s.t, s.match.Vulnerability.Fix.Available, "expected no fix availability entries")
+	return s
+}
+
+// HasNoFixVersions asserts the match's vulnerability carries no fix versions at
+// all. HasFix skips its version check when passed none, so this is the only way
+// to pin the empty case - which matters wherever a fix version from one source
+// must not be reported against a package from another (e.g. an NVD upstream
+// release leaking onto a distro package).
+func (s *SingleFindingAssertion) HasNoFixVersions() *SingleFindingAssertion {
+	s.t.Helper()
+	assert.Empty(s.t, s.match.Vulnerability.Fix.Versions, "expected no fix versions")
 	return s
 }
 
@@ -895,8 +974,18 @@ func (s *SingleFindingAssertion) SelectDetailByDistro(distroType, distroVersion 
 // and validates the found vulnerability.
 // Fails if not exactly one detail matches.
 // Takes an optional version constraint to validate (0 = no assertion, 1 = assert, 2+ = error).
+//
+// When a constraint is given it also disambiguates: one package CPE can match several records of the
+// same vulnerability (NVD stores one record per vulnerable CPE, e.g. an unqualified entry plus one
+// scoped to a target software), which merge into a single finding carrying a detail per record. Those
+// details share a searched-by CPE and differ only by the record they found.
 func (s *SingleFindingAssertion) SelectDetailByCPE(cpe string, constraint ...string) *CPEDetailAssertion {
 	s.t.Helper()
+
+	if len(constraint) > 1 {
+		s.t.Fatalf("SelectDetailByCPE accepts at most one constraint argument, got %d", len(constraint))
+		return nil
+	}
 
 	var matchedIdx = -1
 	var matched *match.Detail
@@ -917,25 +1006,33 @@ func (s *SingleFindingAssertion) SelectDetailByCPE(cpe string, constraint ...str
 				break
 			}
 		}
-		if hasCPE {
-			if matched != nil {
-				s.t.Fatalf("SelectDetailByCPE expected exactly one detail with CPE %q, but found multiple", cpe)
-				return nil
-			}
-			matchedIdx = i
-			matched = d
-			searchedBy = sb
-			f, ok := d.Found.(match.CPEResult)
-			if !ok {
-				s.t.Fatalf("expected Found to be CPEResult, got %T", d.Found)
-				return nil
-			}
-			found = f
+		if !hasCPE {
+			continue
 		}
+
+		f, ok := d.Found.(match.CPEResult)
+		if !ok {
+			s.t.Fatalf("expected Found to be CPEResult, got %T", d.Found)
+			return nil
+		}
+
+		// when given, the constraint identifies which of the CPE's records this assertion is about
+		if len(constraint) == 1 && f.VersionConstraint != constraint[0] {
+			continue
+		}
+
+		if matched != nil {
+			s.t.Fatalf("SelectDetailByCPE expected exactly one detail with CPE %q (constraint %v), but found multiple", cpe, constraint)
+			return nil
+		}
+		matchedIdx = i
+		matched = d
+		searchedBy = sb
+		found = f
 	}
 
 	if matched == nil {
-		s.t.Fatalf("SelectDetailByCPE found no detail with CPE %q", cpe)
+		s.t.Fatalf("SelectDetailByCPE found no detail with CPE %q (constraint %v)", cpe, constraint)
 		return nil
 	}
 

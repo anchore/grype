@@ -20,6 +20,7 @@ type store struct {
 	*unaffectedCPEStore
 	*vulnerabilityDecoratorStore
 	*architectureAliasStore
+	*searchRuleStore
 	blobStore *blobStore
 	db        *gorm.DB
 	config    Config
@@ -51,6 +52,11 @@ func InitialData() []any {
 	for i := range a {
 		data = append(data, &a[i])
 	}
+
+	sr := KnownSearchRules()
+	for i := range sr {
+		data = append(data, &sr[i])
+	}
 	return data
 }
 
@@ -60,7 +66,7 @@ func newStore(cfg Config, empty, writable bool) (*store, error) {
 		path = cfg.DBFilePath()
 	}
 
-	db, err := NewLowLevelDB(path, empty, writable, cfg.Debug)
+	db, err := newLowLevelDB(path, empty, writable, cfg.Debug, cfg.CacheSizeKiB)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open db: %w", err)
 	}
@@ -103,6 +109,7 @@ func newStore(cfg Config, empty, writable bool) (*store, error) {
 		vulnerabilityDecoratorStore: newVulnerabilityDecoratorStore(db, bs, dbVersion),
 		unaffectedCPEStore:          newUnaffectedCPEStore(db, bs),
 		architectureAliasStore:      newArchitectureAliasStore(db),
+		searchRuleStore:             newSearchRuleStore(db, dbVersion),
 		blobStore:                   bs,
 		db:                          db,
 		config:                      cfg,

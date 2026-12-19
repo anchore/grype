@@ -9,6 +9,17 @@
         },
         "ranges": [
           {
+            "database_specific": {
+              "anchore": {
+                "fixes": [
+                  {
+                    "date": "2020-04-28",
+                    "kind": "advisory",
+                    "version": "2.7.6-11.el8"
+                  }
+                ]
+              }
+            },
             "events": [
               {
                 "introduced": "0"
@@ -44,7 +55,11 @@
     "related": [
       "CVE-2019-13636"
     ],
-    "summary": "Moderate: patch security and bug fix update"
+    "schema_version": "1.7.0",
+    "summary": "Moderate: patch security and bug fix update",
+    "upstream": [
+      "CVE-2019-13636"
+    ]
   },
   "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/osv/schema-1.7.0.json"
 }

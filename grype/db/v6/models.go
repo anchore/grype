@@ -52,6 +52,7 @@ func Models() []any {
 		&OperatingSystemSpecifierOverride{},
 		&Package{},
 		&PackageSpecifierOverride{},
+		&SearchRule{},
 		&ArchitectureAlias{},
 
 		// CPE related search tables
@@ -64,6 +65,7 @@ func Models() []any {
 		&EpssHandle{},
 		&EpssMetadata{},
 		&CWEHandle{},
+		&SsvcHandle{},
 	}
 }
 
@@ -536,9 +538,9 @@ type PackageSpecifierOverride struct {
 
 // ArchitectureAlias folds an architecture spelling onto a canonical token shared by every
 // dialect spelling of the same CPU architecture (e.g. rpm "x86_64" and deb/OCI "amd64" both
-// fold to "amd64"). The architecture qualifier reads this table at match time so cross-dialect
+// fold to "amd64"). Architecture search criteria read this table at match time so cross-dialect
 // arch comparisons don't drop real matches; the data lives in the DB rather than the grype
-// binary so the folding can change without a release. See pkg/qualifier/architecture.
+// binary so the folding can change without a release. See search.ByArchitecture.
 type ArchitectureAlias struct {
 	// Alias is an architecture spelling as it may appear on a package or vulnerability entry
 	// (e.g. "x86_64"). Only non-canonical spellings are stored; a canonical token resolves to
@@ -688,7 +690,7 @@ type OperatingSystemSpecifierOverride struct {
 	ReplacementChannel      *string `gorm:"column:replacement_channel;primaryKey"`
 	Rolling                 bool    `gorm:"column:rolling;primaryKey"`
 
-	// ApplicableClientDBSchemas is a constraint on the database version that this override can be applied to (relative to the client library being used to access the DB).
+	// ApplicableClientDBSchemas constrains the client DB schema versions this rule applies to
 	ApplicableClientDBSchemas string `gorm:"column:applicable_client_db_schemas"`
 }
 
@@ -698,6 +700,133 @@ func (os *OperatingSystemSpecifierOverride) BeforeCreate(_ *gorm.DB) (err error)
 	}
 
 	return nil
+}
+
+// SearchRule alters a search it matches, by its Action: it adds a search to it or replaces it with
+// one (the same search under another package name and/or OS: a channel, another OS name, or no OS; or
+// a CPE search under another CPE vendor and/or product), or drops it. For example, an rpm versioned
+// `...fc43` on rapidfort-redhat:9 searches the channel "fc43".
+//
+// Every Match*/Exclude* field but the architecture ones is an anchored pattern, matched ignoring case:
+// one without regex syntax is compared whole, anything else is a regex. A rule must have an exact
+// package name, distro name, ecosystem, CPE vendor or CPE product; rules are indexed in memory by those
+// five.
+//
+// Replacements are templates: `${name}` references a named group of any match pattern, or the search's
+// value of a Match* field the rule has (`${distro_name}`, `${distro_version}`, `${ecosystem}`,
+// `${package_name}`, `${package_version}`, `${cpe_vendor}`, `${cpe_product}`); of a field with several
+// values, the first (an OS release's version before its label), so capture another with a named group.
+// Positional references (`$1`) are not supported.
+//
+// Every matching rule applies; the records its search finds are ranked by its Priority. The matched
+// search is kept unless a matching rule replaces or drops it.
+//
+// The table has no primary key: rows are read as a whole set, in rowid order, and never referenced.
+type SearchRule struct {
+	// Action is how the rule alters a search it matches: add the rule's search to it, replace it with
+	// the rule's search, or drop it. A rule without one is invalid.
+	Action SearchRuleAction `gorm:"column:action"`
+
+	// MatchDistroName is matched against the searched distro name; empty matches any distro, including none
+	MatchDistroName string `gorm:"column:match_distro_name"`
+
+	// MatchDistroVersion is matched against the distro version, then its label (e.g. a codename)
+	MatchDistroVersion string `gorm:"column:match_distro_version"`
+
+	// MatchDistroChannel is matched against the searched distro's channels (e.g. "eus")
+	MatchDistroChannel string `gorm:"column:match_distro_channel"`
+
+	// MatchEcosystem is matched against the package type (e.g. "deb")
+	MatchEcosystem string `gorm:"column:match_ecosystem"`
+
+	// MatchPackageName is required by ReplacementPackageName
+	MatchPackageName string `gorm:"column:match_package_name"`
+
+	ExcludePackageName string `gorm:"column:exclude_package_name"`
+
+	MatchPackageVersion string `gorm:"column:match_package_version"`
+
+	ExcludePackageVersion string `gorm:"column:exclude_package_version"`
+
+	// MatchCPEVendor is matched against the vendor of the searched CPE; a search by no CPE states none
+	MatchCPEVendor string `gorm:"column:match_cpe_vendor"`
+
+	ExcludeCPEVendor string `gorm:"column:exclude_cpe_vendor"`
+
+	// MatchCPEProduct is matched against the product of the searched CPE; a search by no CPE states none
+	MatchCPEProduct string `gorm:"column:match_cpe_product"`
+
+	ExcludeCPEProduct string `gorm:"column:exclude_cpe_product"`
+
+	// MatchArchitecture limits the rule to searches by this architecture (see architecture.Matches) empty string matches all
+	MatchArchitecture string `gorm:"column:match_architecture"`
+
+	// ExcludeArchitecture excludes searches by this architecture (see architecture.Matches), only when both are specified
+	ExcludeArchitecture string `gorm:"column:exclude_architecture"`
+
+	// ReplacementChannel is the channel of the searched OS to search, and requires an exact
+	// MatchDistroName. An empty expansion selects the channel-less rows.
+	ReplacementChannel *string `gorm:"column:replacement_channel"`
+
+	// ReplacementDistroName is the OS to search, at the searched OS version unless
+	// ReplacementDistroVersion is set, exactly as named (no OS alias applies, e.g. almalinux's own rows
+	// rather than rhel's). NULL keeps the searched OS; empty searches the rows of no OS.
+	ReplacementDistroName *string `gorm:"column:replacement_distro_name"`
+
+	// ReplacementDistroVersion is the OS version to search (e.g. "9.4"), and requires a
+	// ReplacementDistroName or an exact MatchDistroName. NULL keeps the searched OS version; an empty
+	// expansion searches the version-less rows (e.g. a rolling distro's).
+	ReplacementDistroVersion *string `gorm:"column:replacement_distro_version"`
+
+	// ReplacementDistroLabelVersion is the OS label version to search (e.g. "edge" or a codename such as
+	// "bookworm"), and requires a ReplacementDistroName or an exact MatchDistroName. NULL keeps the
+	// searched OS label unless the rule replaces the OS name or version; an empty expansion searches by
+	// the OS version alone.
+	ReplacementDistroLabelVersion *string `gorm:"column:replacement_distro_label_version"`
+
+	// ReplacementPackageName is the name to search
+	ReplacementPackageName string `gorm:"column:replacement_package_name"`
+
+	// ReplacementEcosystem is the ecosystem to search (e.g. "vendor:${ecosystem}" for a vendor's rebuilds
+	// of a package type's packages, kept apart from the upstream rows), and requires an ecosystem pattern.
+	// A distro or CPE search states no ecosystem, so the rule's search adds one. The searched name is not
+	// normalized for it, since the names a package is searched by already are.
+	ReplacementEcosystem string `gorm:"column:replacement_ecosystem"`
+
+	// ReplacementCPEVendor is the CPE vendor to search, in place of the searched CPE's. It requires a
+	// CPE vendor or product pattern, and cannot be combined with an OS or package name replacement: a
+	// CPE search has neither. An empty expansion keeps the searched vendor.
+	ReplacementCPEVendor string `gorm:"column:replacement_cpe_vendor"`
+
+	// ReplacementCPEProduct is the CPE product to search, in place of the searched CPE's, as
+	// ReplacementCPEVendor is the vendor. An empty expansion keeps the searched product.
+	ReplacementCPEProduct string `gorm:"column:replacement_cpe_product"`
+
+	// Priority ranks the records a rule's search finds against those of the package's own searches,
+	// which rank at 0, and of other rules' searches: a positive priority outranks the package's own
+	// records, a negative one ranks below them. Equal priorities rank equally.
+	Priority int `gorm:"column:priority"`
+
+	// ApplicableClientDBSchemas constrains the client DB schema versions this rule applies to
+	ApplicableClientDBSchemas string `gorm:"column:applicable_client_db_schemas"`
+}
+
+// SearchRuleAction is how a search rule alters a search it matches.
+type SearchRuleAction string
+
+const (
+	// SearchRuleAdd searches the rule's search as well as the matched search.
+	SearchRuleAdd SearchRuleAction = "add"
+
+	// SearchRuleReplace searches the rule's search instead of the matched search.
+	SearchRuleReplace SearchRuleAction = "replace"
+
+	// SearchRuleDrop does not search the matched search; the rule has no replacement.
+	SearchRuleDrop SearchRuleAction = "drop"
+)
+
+func (o *SearchRule) BeforeCreate(_ *gorm.DB) (err error) {
+	return o.Validate()
 }
 
 // CPE related search tables //////////////////////////////////////////////////////
@@ -981,6 +1110,30 @@ type CWEHandle struct {
 
 func (c CWEHandle) String() string {
 	return fmt.Sprintf("CWE(%s: %s, source=%s, type=%s)", c.CVE, c.CWE, c.Source, c.Type)
+}
+
+// SsvcHandle carries one SSVC (Stakeholder-Specific Vulnerability Categorization)
+// decision-point assessment for a CVE, one row per entry in NVD's metrics.ssvcV203 array.
+// NVD emits several entries for the same CVE and source, so a row is not unique by either.
+// Byte-identical repeats are dropped at build time; entries differing in any field, including
+// a later re-assessment from the same source, are all kept, and rows come back unordered.
+// A reader wanting the current assessment picks by Timestamp. See CWEHandle for the precedent
+// this follows.
+type SsvcHandle struct {
+	ID int64 `gorm:"primaryKey"`
+
+	Cve             string     `gorm:"column:cve;not null;index:ssvc_cve_idx,collate:NOCASE"`
+	Source          string     `gorm:"column:source"`
+	Role            string     `gorm:"column:role"`
+	Version         string     `gorm:"column:version"`
+	Timestamp       *time.Time `gorm:"column:timestamp"`
+	Exploitation    string     `gorm:"column:exploitation"`
+	Automatable     string     `gorm:"column:automatable"`
+	TechnicalImpact string     `gorm:"column:technical_impact"`
+}
+
+func (s SsvcHandle) String() string {
+	return fmt.Sprintf("SSVC(%s: source=%s, role=%s, exploitation=%s, automatable=%s, technicalImpact=%s)", s.Cve, s.Source, s.Role, s.Exploitation, s.Automatable, s.TechnicalImpact)
 }
 
 // OperatingSystemEOLHandle carries end-of-life data for an operating system.
