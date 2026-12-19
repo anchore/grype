@@ -81,8 +81,32 @@ func TestDartVersion_Compare_Nil(t *testing.T) {
 
 func TestDartVersion_Invalid(t *testing.T) {
 	for _, raw := range []string{"", "0.3", "v0.3.5", "0.3.5-", "0.3.5+", "0.3.5-alpha..1"} {
-		_, err := New(raw, DartFormat).Compare(New("0.3.5", DartFormat))
+		_, err := newDartVersion(raw)
 		require.Error(t, err, "expected %q to be rejected", raw)
-		assert.Contains(t, err.Error(), "invalid Dart version")
 	}
+}
+
+// TestDartVersion_SemverFallback verifies that versions or ranges that pub_semver rejects keep
+// the previous SemVer behavior instead of making the comparison fail and losing matches.
+func TestDartVersion_SemverFallback(t *testing.T) {
+	got, err := New("0.3", DartFormat).Compare(New("0.3.5", DartFormat))
+	require.NoError(t, err)
+	assert.Equal(t, -1, got)
+
+	got, err = New("0.3.5", DartFormat).Compare(New("0.3", DartFormat))
+	require.NoError(t, err)
+	assert.Equal(t, 1, got)
+
+	got, err = New("v0.3.5", DartFormat).Compare(New("0.3.5", DartFormat))
+	require.NoError(t, err)
+	assert.Equal(t, 0, got)
+
+	constraint, err := GetConstraint("<=0.3.5", DartFormat)
+	require.NoError(t, err)
+	satisfied, err := constraint.Satisfied(New("0.3", DartFormat))
+	require.NoError(t, err)
+	assert.True(t, satisfied)
+
+	_, err = New("not-a-version", DartFormat).Compare(New("0.3.5", DartFormat))
+	require.Error(t, err)
 }
