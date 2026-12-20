@@ -52,7 +52,7 @@ func NewLatestDocument(entries ...Archive) *LatestDocument {
 
 	// sort from most recent to the least recent
 	sort.SliceStable(validEntries, func(i, j int) bool {
-		return validEntries[i].Built.After(entries[j].Built.Time)
+		return validEntries[i].Built.After(validEntries[j].Built.Time)
 	})
 
 	return &LatestDocument{

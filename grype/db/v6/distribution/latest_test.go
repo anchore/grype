@@ -63,6 +63,36 @@ func TestNewLatestDocument(t *testing.T) {
 	})
 }
 
+func TestNewLatestDocument_FiltersBeforeSorting(t *testing.T) {
+	base := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	oldSchemaNewest := Archive{
+		Description: db.Description{
+			SchemaVersion: schemaver.New(db.ModelVersion-1, db.Revision, db.Addition),
+			Built:         db.Time{Time: base.Add(10 * time.Hour)},
+		},
+		Path: "v5.tar.zst",
+	}
+	validOlder := Archive{
+		Description: db.Description{
+			SchemaVersion: schemaver.New(db.ModelVersion, db.Revision, db.Addition),
+			Built:         db.Time{Time: base.Add(1 * time.Hour)},
+		},
+		Path: "v6-older.tar.zst",
+	}
+	validNewer := Archive{
+		Description: db.Description{
+			SchemaVersion: schemaver.New(db.ModelVersion, db.Revision, db.Addition),
+			Built:         db.Time{Time: base.Add(5 * time.Hour)},
+		},
+		Path: "v6-newer.tar.zst",
+	}
+
+	latestDoc := NewLatestDocument(oldSchemaNewest, validOlder, validNewer)
+	require.NotNil(t, latestDoc)
+	require.Equal(t, validNewer, latestDoc.Archive)
+	require.Equal(t, db.ModelVersion, latestDoc.SchemaVersion.Model)
+}
+
 func TestNewLatestFromReader(t *testing.T) {
 
 	t.Run("valid JSON", func(t *testing.T) {

@@ -3,6 +3,8 @@ package distribution
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wagoodman/go-progress"
 
+	"github.com/anchore/clio"
 	db "github.com/anchore/grype/grype/db/v6"
 	"github.com/anchore/grype/internal/schemaver"
 )
@@ -415,4 +418,30 @@ func Test_latestURL(t *testing.T) {
 			require.Equal(t, test.expected, got)
 		})
 	}
+}
+
+func Test_defaultHTTPClient_PreservesTimeoutWithUserAgent(t *testing.T) {
+	var gotUserAgent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUserAgent = r.Header.Get("User-Agent")
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	timeout := 42 * time.Second
+	id := clio.Identification{Name: "grype", Version: "1.2.3"}
+
+	httpClient, err := defaultHTTPClient(
+		afero.NewMemMapFs(),
+		"",
+		withClientTimeout(timeout),
+		withUserAgent(id),
+	)
+	require.NoError(t, err)
+	assert.Equal(t, timeout, httpClient.Timeout)
+
+	resp, err := httpClient.Get(srv.URL)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, "grype 1.2.3", gotUserAgent)
 }
