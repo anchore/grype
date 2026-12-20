@@ -77,13 +77,6 @@ func untar(fs afero.Fs, input io.Reader, dst, src string, dir bool, umask os.Fil
 	)
 
 	for {
-		if filesLimit > 0 {
-			filesCount++
-			if filesCount > filesLimit {
-				return fmt.Errorf("tar archive contains too many files: %d > %d", filesCount, filesLimit)
-			}
-		}
-
 		hdr, err := tarR.Next()
 		if err == io.EOF {
 			if !done {
@@ -104,6 +97,13 @@ func untar(fs afero.Fs, input io.Reader, dst, src string, dir bool, umask os.Fil
 		case tar.TypeXGlobalHeader, tar.TypeXHeader:
 			// don't unpack extended headers as files
 			continue
+		}
+
+		if filesLimit > 0 {
+			filesCount++
+			if filesCount > filesLimit {
+				return fmt.Errorf("tar archive contains too many files: %d > %d", filesCount, filesLimit)
+			}
 		}
 
 		path := dst

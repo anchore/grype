@@ -145,9 +145,15 @@ func mapToGetterClientOptions(monitors []*progress.Manual) []getter.ClientOption
 
 type readCloser struct {
 	progress.Reader
+	closer io.Closer
 }
 
-func (c *readCloser) Close() error { return nil }
+func (c *readCloser) Close() error {
+	if c.closer == nil {
+		return nil
+	}
+	return c.closer.Close()
+}
 
 type progressAdapter struct {
 	monitor *progress.Manual
@@ -158,6 +164,7 @@ func (a *progressAdapter) TrackProgress(_ string, currentSize, totalSize int64, 
 	a.monitor.SetTotal(totalSize)
 	return &readCloser{
 		Reader: *progress.NewProxyReader(stream, a.monitor),
+		closer: stream,
 	}
 }
 

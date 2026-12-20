@@ -5,15 +5,20 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/wagoodman/go-progress"
 
 	"github.com/anchore/clio"
 )
@@ -266,3 +271,43 @@ func getHost(t *testing.T, server *httptest.Server) string {
 }
 
 var testFileContent = []byte("This is the content of a test file!\n")
+
+type trackingReadCloser struct {
+	io.Reader
+	closed   bool
+	closeErr error
+}
+
+func (r *trackingReadCloser) Close() error {
+	r.closed = true
+	return r.closeErr
+}
+
+func TestProgressAdapter_TrackProgressClosesUnderlyingStream(t *testing.T) {
+	t.Run("closes wrapped stream", func(t *testing.T) {
+		stream := &trackingReadCloser{Reader: strings.NewReader("hello")}
+		adapter := &progressAdapter{monitor: &progress.Manual{}}
+
+		tracked := adapter.TrackProgress("db.tar.zst", 0, 5, stream)
+		data, err := io.ReadAll(tracked)
+		require.NoError(t, err)
+		assert.Equal(t, "hello", string(data))
+
+		require.NoError(t, tracked.Close())
+		assert.True(t, stream.closed)
+	})
+
+	t.Run("propagates close error", func(t *testing.T) {
+		wantErr := errors.New("close failed")
+		stream := &trackingReadCloser{
+			Reader:   strings.NewReader("hello"),
+			closeErr: wantErr,
+		}
+		adapter := &progressAdapter{monitor: &progress.Manual{}}
+
+		tracked := adapter.TrackProgress("db.tar.zst", 0, 5, stream)
+		err := tracked.Close()
+		assert.True(t, stream.closed)
+		assert.ErrorIs(t, err, wantErr)
+	})
+}
