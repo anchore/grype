@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bufio"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -106,14 +107,18 @@ func newCompressor(archivePath string, archive *os.File, compressorCommands map[
 
 // shellCompressor wraps the stdin pipe of an external compression process and ensures proper cleanup.
 type shellCompressor struct {
-	cmd  *exec.Cmd
-	pipe io.WriteCloser
+	cmd        *exec.Cmd
+	pipe       io.WriteCloser
+	stderrDone chan struct{}
 }
 
 func newShellCompressor(c string, archive io.Writer) (*shellCompressor, error) {
 	args, err := shlex.Split(c)
 	if err != nil {
 		return nil, fmt.Errorf("unable to parse command: %w", err)
+	}
+	if len(args) == 0 {
+		return nil, fmt.Errorf("empty compressor command")
 	}
 	binary := args[0]
 
@@ -144,7 +149,9 @@ func newShellCompressor(c string, archive io.Writer) (*shellCompressor, error) {
 		return nil, fmt.Errorf("unable to start process: %w", err)
 	}
 
+	stderrDone := make(chan struct{})
 	go func() {
+		defer close(stderrDone)
 		scanner := bufio.NewScanner(stderrPipe)
 		for scanner.Scan() {
 			log.Debugf("[%s] %s", binary, scanner.Text())
@@ -155,8 +162,9 @@ func newShellCompressor(c string, archive io.Writer) (*shellCompressor, error) {
 	}()
 
 	return &shellCompressor{
-		cmd:  cmd,
-		pipe: pipe,
+		cmd:        cmd,
+		pipe:       pipe,
+		stderrDone: stderrDone,
 	}, nil
 }
 
@@ -165,13 +173,19 @@ func (sc *shellCompressor) Write(p []byte) (int, error) {
 }
 
 func (sc *shellCompressor) Close() error {
+	var pipeErr error
 	if err := sc.pipe.Close(); err != nil {
-		return fmt.Errorf("unable to close compression stdin pipe: %w", err)
+		pipeErr = fmt.Errorf("unable to close compression stdin pipe: %w", err)
 	}
+	// os/exec.Cmd.StderrPipe requires all reads from stderr to complete before calling Wait.
+	if sc.stderrDone != nil {
+		<-sc.stderrDone
+	}
+	var waitErr error
 	if err := sc.cmd.Wait(); err != nil {
-		return fmt.Errorf("compression process error: %w", err)
+		waitErr = fmt.Errorf("compression process error: %w", err)
 	}
-	return nil
+	return errors.Join(pipeErr, waitErr)
 }
 
 func (w *writer) WriteEntry(entry Entry) error {
@@ -179,19 +193,20 @@ func (w *writer) WriteEntry(entry Entry) error {
 }
 
 func (w *writer) Close() error {
+	var tarErr error
 	if w.writer != nil {
 		err := w.writer.Close()
 		w.writer = nil
 		if err != nil {
-			return fmt.Errorf("unable to close tar writer: %w", err)
+			tarErr = fmt.Errorf("unable to close tar writer: %w", err)
 		}
 	}
 
+	var compErr error
 	if w.compressor != nil {
-		err := w.compressor.Close()
+		compErr = w.compressor.Close()
 		w.compressor = nil
-		return err
 	}
 
-	return nil
+	return errors.Join(tarErr, compErr)
 }

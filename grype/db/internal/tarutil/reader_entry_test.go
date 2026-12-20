@@ -238,3 +238,56 @@ func Test_autoDeleteFile(t *testing.T) {
 	_, err = os.Stat(path)
 	assert.True(t, os.IsNotExist(err))
 }
+
+func Test_readerWithSize_PartiallyReadBytesReader(t *testing.T) {
+	r := bytes.NewReader([]byte("prefix-remaining"))
+	prefix := make([]byte, len("prefix-"))
+	_, err := io.ReadFull(r, prefix)
+	require.NoError(t, err)
+
+	size, rc, err := readerWithSize(r)
+	require.NoError(t, err)
+	defer rc.Close()
+
+	assert.Equal(t, int64(len("remaining")), size)
+
+	content, err := io.ReadAll(rc)
+	require.NoError(t, err)
+	assert.Equal(t, "remaining", string(content))
+}
+
+func TestReaderEntry_PartiallyReadBytesReaderTarArchive(t *testing.T) {
+	const (
+		prefix  = "prefix-"
+		payload = "payload"
+	)
+	r := bytes.NewReader([]byte(prefix + payload))
+	_, err := r.Seek(int64(len(prefix)), io.SeekStart)
+	require.NoError(t, err)
+
+	var archive bytes.Buffer
+	tw := tar.NewWriter(&archive)
+
+	entry := ReaderEntry{
+		Reader:   r,
+		Filename: "payload.txt",
+		FileInfo: &mockFileInfo{
+			name:    "payload.txt",
+			size:    int64(len(payload)),
+			mode:    0644,
+			modTime: time.Now(),
+		},
+	}
+
+	require.NoError(t, entry.writeEntry(tw))
+	require.NoError(t, tw.Close())
+
+	tr := tar.NewReader(&archive)
+	hdr, err := tr.Next()
+	require.NoError(t, err)
+	assert.Equal(t, int64(len(payload)), hdr.Size)
+
+	got, err := io.ReadAll(tr)
+	require.NoError(t, err)
+	assert.Equal(t, payload, string(got))
+}

@@ -54,8 +54,8 @@ func (f *autoDeleteFile) Close() error {
 func readerWithSize(reader io.Reader) (int64, io.ReadCloser, error) {
 	switch r := reader.(type) {
 	case *bytes.Reader:
-		// For bytes.Reader (used by NewEntryFromBytes), get actual size
-		return r.Size(), io.NopCloser(reader), nil
+		// For bytes.Reader (used by NewEntryFromBytes), get remaining unread byte count
+		return int64(r.Len()), io.NopCloser(reader), nil
 	case interface{ Stat() (os.FileInfo, error) }:
 		// For *os.File, use Stat to get size
 		stat, err := r.Stat()
