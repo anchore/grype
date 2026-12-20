@@ -101,9 +101,18 @@ func (e *vulnerabilityExplainer) ExplainAll() error {
 	if err != nil {
 		return err
 	}
+	ids := make([]string, 0, len(findings))
+	for id := range findings {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
 	t := template.Must(template.New("explanation").Funcs(funcs).Parse(explainTemplate))
-
-	return t.Execute(e.w, findings)
+	for _, id := range ids {
+		if err := t.Execute(e.w, findings[id]); err != nil {
+			return fmt.Errorf("unable to execute template: %w", err)
+		}
+	}
+	return nil
 }
 
 func Doc(doc *models.Document, requestedIDs []string) (Findings, error) {
@@ -285,6 +294,9 @@ func groupAndSortEvidence(matches []models.Match) []*explainedPackage {
 			idsToMatchDetails[key] = e
 		} else {
 			e.Locations = append(e.Locations, newLocations...)
+			if e.DirectExplanation == "" {
+				e.DirectExplanation = directExplanation
+			}
 			if e.CPEExplanation == "" {
 				e.CPEExplanation = cpeExplanation
 			}
@@ -332,14 +344,14 @@ func explainedPackageIsLess(i, j *explainedPackage) bool {
 }
 
 func explainMatchDetail(m models.Match, index int) string {
-	if len(m.MatchDetails) <= index {
+	if index < 0 || len(m.MatchDetails) <= index {
 		return ""
 	}
 	md := m.MatchDetails[index]
 	explanation := ""
 	switch md.Type {
 	case string(match.CPEMatch):
-		explanation = formatCPEExplanation(m)
+		explanation = formatCPEExplanation(md)
 	case string(match.ExactIndirectMatch):
 		sourceName, sourceVersion := sourcePackageNameAndVersion(md)
 		explanation = fmt.Sprintf("Indirect match; this CVE is reported against %s (version %s), the %s of this %s package.", sourceName, sourceVersion, nameForUpstream(string(m.Artifact.Type)), m.Artifact.Type)
@@ -412,8 +424,8 @@ func explainLocation(match models.Match, location file.Location) explainedEviden
 	}
 }
 
-func formatCPEExplanation(m models.Match) string {
-	searchedBy := m.MatchDetails[0].SearchedBy
+func formatCPEExplanation(md models.MatchDetails) string {
+	searchedBy := md.SearchedBy
 	if mapResult, ok := searchedBy.(map[string]any); ok {
 		if cpes, ok := mapResult["cpes"]; ok {
 			if cpeSlice, ok := cpes.([]any); ok {
