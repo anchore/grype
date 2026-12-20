@@ -421,27 +421,50 @@ func Test_latestURL(t *testing.T) {
 }
 
 func Test_defaultHTTPClient_PreservesTimeoutWithUserAgent(t *testing.T) {
-	var gotUserAgent string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotUserAgent = r.Header.Get("User-Agent")
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(srv.Close)
-
 	timeout := 42 * time.Second
 	id := clio.Identification{Name: "grype", Version: "1.2.3"}
 
-	httpClient, err := defaultHTTPClient(
-		afero.NewMemMapFs(),
-		"",
-		withClientTimeout(timeout),
-		withUserAgent(id),
-	)
-	require.NoError(t, err)
-	assert.Equal(t, timeout, httpClient.Timeout)
+	tests := []struct {
+		name           string
+		postProcessors []func(*http.Client)
+	}{
+		{
+			name: "timeout before user-agent",
+			postProcessors: []func(*http.Client){
+				withClientTimeout(timeout),
+				withUserAgent(id),
+			},
+		},
+		{
+			name: "user-agent before timeout",
+			postProcessors: []func(*http.Client){
+				withUserAgent(id),
+				withClientTimeout(timeout),
+			},
+		},
+	}
 
-	resp, err := httpClient.Get(srv.URL)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-	assert.Equal(t, "grype 1.2.3", gotUserAgent)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotUserAgent string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotUserAgent = r.Header.Get("User-Agent")
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(srv.Close)
+
+			httpClient, err := defaultHTTPClient(
+				afero.NewMemMapFs(),
+				"",
+				tt.postProcessors...,
+			)
+			require.NoError(t, err)
+			assert.Equal(t, timeout, httpClient.Timeout)
+
+			resp, err := httpClient.Get(srv.URL)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			assert.Equal(t, "grype 1.2.3", gotUserAgent)
+		})
+	}
 }

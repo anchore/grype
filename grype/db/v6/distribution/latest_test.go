@@ -65,32 +65,53 @@ func TestNewLatestDocument(t *testing.T) {
 
 func TestNewLatestDocument_FiltersBeforeSorting(t *testing.T) {
 	base := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-	oldSchemaNewest := Archive{
-		Description: db.Description{
-			SchemaVersion: schemaver.New(db.ModelVersion-1, db.Revision, db.Addition),
-			Built:         db.Time{Time: base.Add(10 * time.Hour)},
-		},
-		Path: "v5.tar.zst",
-	}
-	validOlder := Archive{
-		Description: db.Description{
-			SchemaVersion: schemaver.New(db.ModelVersion, db.Revision, db.Addition),
-			Built:         db.Time{Time: base.Add(1 * time.Hour)},
-		},
-		Path: "v6-older.tar.zst",
-	}
-	validNewer := Archive{
-		Description: db.Description{
-			SchemaVersion: schemaver.New(db.ModelVersion, db.Revision, db.Addition),
-			Built:         db.Time{Time: base.Add(5 * time.Hour)},
-		},
-		Path: "v6-newer.tar.zst",
+	makeArchive := func(model int, offset time.Duration, path string) Archive {
+		return Archive{
+			Description: db.Description{
+				SchemaVersion: schemaver.New(model, db.Revision, db.Addition),
+				Built:         db.Time{Time: base.Add(offset)},
+			},
+			Path: path,
+		}
 	}
 
-	latestDoc := NewLatestDocument(oldSchemaNewest, validOlder, validNewer)
-	require.NotNil(t, latestDoc)
-	require.Equal(t, validNewer, latestDoc.Archive)
-	require.Equal(t, db.ModelVersion, latestDoc.SchemaVersion.Model)
+	oldSchemaNewest := makeArchive(db.ModelVersion-1, 10*time.Hour, "v5-newest.tar.zst")
+	oldSchemaOldest := makeArchive(db.ModelVersion-1, 0, "v5-oldest.tar.zst")
+	oldSchemaFuture := makeArchive(db.ModelVersion-1, 20*time.Hour, "v5-future.tar.zst")
+	validOlder := makeArchive(db.ModelVersion, 1*time.Hour, "v6-older.tar.zst")
+	validMiddle := makeArchive(db.ModelVersion, 3*time.Hour, "v6-middle.tar.zst")
+	validNewer := makeArchive(db.ModelVersion, 5*time.Hour, "v6-newer.tar.zst")
+
+	tests := []struct {
+		name    string
+		entries []Archive
+		want    Archive
+	}{
+		{
+			name:    "newer wrong-schema entry before unsorted valid entries",
+			entries: []Archive{oldSchemaNewest, validOlder, validNewer},
+			want:    validNewer,
+		},
+		{
+			name:    "older wrong-schema entry before already-sorted valid entries",
+			entries: []Archive{oldSchemaOldest, validNewer, validOlder},
+			want:    validNewer,
+		},
+		{
+			name:    "interleaved wrong-schema entries across multiple valid entries",
+			entries: []Archive{oldSchemaNewest, validOlder, oldSchemaFuture, validNewer, validMiddle},
+			want:    validNewer,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			latestDoc := NewLatestDocument(tt.entries...)
+			require.NotNil(t, latestDoc)
+			require.Equal(t, tt.want, latestDoc.Archive)
+			require.Equal(t, db.ModelVersion, latestDoc.SchemaVersion.Model)
+		})
+	}
 }
 
 func TestNewLatestFromReader(t *testing.T) {
