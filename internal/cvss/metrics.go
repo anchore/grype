@@ -66,7 +66,7 @@ func ParseMetricsFromVector(vector string) (*vulnerability.CvssMetrics, error) {
 
 func SeverityFromBaseScore(bs float64) vulnerability.Severity {
 	switch {
-	case bs >= 10.0:
+	case bs > 10.0:
 		return vulnerability.UnknownSeverity
 	case bs >= 9.0:
 		return vulnerability.CriticalSeverity

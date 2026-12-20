@@ -1,6 +1,7 @@
 package cvss
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -117,13 +118,18 @@ func TestSeverityFromBaseScore(t *testing.T) {
 		expected vulnerability.Severity
 	}{
 		{
-			name:     "unknown severity (exactly 10.0)",
+			name:     "critical severity (upper bound 10.0)",
 			score:    10.0,
-			expected: vulnerability.UnknownSeverity,
+			expected: vulnerability.CriticalSeverity,
 		},
 		{
 			name:     "unknown severity (greater than 10.0)",
 			score:    10.1,
+			expected: vulnerability.UnknownSeverity,
+		},
+		{
+			name:     "unknown severity (NaN)",
+			score:    math.NaN(),
 			expected: vulnerability.UnknownSeverity,
 		},
 		{
@@ -188,6 +194,14 @@ func TestSeverityFromBaseScore(t *testing.T) {
 			assert.Equal(t, tt.expected, SeverityFromBaseScore(tt.score))
 		})
 	}
+}
+
+func TestSeverityFromBaseScore_MaxCVSSVector(t *testing.T) {
+	metrics, err := ParseMetricsFromVector("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H")
+	require.NoError(t, err)
+	require.NotNil(t, metrics)
+	assert.Equal(t, 10.0, metrics.BaseScore)
+	assert.Equal(t, vulnerability.CriticalSeverity, SeverityFromBaseScore(metrics.BaseScore))
 }
 
 func ptr(f float64) *float64 {
