@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.4.0",
+  "id": "GHSA-2464-fhr4-w9xw",
+  "modified": "2026-10-22T17:15:35.418468Z",
+  "published": "2026-10-22T00:00:00Z",
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "Seal:npm",
+        "name": "next"
+      },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "16.0.6-sp0"
+            },
+            {
+              "fixed": "16.0.6-sp999"
+            }
+          ],
+          "database_specific": {
+            "anchore": {
+              "fixes": [
+                {
+                  "version": "16.0.6-sp999",
+                  "date": "2026-12-20",
+                  "kind": "first-observed"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "package": {
+        "ecosystem": "Seal:npm",
+        "name": "@seal-security/next"
+      },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "16.0.6-sp1"
+            },
+            {
+              "fixed": "16.0.6-sp999"
+            }
+          ],
+          "database_specific": {
+            "anchore": {
+              "fixes": [
+                {
+                  "version": "16.0.6-sp999",
+                  "date": "2026-12-20",
+                  "kind": "first-observed"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

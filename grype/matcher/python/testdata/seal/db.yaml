@@ -1,0 +1,12 @@
+auto-generate: true
+extractions:
+    github:
+        # requests < 2.32.4 (CVE-2024-47081): reports every sealed build of
+        # requests 2.31.0 vulnerable, as 2.31.0+spN sorts below 2.32.4.
+        - github:python/ghsa-9hjg-9r4m-mvj7
+    seal:
+        # Seal's records of requests 2.31.0 (and seal-requests): CVE-2024-47081
+        # is fixed in 2.31.0+sp2, CVE-2026-25645 in 2.31.0+sp5. The search
+        # rules search a sealed requests by these in place of the GHSA.
+        - cve-2024-47081
+        - cve-2026-25645

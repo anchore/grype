@@ -1,0 +1,13 @@
+auto-generate: true
+extractions:
+    github:
+        # jquery >= 1.12.0 < 3.5.0 (CVE-2020-11022): reports every sealed
+        # build of jquery 1.12.4 vulnerable, as 1.12.4-spN sorts below 3.5.0.
+        - github:npm/ghsa-gxr4-xjj5-5px2
+    seal:
+        # Seal's records of jquery 1.12.4 (and @seal-security/jquery):
+        # CVE-2020-11022 is fixed in 1.12.4-sp2p2, CVE-2016-10707 in
+        # 1.12.4-sp3p3. A fix is stored as an unaffected record of the sealed
+        # builds from it on, which denies the GHSA.
+        - cve-2020-11022
+        - cve-2016-10707

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anchore/grype/grype/db/internal/provider/unmarshal"
@@ -92,6 +93,7 @@ func stringRef(s string) *string {
 type transformCase struct {
 	name        string
 	fixturePath string
+	provider    string // the provider of the record; "osv" when empty
 	want        []transformers.RelatedEntries
 }
 
@@ -106,9 +108,13 @@ func runTransformCases(t *testing.T, tests []transformCase) {
 		t.Run(test.name, func(tt *testing.T) {
 			tt.Parallel()
 			vulns := loadFixture(tt, test.fixturePath)
+			state := inputProviderState()
+			if test.provider != "" {
+				state.Provider = test.provider
+			}
 			var actual []transformers.RelatedEntries
 			for _, vuln := range vulns {
-				entries, err := Transform(vuln, inputProviderState())
+				entries, err := Transform(vuln, state)
 				require.NoError(tt, err)
 				for _, entry := range entries {
 					e, ok := entry.Data.(transformers.RelatedEntries)
@@ -342,4 +348,26 @@ func Test_getSeverities(t *testing.T) {
 
 func osvVulnWithSeverities(severities ...osvmodel.Severity) unmarshal.OSVVulnerability {
 	return unmarshal.OSVVulnerability{Severity: severities}
+}
+
+// Test_normalizeConstraint: a range of several bounds is joined by spaces (see eventsToRanges), which the
+// constraint parsers of language formats reject, so those are stored comma-separated.
+func Test_normalizeConstraint(t *testing.T) {
+	tests := []struct {
+		rangeType  string
+		constraint string
+		want       string
+	}{
+		{"semver", ">= 1.0.0 < 1.2.0", ">=1.0.0,<1.2.0"},
+		{"go", ">= 0.26.0-sp0 < 0.26.0-sp2", ">=0.26.0-sp0,<0.26.0-sp2"},
+		{"python", ">= 2.8+sp0 < 2.8+sp999", ">=2.8+sp0,<2.8+sp999"},
+		{"maven", ">= 1.1+sp0 < 1.1+sp2p2", ">=1.1+sp0,<1.1+sp2p2"},
+		{"gem", ">= 2.0.7.0.1.sp0 < 2.0.7.0.1.sp2", ">=2.0.7.0.1.sp0,<2.0.7.0.1.sp2"},
+		{"apk", ">= 2.4.63-r1 < 2.4.63-r9", ">= 2.4.63-r1 < 2.4.63-r9"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.rangeType, func(t *testing.T) {
+			assert.Equal(t, tt.want, normalizeConstraint(tt.constraint, tt.rangeType))
+		})
+	}
 }
