@@ -160,8 +160,12 @@ func buildSemVer(majorVersion, minorVersion, patchVersion, preRelease, build str
 }
 
 func trim0sFromLeft(v string) string {
-	if v == "0" {
-		return v
+	if v == "" {
+		return ""
 	}
-	return strings.TrimLeft(v, "0")
+	trimmed := strings.TrimLeft(v, "0")
+	if trimmed == "" {
+		return "0"
+	}
+	return trimmed
 }
