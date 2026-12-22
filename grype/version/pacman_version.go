@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
-	"unicode"
 )
 
 var _ Comparator = (*pacmanVersion)(nil)
@@ -21,13 +20,11 @@ func newPacmanVersion(raw string) (pacmanVersion, error) {
 		return pacmanVersion{}, err
 	}
 
-	fields := strings.SplitN(remainingVersion, "-", 2)
-	version := fields[0]
-
+	// like pacman, the release starts after the last '-'
+	version := remainingVersion
 	var release string
-	if len(fields) > 1 {
-		// there is a release
-		release = fields[1]
+	if i := strings.LastIndex(remainingVersion, "-"); i >= 0 {
+		version, release = remainingVersion[:i], remainingVersion[i+1:]
 	}
 
 	return pacmanVersion{
@@ -71,6 +68,11 @@ func (v pacmanVersion) compare(v2 pacmanVersion) int {
 		return ret
 	}
 
+	// like pacman, compare the release only when both versions have one: 1.5 == 1.5-1
+	if v.release == "" || v2.release == "" {
+		return 0
+	}
+
 	return comparePacmanVersions(v.release, v2.release)
 }
 
@@ -87,102 +89,113 @@ func (v pacmanVersion) String() string {
 	return version
 }
 
-// comparePacmanVersions compares two version or release strings without the epoch.
-// Pacman version comparison is similar to RPM, comparing alphanumeric segments.
-// Source: https://wiki.archlinux.org/title/Pacman/Tips_and_tricks#Version_comparison
-// The scheme is based on RPM's algorithm.
+// comparePacmanVersions compares two version or release strings without the epoch,
+// following rpmvercmp() in pacman's lib/libalpm/version.c.
+// See https://gitlab.archlinux.org/pacman/pacman/-/blob/master/lib/libalpm/version.c
 //
-// Note: dupl lint is suppressed because although pacman's vercmp is based on rpm's vercmp,
-// they are not identical and may diverge in the future. We intentionally keep them decoupled.
-//
-//nolint:funlen,gocognit,dupl
+// It is derived from RPM's algorithm but differs from it, so it is kept apart from rpm_version.go:
+//   - only ASCII letters and digits form segments; every other character, '~' included, is a separator
+//   - when one version has more segments, a remaining alpha segment makes it older and a
+//     remaining numeric segment makes it newer, so 1.0rc1 < 1.0 < 1.0.1 and 1 < 1.0
+//   - when separators differ in length before a segment, the longer separator wins
 func comparePacmanVersions(a, b string) int {
-	// shortcut for equality
 	if a == b {
 		return 0
 	}
 
-	// get alpha/numeric segments
-	segsa := alphanumPattern.FindAllString(a, -1)
-	segsb := alphanumPattern.FindAllString(b, -1)
-	maxSegs := max(len(segsa), len(segsb))
-	minSegs := min(len(segsa), len(segsb))
-
-	// compare each segment
-	for i := range minSegs {
-		a := segsa[i]
-		b := segsb[i]
-
-		// compare tildes
-		if []rune(a)[0] == '~' || []rune(b)[0] == '~' {
-			if []rune(a)[0] != '~' {
-				return 1
-			}
-			if []rune(b)[0] != '~' {
-				return -1
-			}
+	one, two := 0, 0
+	for one < len(a) && two < len(b) {
+		sep1, sep2 := one, two
+		for one < len(a) && !isASCIIAlnum(a[one]) {
+			one++
+		}
+		for two < len(b) && !isASCIIAlnum(b[two]) {
+			two++
 		}
 
-		if unicode.IsNumber([]rune(a)[0]) {
-			// numbers are always greater than alphas
-			if !unicode.IsNumber([]rune(b)[0]) {
-				// a is numeric, b is alpha
-				return 1
-			}
-
-			// trim leading zeros
-			a = strings.TrimLeft(a, "0")
-			b = strings.TrimLeft(b, "0")
-
-			// longest string wins without further comparison
-			if len(a) > len(b) {
-				return 1
-			} else if len(b) > len(a) {
-				return -1
-			}
-		} else if unicode.IsNumber([]rune(b)[0]) {
-			// a is alpha, b is numeric
-			return -1
+		// if we ran to the end of either, we are finished with the loop
+		if one == len(a) || two == len(b) {
+			break
 		}
 
-		// string compare
-		if a < b {
-			return -1
-		} else if a > b {
+		// if the separator lengths were different, we are also finished
+		if one-sep1 != two-sep2 {
+			if one-sep1 < two-sep2 {
+				return -1
+			}
 			return 1
 		}
+
+		// grab the first completely alpha or completely numeric segment
+		isNum := isASCIIDigit(a[one])
+		end1, end2 := one, two
+		if isNum {
+			for end1 < len(a) && isASCIIDigit(a[end1]) {
+				end1++
+			}
+			for end2 < len(b) && isASCIIDigit(b[end2]) {
+				end2++
+			}
+		} else {
+			for end1 < len(a) && isASCIIAlpha(a[end1]) {
+				end1++
+			}
+			for end2 < len(b) && isASCIIAlpha(b[end2]) {
+				end2++
+			}
+		}
+
+		// the segments are of different types: numeric segments are always newer than alpha segments
+		if end2 == two {
+			if isNum {
+				return 1
+			}
+			return -1
+		}
+
+		seg1, seg2 := a[one:end1], b[two:end2]
+		if isNum {
+			seg1 = strings.TrimLeft(seg1, "0")
+			seg2 = strings.TrimLeft(seg2, "0")
+			// the longer number wins without further comparison
+			if len(seg1) != len(seg2) {
+				if len(seg1) > len(seg2) {
+					return 1
+				}
+				return -1
+			}
+		}
+
+		if c := strings.Compare(seg1, seg2); c != 0 {
+			return c
+		}
+
+		one, two = end1, end2
 	}
 
-	// segments were all the same but separators must have been different
-	if len(segsa) == len(segsb) {
+	// all segments compared equal, only the separators were different
+	if one == len(a) && two == len(b) {
 		return 0
 	}
 
-	// If there is a tilde in a segment past the min number of segments, find it.
-	if len(segsa) > minSegs && []rune(segsa[minSegs])[0] == '~' {
+	// a remaining alpha segment never beats an empty string:
+	//   - if a is empty and b does not continue with a letter, b is newer
+	//   - if a continues with a letter, b is newer
+	//   - otherwise a is newer
+	if (one == len(a) && !isASCIIAlpha(b[two])) || (one < len(a) && isASCIIAlpha(a[one])) {
 		return -1
-	} else if len(segsb) > minSegs && []rune(segsb[minSegs])[0] == '~' {
-		return 1
 	}
-	// are the remaining segments 0s?
-	segaAll0s := true
-	segbAll0s := true
-	for i := minSegs; i < maxSegs; i++ {
-		if i < len(segsa) && segsa[i] != "0" {
-			segaAll0s = false
-		}
-		if i < len(segsb) && segsb[i] != "0" {
-			segbAll0s = false
-		}
-	}
+	return 1
+}
 
-	if segaAll0s && segbAll0s {
-		return 0
-	}
+func isASCIIDigit(c byte) bool {
+	return c >= '0' && c <= '9'
+}
 
-	// whoever has the most segments wins
-	if len(segsa) > len(segsb) {
-		return 1
-	}
-	return -1
+func isASCIIAlpha(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isASCIIAlnum(c byte) bool {
+	return isASCIIDigit(c) || isASCIIAlpha(c)
 }
