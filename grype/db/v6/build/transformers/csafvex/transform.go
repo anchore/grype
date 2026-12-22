@@ -14,6 +14,7 @@ import (
 	"github.com/anchore/grype/grype/db/v6/name"
 	"github.com/anchore/grype/grype/internal/architecture"
 	"github.com/anchore/grype/grype/version"
+	"github.com/anchore/grype/grype/vulnerability"
 	"github.com/anchore/grype/internal/log"
 	"github.com/anchore/packageurl-go"
 	syftPkg "github.com/anchore/syft/syft/pkg"
@@ -599,8 +600,51 @@ func getReferences(vuln *unmarshal.CSAFVulnerability, advisory *unmarshal.CSAFVE
 	return transformers.DeduplicateReferences(refs)
 }
 
+// vendorSeverity returns the vendor's own rating for the vulnerability, taken from the CSAF threats
+// with category "impact", as a grype severity string ("" when there is none). The impact threats are
+// used rather than the document's aggregate_severity because they are scoped to products: the
+// aggregate covers every product in the original document, including ones the provider has dropped.
+// A db vulnerability has a single severity, so when products are rated differently the highest wins.
+func vendorSeverity(vuln *unmarshal.CSAFVulnerability) string {
+	highest := vulnerability.UnknownSeverity
+	for _, threat := range vuln.Threats {
+		if threat.Category != "impact" {
+			continue
+		}
+		if sev := parseImpact(threat.Details); sev > highest {
+			highest = sev
+		}
+	}
+	if highest == vulnerability.UnknownSeverity {
+		return ""
+	}
+	return strings.ToLower(highest.String())
+}
+
+// parseImpact maps Red Hat's four-point scale (https://access.redhat.com/security/updates/classification)
+// onto grype severities, the same way the vunnel rhel provider does.
+func parseImpact(impact string) vulnerability.Severity {
+	switch impact = strings.ToLower(strings.TrimSpace(impact)); impact {
+	case "moderate":
+		return vulnerability.MediumSeverity
+	case "important":
+		return vulnerability.HighSeverity
+	default:
+		return vulnerability.ParseSeverity(impact)
+	}
+}
+
 func getSeverities(vuln *unmarshal.CSAFVulnerability) []db.Severity {
 	var severities []db.Severity
+
+	// the vendor's rating ranks first, ahead of CVSS, matching the os transformer
+	if sev := vendorSeverity(vuln); sev != "" {
+		severities = append(severities, db.Severity{
+			Scheme: db.SeveritySchemeCHMLN,
+			Value:  sev,
+			Rank:   1,
+		})
+	}
 
 	for _, score := range vuln.Scores {
 		if score.CVSSV3 != nil {
@@ -610,6 +654,7 @@ func getSeverities(vuln *unmarshal.CSAFVulnerability) []db.Severity {
 					Vector:  score.CVSSV3.VectorString,
 					Version: score.CVSSV3.Version,
 				},
+				Rank: 2,
 			})
 		}
 		if score.CVSSV2 != nil {
@@ -619,6 +664,7 @@ func getSeverities(vuln *unmarshal.CSAFVulnerability) []db.Severity {
 					Vector:  score.CVSSV2.VectorString,
 					Version: score.CVSSV2.Version,
 				},
+				Rank: 2,
 			})
 		}
 	}
