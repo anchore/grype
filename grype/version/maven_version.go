@@ -12,6 +12,9 @@ var _ Comparator = (*mavenVersion)(nil)
 // javaRuntimeQualifierPattern matches .jreNN or .jdkNN suffixes (case-insensitive) at the end of version strings
 var javaRuntimeQualifierPattern = regexp.MustCompile(`(?i)\.(jre|jdk)\d+$`)
 
+// mavenDotQualifierPattern matches a dot immediately before a qualifier (letter)
+var mavenDotQualifierPattern = regexp.MustCompile(`\.([a-zA-Z])`)
+
 type mavenVersion struct {
 	raw string
 	obj mvnv.Version
@@ -38,11 +41,20 @@ func stripJavaRuntimeQualifier(version string) string {
 	return javaRuntimeQualifierPattern.ReplaceAllString(version, "")
 }
 
+// normalizeMavenDotQualifier rewrites a dot before a qualifier to a hyphen,
+// e.g. "2.0.0.RC1" -> "2.0.0-RC1". Maven's version order specification treats
+// ".qualifier" and "-qualifier" as equivalent, but go-mvn-version only starts
+// a new sublist at "-", so without this the trailing zeros before a
+// dot-qualifier are not trimmed and e.g. 2.0.0.RC1 sorts newer than 2.0.0-RC2.
+func normalizeMavenDotQualifier(version string) string {
+	return mavenDotQualifierPattern.ReplaceAllString(version, "-$1")
+}
+
 func newMavenVersion(raw string) (mavenVersion, error) {
 	// strip Java runtime qualifiers (e.g., .jre11, .jdk17) before parsing to ensure
 	// versions like "12.10.2" and "12.10.2.jre11" are treated as equivalent for comparison.
 	// The original raw version is preserved for display purposes.
-	normalized := stripJavaRuntimeQualifier(raw)
+	normalized := normalizeMavenDotQualifier(stripJavaRuntimeQualifier(raw))
 
 	ver, err := mvnv.NewVersion(normalized)
 	if err != nil {
