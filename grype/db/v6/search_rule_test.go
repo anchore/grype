@@ -743,6 +743,52 @@ func TestVulnerabilityProvider_SearchRewrites_KnownRootIORules(t *testing.T) { /
 	runRewrites(t, tests, KnownSearchRules()...)
 }
 
+// Debian files kernel records under linux, which no name of a signed kernel image leads to.
+func TestVulnerabilityProvider_SearchRewrites_KnownDebianKernelRule(t *testing.T) {
+	debian := *distro.New(distro.Debian, "12", "")
+	ubuntu := *distro.New(distro.Ubuntu, "22.04", "")
+	deb := syftPkg.DebPkg
+
+	const (
+		dbn = "debian@12+"
+		ubu = "ubuntu@22.04+"
+	)
+
+	tests := []rewriteCase{
+		{
+			name:   "signed image also searches linux",
+			search: nameSearch(searchOf("linux-image-6.1.0-10-amd64", "6.1.38-1", debian, deb)),
+			want:   []searched{base(dbn, "linux-image-6.1.0-10-amd64"), ruled(dbn, "linux", 0)},
+		},
+		{
+			name:   "signed image metapackage also searches linux",
+			search: nameSearch(searchOf("linux-image-amd64", "6.1.38-1", debian, deb)),
+			want:   []searched{base(dbn, "linux-image-amd64"), ruled(dbn, "linux", 0)},
+		},
+		{
+			name:   "unsigned image, whose source is linux",
+			search: nameSearch(searchOf("linux-image-6.1.0-10-amd64-unsigned", "6.1.38-1", debian, deb)),
+			want:   []searched{base(dbn, "linux-image-6.1.0-10-amd64-unsigned")},
+		},
+		{
+			name:   "debug symbols, whose source is linux",
+			search: nameSearch(searchOf("linux-image-6.1.0-10-amd64-dbg", "6.1.38-1", debian, deb)),
+			want:   []searched{base(dbn, "linux-image-6.1.0-10-amd64-dbg")},
+		},
+		{
+			name:   "signed source, whose version is not that of linux",
+			search: nameSearch(searchOf("linux-signed-amd64", "6.1.38+1", debian, deb)),
+			want:   []searched{base(dbn, "linux-signed-amd64")},
+		},
+		{
+			name:   "ubuntu image",
+			search: nameSearch(searchOf("linux-image-5.15.0-100-generic", "5.15.0-100.110", ubuntu, deb)),
+			want:   []searched{base(ubu, "linux-image-5.15.0-100-generic")},
+		},
+	}
+	runRewrites(t, tests, KnownSearchRules()...)
+}
+
 // One case per replacement a rule can make, each reached by the searched package alone.
 func TestVulnerabilityProvider_SearchRewrites_NamedOSIsExact(t *testing.T) {
 	alma := *distro.New(distro.AlmaLinux, "9", "")

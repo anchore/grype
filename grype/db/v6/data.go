@@ -266,6 +266,12 @@ func KnownSearchRules() []SearchRule {
 		{Action: SearchRuleReplace, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortDebianDistro,
 			MatchEcosystem: debEcosystem, MatchPackageVersion: rapidfortDpkgRebuildMarker, ReplacementChannel: new("rf"), Priority: highestPriority},
 
+		// Debian installs the signed builds of its kernel images, whose source is linux-signed-<arch>, but files
+		// kernel records under linux alone. The rule matches the image rather than that source, as only the image
+		// has the version of linux: 6.1.38-1 is built from linux-signed-amd64 6.1.38+1, which sorts after 6.1.38-2.
+		{Action: SearchRuleAdd, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: "debian", MatchEcosystem: debEcosystem,
+			MatchPackageName: `linux-image-.*`, ExcludePackageName: `.*-(?:unsigned|dbg)`, ReplacementPackageName: "linux"},
+
 		// rapidfort-alpine data is complete, so its packages are not searched by CPE
 		{Action: SearchRuleDrop, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortAlpineDistro,
 			MatchDistroVersion: publishedReleases(rapidfortAlpineReleases), MatchEcosystem: apkEcosystem, MatchCPEProduct: `.*`},
