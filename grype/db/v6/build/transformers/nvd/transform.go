@@ -19,9 +19,17 @@ import (
 	"github.com/anchore/grype/grype/version"
 	"github.com/anchore/grype/internal/log"
 	"github.com/anchore/syft/syft/cpe"
+	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
 var cwePattern = regexp.MustCompile(`^CWE-\d+$`)
+
+// mavenGroupIDPattern matches dot-separated maven group IDs, e.g. org.springframework.security. Undotted group IDs (such as
+// "junit") are valid too, but can't be told apart from ordinary CPE vendors, so they are intentionally not matched.
+var mavenGroupIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$`)
+
+// mavenArtifactIDPattern matches maven artifact IDs, excluding the CPE wildcard (*) and N/A (-) values.
+var mavenArtifactIDPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 
 type Config struct {
 	CPEParts            *strset.Set
@@ -322,16 +330,26 @@ func affectedApplicationPackage(cfg Config, vulnerability unmarshal.NVDVulnerabi
 	} else {
 		// We currently only attempt to create AffectedPackageHandle entries when there are no Platform CPEs.  We may choose to handle
 		// this case in future, but it adds complexity and is not necessary for any of the currently curated mappings
-		if packageSpecs, ok := db.CPEPackageSpecifierLookup[cpe.String()]; ok {
-			for _, packageSpec := range packageSpecs {
-				packageHandles = append(packageHandles, db.AffectedPackageHandle{
-					Package: &db.Package{Name: packageSpec.Name, Ecosystem: packageSpec.Ecosystem, CPEs: []db.Cpe{*cpe}},
-					BlobValue: &db.PackageBlob{
-						CVEs:   []string{vulnerability.ID},
-						Ranges: getRanges(cfg, p.VulnerableCPE, p.Ranges.toSlice(), vulnerability.ID, &packageSpec),
-					},
-				})
-			}
+		mavenSpec := mavenPackageSpecifier(p.VulnerableCPE)
+
+		packageSpecs := db.CPEPackageSpecifierLookup[cpe.String()]
+		if len(packageSpecs) == 0 && mavenSpec != nil {
+			packageSpecs = []db.PackageSpecifier{*mavenSpec}
+		}
+
+		for _, packageSpec := range packageSpecs {
+			packageHandles = append(packageHandles, db.AffectedPackageHandle{
+				Package: &db.Package{Name: packageSpec.Name, Ecosystem: packageSpec.Ecosystem, CPEs: []db.Cpe{*cpe}},
+				BlobValue: &db.PackageBlob{
+					CVEs:   []string{vulnerability.ID},
+					Ranges: getRanges(cfg, p.VulnerableCPE, p.Ranges.toSlice(), vulnerability.ID, &packageSpec),
+				},
+			})
+		}
+
+		if mavenSpec != nil {
+			// the CPE is really a maven coordinate, so the package entries fully replace the CPE entry
+			return nil, packageHandles
 		}
 	}
 
@@ -345,6 +363,21 @@ func affectedApplicationPackage(cfg Config, vulnerability unmarshal.NVDVulnerabi
 	})
 
 	return cpeHandles, packageHandles
+}
+
+// mavenPackageSpecifier returns the java package for CPEs which express a maven coordinate, that is: the target software is
+// maven, the vendor is a group ID and the product is an artifact ID. Returns nil for all other CPEs.
+func mavenPackageSpecifier(c cpe.Attributes) *db.PackageSpecifier {
+	if c.Part != "a" || !strings.EqualFold(c.TargetSW, "maven") {
+		return nil
+	}
+	if !mavenGroupIDPattern.MatchString(c.Vendor) || !mavenArtifactIDPattern.MatchString(c.Product) {
+		return nil
+	}
+	return &db.PackageSpecifier{
+		Name:      c.Vendor + ":" + c.Product,
+		Ecosystem: string(syftPkg.JavaPkg),
+	}
 }
 
 func getRanges(cfg Config, c cpe.Attributes, ras []affectedCPERange, vulnID string, packageSpec *db.PackageSpecifier) []db.Range {
