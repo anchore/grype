@@ -282,6 +282,18 @@ func Test_fuzzyVersionComparison_RemainingLengthTieBreak(t *testing.T) {
 			v2:   "1.0001",
 			want: 1,
 		},
+		{
+			name: "trailing dot is ignored",
+			v1:   "1.1.",
+			v2:   "1.1",
+			want: 0,
+		},
+		{
+			name: "trailing hyphen is ignored",
+			v1:   "1.1-",
+			v2:   "1.1",
+			want: 0,
+		},
 	}
 
 	for _, tt := range tests {
