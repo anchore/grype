@@ -9,7 +9,14 @@
       "type": "string"
     },
     "id": {
-      "$ref": "#/$defs/prefix"
+      "allOf": [
+        {
+          "$ref": "#/$defs/prefix"
+        },
+        {
+          "$ref": "#/$defs/idFormat"
+        }
+      ]
     },
     "modified": {
       "$ref": "#/$defs/timestamp"
@@ -26,19 +33,19 @@
         "null"
       ],
       "items": {
-        "type": "string"
+        "$ref": "#/$defs/idFormat"
       }
     },
     "related": {
       "type": "array",
       "items": {
-        "type": "string"
+        "$ref": "#/$defs/idFormat"
       }
     },
     "upstream": {
       "type": "array",
       "items": {
-        "type": "string"
+        "$ref": "#/$defs/idFormat"
       }
     },
     "summary": {
@@ -422,6 +429,8 @@
         "Homebrew",
         "Julia",
         "Kubernetes",
+        "Liberica JDK",
+        "Liberica NIK",
         "Linux",
         "Mageia",
         "Maven",
@@ -436,6 +445,7 @@
         "Photon OS",
         "Pub",
         "PyPI",
+        "Raspberry Pi OS",
         "Red Hat",
         "Red Hat Lightwell",
         "Rocky Linux",
@@ -459,13 +469,19 @@
       "type": "string",
       "title": "Currently supported ecosystems",
       "description": "These ecosystems are also documented at https://ossf.github.io/osv-schema/#affectedpackage-field",
-      "pattern": "^(AlmaLinux|Alpaquita|Alpine|Android|Azure Linux|BellSoft Hardened Containers|Bioconductor|Bitnami|Chainguard|CleanStart|ConanCenter|CRAN|crates\\.io|Debian|Docker Hardened Images|Echo|FreeBSD|GHC|GitHub Actions|Go|Hackage|Hex|Homebrew|Julia|Kubernetes|Linux|Mageia|Maven|MinimOS|npm|NuGet|opam|openEuler|openSUSE|OSS-Fuzz|Packagist|Photon OS|Pub|PyPI|Red Hat|Red Hat Lightwell|Rocky Linux|Root|RubyGems|SUSE|SwiftURL|TuxCare|Ubuntu|vcpkg|VSCode|Wolfi|WordPress|GIT)(:.+)?$"
+      "pattern": "^(AlmaLinux|Alpaquita|Alpine|Android|Azure Linux|BellSoft Hardened Containers|Bioconductor|Bitnami|Chainguard|CleanStart|ConanCenter|CRAN|crates\\.io|Debian|Docker Hardened Images|Echo|FreeBSD|GHC|GitHub Actions|Go|Hackage|Hex|Homebrew|Julia|Kubernetes|Liberica JDK|Liberica NIK|Linux|Mageia|Maven|MinimOS|npm|NuGet|opam|openEuler|openSUSE|OSS-Fuzz|Packagist|Photon OS|Pub|PyPI|Raspberry Pi OS|Red Hat|Red Hat Lightwell|Rocky Linux|Root|RubyGems|SUSE|SwiftURL|TuxCare|Ubuntu|vcpkg|VSCode|Wolfi|WordPress|GIT)(:.+)?$"
+    },
+    "idFormat": {
+      "type": "string",
+      "title": "Permitted identifier characters",
+      "description": "Identifiers must use only permitted ASCII characters as documented at https://ossf.github.io/osv-schema/#character-set-constraints",
+      "pattern": "^[a-zA-Z0-9:_.-]+$"
     },
     "prefix": {
       "type": "string",
       "title": "Currently supported home database identifier prefixes",
       "description": "These home databases are also documented at https://ossf.github.io/osv-schema/#id-modified-fields",
-      "pattern": "^(x_|(ASB-A|PUB-A|ALPINE|ALSA|ALBA|ALEA|AZL|BELL|BIT|BREW|CGA|CLEANSTART|CLSA|CURL|CVE|DEBIAN|DHI|DRUPAL|DSA|DLA|ELA|DTSA|ECHO|EEF|FreeBSD|GHSA|GO|GSD|HSEC|JLSEC|KUBE|LBSEC|LSN|MAL|MINI|MGASA|OESA|OSEC|OSV|openSUSE-SU|PHSA|PSF|PYSEC|RHBA|RHEA|RHLW|RHSA|RLSA|RXSA|RSEC|ROOT|RUSTSEC|SUSE-[SRFO]U|UBUNTU|USN|V8|VCPKG)-)"
+      "pattern": "^(x_|(ASB-A|PUB-A|ALPINE|ALSA|ALBA|ALEA|AZL|BELL|BIT|BREW|CGA|CLEANSTART|CLSA|CURL|CVE|DEBIAN|DHI|DRUPAL|DSA|DLA|ELA|DTSA|ECHO|EEF|FreeBSD|GHSA|GO|GRADLE|GSD|HSEC|JLSEC|KUBE|LBSEC|LSN|MAL|MINI|MGASA|OESA|OSEC|OSV|openSUSE-SU|PHSA|PSF|PYSEC|RHBA|RHEA|RHLW|RHSA|RLSA|RXSA|RPI|RSEC|ROOT|RUSTSEC|SUSE-[SRFO]U|UBUNTU|USN|V8|VCPKG)-)"
     },
     "severity": {
       "type": [
