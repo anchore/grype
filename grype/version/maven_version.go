@@ -12,8 +12,12 @@ var _ Comparator = (*mavenVersion)(nil)
 // javaRuntimeQualifierPattern matches .jreNN or .jdkNN suffixes (case-insensitive) at the end of version strings
 var javaRuntimeQualifierPattern = regexp.MustCompile(`(?i)\.(jre|jdk)\d+$`)
 
-// mavenDotQualifierPattern matches a dot immediately before a qualifier (letter)
-var mavenDotQualifierPattern = regexp.MustCompile(`\.([a-zA-Z])`)
+// mavenDotQualifierPattern matches a trailing dot-qualifier made of letters
+// followed by digits, e.g. the ".RC1" in "2.0.0.RC1". It is deliberately
+// narrow: qualifiers with additional separators (e.g. "1.0.0.alpha.1") or
+// without digits (e.g. "1.0.0.snapshot") are left untouched, since rewriting
+// those changes their ordering relative to Maven's ComparableVersion.
+var mavenDotQualifierPattern = regexp.MustCompile(`\.([a-zA-Z]+[0-9]+)$`)
 
 type mavenVersion struct {
 	raw string
@@ -41,11 +45,14 @@ func stripJavaRuntimeQualifier(version string) string {
 	return javaRuntimeQualifierPattern.ReplaceAllString(version, "")
 }
 
-// normalizeMavenDotQualifier rewrites a dot before a qualifier to a hyphen,
-// e.g. "2.0.0.RC1" -> "2.0.0-RC1". Maven's version order specification treats
-// ".qualifier" and "-qualifier" as equivalent, but go-mvn-version only starts
-// a new sublist at "-", so without this the trailing zeros before a
-// dot-qualifier are not trimmed and e.g. 2.0.0.RC1 sorts newer than 2.0.0-RC2.
+// normalizeMavenDotQualifier rewrites a trailing dot-qualifier (letters then
+// digits) to a hyphen-qualifier, e.g. "2.0.0.RC1" -> "2.0.0-RC1". Maven's
+// version order specification treats ".qualifier" and "-qualifier" as
+// equivalent, but go-mvn-version only starts a new sublist at "-", so without
+// this the trailing zeros before a dot-qualifier are not trimmed and e.g.
+// 2.0.0.RC1 sorts newer than 2.0.0-RC2. Only the terminal letter-number
+// qualifier is rewritten; broader rewriting flips orderings that Maven's
+// ComparableVersion (and the previous behaviour) get right.
 func normalizeMavenDotQualifier(version string) string {
 	return mavenDotQualifierPattern.ReplaceAllString(version, "-$1")
 }

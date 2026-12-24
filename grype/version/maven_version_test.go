@@ -121,6 +121,10 @@ func TestMavenVersion_Constraint(t *testing.T) {
 		{version: "1.0.0.alpha1", constraint: "< 1.0.0-alpha2", satisfied: true},
 		{version: "2.0.0.RC1", constraint: "2.0.0-RC1", satisfied: true},
 		{version: "2.0.0.RC2", constraint: "< 2.0.0-RC1", satisfied: false},
+		// boundary cases: only a terminal letter-number dot-qualifier is
+		// normalized; these orderings (per Maven ComparableVersion) must not flip
+		{version: "1.0.0-RC1", constraint: "< 1.0.0.alpha.1", satisfied: true},
+		{version: "1.0.0.alpha.1", constraint: "> 1.0.0-alpha.1", satisfied: true},
 
 		// equality expressions
 		{version: "1", constraint: "1", satisfied: true},
