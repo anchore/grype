@@ -15,7 +15,6 @@ import (
 	"github.com/anchore/grype/internal"
 	"github.com/anchore/grype/internal/log"
 	"github.com/anchore/syft/syft/format"
-	"github.com/anchore/syft/syft/format/syftjson"
 	"github.com/anchore/syft/syft/sbom"
 )
 
@@ -24,7 +23,7 @@ type SBOMFileMetadata struct {
 }
 
 func syftSBOMProvider(userInput string, config ProviderConfig, applyChannel func(*distro.Distro)) ([]*Package, Context, *sbom.SBOM, error) {
-	s, fmtID, path, err := getSBOM(userInput)
+	s, fmtID, sources, path, err := getSBOM(userInput)
 	if err != nil {
 		return nil, Context{}, nil, err
 	}
@@ -38,12 +37,7 @@ func syftSBOMProvider(userInput string, config ProviderConfig, applyChannel func
 
 	d, distroDetectionFailed := distroFromSBOM(s, config, applyChannel)
 
-	var enhancers []Enhancer
-	if fmtID != syftjson.ID {
-		enhancers = purlEnhancers(applyChannel)
-	}
-
-	return FromCollection(s.Artifacts.Packages, s.Relationships, config.SynthesisConfig, enhancers...), Context{
+	return FromCollection(s.Artifacts.Packages, s.Relationships, config.SynthesisConfig, sbomPackageEnhancers(fmtID, sources, applyChannel)...), Context{
 		Source:                &src,
 		Distro:                d,
 		DistroDetectionFailed: distroDetectionFailed,
@@ -51,48 +45,43 @@ func syftSBOMProvider(userInput string, config ProviderConfig, applyChannel func
 }
 
 func syftSBOMProviderFromReader(reader io.ReadSeeker, config ProviderConfig, applyChannel func(*distro.Distro)) ([]*Package, Context, *sbom.SBOM, error) {
-	s, fmtID, err := readSBOM(reader)
+	s, fmtID, sources, err := readSBOM(reader)
 	if err != nil {
 		return nil, Context{}, nil, err
 	}
 
 	d, distroDetectionFailed := distroFromSBOM(s, config, applyChannel)
 
-	var enhancers []Enhancer
-	if fmtID != syftjson.ID {
-		enhancers = purlEnhancers(applyChannel)
-	}
-
 	src := s.Source
 
-	return FromCollection(s.Artifacts.Packages, s.Relationships, config.SynthesisConfig, enhancers...), Context{
+	return FromCollection(s.Artifacts.Packages, s.Relationships, config.SynthesisConfig, sbomPackageEnhancers(fmtID, sources, applyChannel)...), Context{
 		Source:                &src,
 		Distro:                d,
 		DistroDetectionFailed: distroDetectionFailed,
 	}, s, nil
 }
 
-func getSBOM(userInput string) (*sbom.SBOM, sbom.FormatID, string, error) {
+func getSBOM(userInput string) (*sbom.SBOM, sbom.FormatID, trivySources, string, error) {
 	reader, path, err := getSBOMReader(userInput)
 	if err != nil {
-		return nil, "", path, err
+		return nil, "", nil, path, err
 	}
 
-	s, fmtID, err := readSBOM(reader)
-	return s, fmtID, path, err
+	s, fmtID, sources, err := readSBOM(reader)
+	return s, fmtID, sources, path, err
 }
 
-func readSBOM(reader io.ReadSeeker) (*sbom.SBOM, sbom.FormatID, error) {
+func readSBOM(reader io.ReadSeeker) (*sbom.SBOM, sbom.FormatID, trivySources, error) {
 	s, fmtID, _, err := format.Decode(reader)
 	if err != nil {
-		return nil, "", fmt.Errorf("unable to decode sbom: %w", err)
+		return nil, "", nil, fmt.Errorf("unable to decode sbom: %w", err)
 	}
 
 	if fmtID == "" || s == nil {
-		return nil, "", errDoesNotProvide
+		return nil, "", nil, errDoesNotProvide
 	}
 
-	return s, fmtID, nil
+	return s, fmtID, trivySourcesFromReader(reader, fmtID), nil
 }
 
 func getSBOMReader(userInput string) (io.ReadSeeker, string, error) {
