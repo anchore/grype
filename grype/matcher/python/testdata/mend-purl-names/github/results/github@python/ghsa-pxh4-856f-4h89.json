@@ -1,0 +1,66 @@
+{
+  "identifier": "github:python/ghsa-pxh4-856f-4h89",
+  "item": {
+    "Advisory": {
+      "CVE": [],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 7.4,
+          "base_severity": "High",
+          "exploitability_score": 2.2,
+          "impact_score": 5.2
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2026-10-22",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.14.0",
+          "name": "pyjwt",
+          "namespace": "github:python",
+          "range": "\u003c= 2.13.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": []
+      },
+      "Severity": "High",
+      "Summary": "PyJWT: HS256/384/512 verify accepts empty HMAC key via oct JWK (PyJWK/PyJWKClient) enabling token forgery",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-pxh4-856f-4h89",
+      "namespace": "github:python",
+      "published": "2026-10-22T15:48:04Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-pxh4-856f-4h89"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/commit/af8181ca0bec5e6b372fbba9afbe23702b787ceb"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/releases/tag/2.14.0"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-pxh4-856f-4h89"
+        }
+      ],
+      "updated": "2026-10-22T15:48:05Z",
+      "url": "https://github.com/advisories/GHSA-pxh4-856f-4h89",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

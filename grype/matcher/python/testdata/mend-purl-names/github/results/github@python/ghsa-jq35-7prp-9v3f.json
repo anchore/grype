@@ -1,0 +1,70 @@
+{
+  "identifier": "github:python/ghsa-jq35-7prp-9v3f",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-48523"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 5.4,
+          "base_severity": "Medium",
+          "exploitability_score": 2.8,
+          "impact_score": 2.5
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2026-06-16",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.13.0",
+          "name": "pyjwt",
+          "namespace": "github:python",
+          "range": "\u003e= 2.9.0 \u003c 2.13.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-48523"
+        ]
+      },
+      "Severity": "Medium",
+      "Summary": "PyJWT: Algorithm allow-list bypass when decoding with `PyJWK` / `PyJWKClient` keys",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-jq35-7prp-9v3f",
+      "namespace": "github:python",
+      "published": "2026-06-15T19:27:48Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-jq35-7prp-9v3f"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-48523"
+        },
+        {
+          "url": "https://github.com/pypa/advisory-database/tree/main/vulns/pyjwt/PYSEC-2026-176.yaml"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-jq35-7prp-9v3f"
+        }
+      ],
+      "updated": "2026-06-15T19:27:48Z",
+      "url": "https://github.com/advisories/GHSA-jq35-7prp-9v3f",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

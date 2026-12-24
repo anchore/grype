@@ -1,0 +1,73 @@
+{
+  "identifier": "github:python/ghsa-752w-5fwx-jx9f",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-32597"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 7.5,
+          "base_severity": "High",
+          "exploitability_score": 3.9,
+          "impact_score": 3.6
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2026-03-14",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.12.0",
+          "name": "PyJWT",
+          "namespace": "github:python",
+          "range": "\u003c= 2.11.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-32597"
+        ]
+      },
+      "Severity": "High",
+      "Summary": "PyJWT accepts unknown `crit` header extensions",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-752w-5fwx-jx9f",
+      "namespace": "github:python",
+      "published": "2026-03-13T20:05:04Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-752w-5fwx-jx9f"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-32597"
+        },
+        {
+          "url": "https://lists.debian.org/debian-lts-announce/2026/05/msg00008.html"
+        },
+        {
+          "url": "https://github.com/pypa/advisory-database/tree/main/vulns/pyjwt/PYSEC-2026-120.yaml"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-752w-5fwx-jx9f"
+        }
+      ],
+      "updated": "2026-06-08T19:07:15Z",
+      "url": "https://github.com/advisories/GHSA-752w-5fwx-jx9f",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}
