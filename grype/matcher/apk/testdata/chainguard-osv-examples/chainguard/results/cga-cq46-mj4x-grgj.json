@@ -1,0 +1,95 @@
+{
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/osv/schema-1.7.0.json",
+  "identifier": "chainguard:rolling/CGA-cq46-mj4x-grgj",
+  "item": {
+    "published": "2026-10-09T16:04:01Z",
+    "modified": "2026-10-09T17:27:53Z",
+    "schema_version": "1.7.5",
+    "id": "CGA-cq46-mj4x-grgj",
+    "severity": null,
+    "upstream": [
+      "CVE-2026-97030",
+      "GHSA-22jx-p735-qcpm",
+      "GO-2026-6600"
+    ],
+    "references": null,
+    "affected": [
+      {
+        "package": {
+          "ecosystem": "Chainguard",
+          "name": "go-1.25",
+          "purl": "pkg:apk/chainguard/go-1.25?arch=x86_64"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "0"
+              }
+            ]
+          }
+        ],
+        "database_specific": {
+          "chainguard": {
+            "applies_to_subpackages": false
+          }
+        },
+        "ecosystem_specific": {
+          "components": [
+            {
+              "component_name": "stdlib",
+              "component_version": "go1.25.14",
+              "component_type": "go-module",
+              "component_location": "/usr/lib/go/bin/go",
+              "component_purl": "pkg:golang/stdlib@go1.25.14",
+              "latest_event_status": "false_positive_determination",
+              "latest_event_timestamp": "2026-10-09T17:27:52Z"
+            }
+          ]
+        }
+      },
+      {
+        "package": {
+          "ecosystem": "Wolfi",
+          "name": "go-1.25",
+          "purl": "pkg:apk/wolfi/go-1.25?arch=x86_64"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              },
+              {
+                "fixed": "0"
+              }
+            ]
+          }
+        ],
+        "database_specific": {
+          "chainguard": {
+            "applies_to_subpackages": false
+          }
+        },
+        "ecosystem_specific": {
+          "components": [
+            {
+              "component_name": "stdlib",
+              "component_version": "go1.25.14",
+              "component_type": "go-module",
+              "component_location": "/usr/lib/go/bin/go",
+              "component_purl": "pkg:golang/stdlib@go1.25.14",
+              "latest_event_status": "false_positive_determination",
+              "latest_event_timestamp": "2026-10-09T17:27:52Z"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

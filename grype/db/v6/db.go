@@ -24,7 +24,7 @@ const (
 	Revision = 1
 
 	// Addition indicates how many changes have been introduced that are compatible with all historical data
-	Addition = 11
+	Addition = 12
 
 	// v6 model changelog:
 	// 6.0.0: Initial version 🎉
@@ -64,6 +64,8 @@ const (
 	//         Reader.GetSsvcs.
 	// 6.1.11: Add SearchRule table (search_rules): data-defined rules that rewrite how a package is searched.
 	//         Remove the RootIO field from PackageQualifiers (Root IO support is removed)
+	// 6.1.12: No table change. Marks clients whose apk matcher reads Chainguard OSV rows correctly; the
+	//         Chainguard/Wolfi search rules are gated to it (ChainguardOSVClientDBSchemas)
 )
 
 const (
@@ -109,6 +111,7 @@ type Writer interface {
 	UnaffectedPackageStoreWriter
 	AffectedCPEStoreWriter
 	UnaffectedCPEStoreWriter
+	SearchRuleStoreWriter
 	io.Closer
 }
 
