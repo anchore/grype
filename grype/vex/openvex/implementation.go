@@ -365,6 +365,11 @@ func matchingRule(ignoreRules []match.IgnoreRule, m match.Match, statement *open
 			continue
 		}
 
+		// Rules without a reason report the statement's impact statement.
+		if statement.Status == openvex.StatusNotAffected && rule.Reason == "" {
+			rule.Reason = statement.ImpactStatement
+		}
+
 		// If the vulnerability is blank in the rule it means we will honor
 		// any status with any vulnerability.
 		if rule.Vulnerability == "" {
