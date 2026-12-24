@@ -15,7 +15,19 @@ import (
 // NAK Remove internally) and, if enabled, the CPE search, then combines the
 // results.
 func hasLanguageEcosystem(p pkg.Package) bool {
-	return p.Language != "" && p.Language != syftPkg.UnknownLanguage
+	if p.Language != "" && p.Language != syftPkg.UnknownLanguage {
+		return true
+	}
+	// Some packages carry a language package type without a language being set;
+	// the type still places them in a language ecosystem.
+	return p.Type != "" && syftPkg.LanguageByName(string(p.Type)) != syftPkg.UnknownLanguage
+}
+
+// skipLanguageSearch reports whether the ecosystem-by-name search should be
+// skipped. This is only safe for CPE-only packages (for example grype cpes:
+// input) that have no ecosystem, when a CPE search will actually run for them.
+func skipLanguageSearch(p pkg.Package, includeCPEs bool) bool {
+	return !hasLanguageEcosystem(p) && includeCPEs && len(p.CPEs) > 0
 }
 
 func MatchPackageByEcosystemAndCPEs(store vulnerability.Provider, p pkg.Package, matcher match.MatcherType, includeCPEs bool) ([]match.Match, []match.IgnoreFilter, error) {
@@ -26,7 +38,7 @@ func MatchPackageByEcosystemAndCPEs(store vulnerability.Provider, p pkg.Package,
 	// name but no language or ecosystem. Looking that name up in GHSA
 	// language namespaces produces exact-direct-match findings against
 	// unrelated packages that happen to share it (GNU tar vs npm tar).
-	if hasLanguageEcosystem(p) {
+	if !skipLanguageSearch(p, includeCPEs) {
 		var err error
 		matches, ignored, err = MatchPackageByLanguage(store, p, matcher)
 		if err != nil {
