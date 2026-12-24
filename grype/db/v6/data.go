@@ -130,6 +130,9 @@ const (
 	npmEcosystem    = string(pkg.NpmPkg)
 	pythonEcosystem = string(pkg.PythonPkg)
 	javaEcosystem   = string(pkg.JavaPkg)
+	goEcosystem     = string(pkg.GoModulePkg)
+	gemEcosystem    = string(pkg.GemPkg)
+	phpEcosystem    = string(pkg.PhpComposerPkg)
 
 	highPriority    = 10
 	higherPriority  = 20
@@ -248,6 +251,62 @@ func rootioSearchRules() []SearchRule {
 	return rules
 }
 
+// SealEcosystem is the ecosystem Seal Security's records of packages of type t are stored under: the type
+// with a `-seal` suffix (e.g. `python-seal`), which only the searches of sealSearchRules read.
+func SealEcosystem(t pkg.Type) string {
+	return string(t) + "-seal"
+}
+
+// sealSearchRules search a Seal Security build of a language package (a sealed package) by Seal's records
+// alone, in place of the upstream records: Seal states which of its builds each vulnerability affects, and
+// a build an upstream advisory reports vulnerable may carry Seal's fix of it. A sealed package is renamed
+// (`seal-x`, `@seal-security/x`, `sealsecurity.io/x`, `seal.spN.group:x`), or a PyPI, Maven or Packagist
+// package that keeps the upstream name with a sealed version (`4.2.8+sp1`), which no other publisher's
+// version has. Its
+// CPE searches are dropped, as Seal's records stand in for the NVD's too.
+//
+// An upstream-named npm, Go, gem or NuGet package's sealed version (`3.1.8-sp1`) can be another
+// publisher's version, so it is searched as any other: Seal's records of it are stored with the upstream
+// records, and Seal's fixes deny the upstream records as unaffected records (see the osv transformer).
+func sealSearchRules(applicable string) []SearchRule {
+	const (
+		anyCPEProduct = `.+`
+		sealedPatch   = `sp\d+(?:p\d+)?` // a public (spN) or private (spNpM) sealed patch
+	)
+	sealed := []struct {
+		ecosystem     string
+		renamed       string // the name pattern of a renamed package; empty when Seal renames none
+		sealedVersion string // the version pattern of an upstream-named package; empty when it is searched as any other
+	}{
+		{pythonEcosystem, `seal-.+`, `.*\+` + sealedPatch},
+		{javaEcosystem, `seal\.sp\d.*`, `.*\+` + sealedPatch},
+		{npmEcosystem, `@seal-security/.+`, ""},
+		{goEcosystem, `sealsecurity\.io/.+`, ""},
+		{gemEcosystem, `seal-.+`, ""},
+		{phpEcosystem, "", `.*\+` + sealedPatch},
+	}
+	var rules []SearchRule
+	for _, s := range sealed {
+		var matches []SearchRule
+		if s.renamed != "" {
+			matches = append(matches, SearchRule{MatchEcosystem: s.ecosystem, MatchPackageName: s.renamed})
+		}
+		if s.sealedVersion != "" {
+			// a renamed package with a sealed version is searched once, by the name rule
+			matches = append(matches, SearchRule{MatchEcosystem: s.ecosystem, MatchPackageVersion: s.sealedVersion, ExcludePackageName: s.renamed})
+		}
+		for _, match := range matches {
+			match.ApplicableClientDBSchemas = applicable
+			replace, drop := match, match
+			replace.Action, replace.ExcludeCPEProduct = SearchRuleReplace, anyCPEProduct
+			replace.ReplacementEcosystem = SealEcosystem(pkg.Type(s.ecosystem))
+			drop.Action, drop.MatchCPEProduct = SearchRuleDrop, anyCPEProduct
+			rules = append(rules, replace, drop)
+		}
+	}
+	return rules
+}
+
 // versionAgnosticSearchRules apply to any DB version, including those before 6.1.11, which lack the data
 // other rules route to.
 func versionAgnosticSearchRules() []SearchRule {
@@ -259,7 +318,7 @@ func versionAgnosticSearchRules() []SearchRule {
 // even when it has no rules, and an older DB gets only versionAgnosticSearchRules. Patterns are anchored,
 // so partial matches need an explicit `.*`.
 func KnownSearchRules() []SearchRule {
-	return slices.Concat(versionAgnosticSearchRules(), rapidfortRPMRules(afterSearchRules), []SearchRule{
+	return slices.Concat(versionAgnosticSearchRules(), rapidfortRPMRules(afterSearchRules), sealSearchRules(afterSearchRules), []SearchRule{
 		// no rf- name rule for dpkg: rf- names appear in both streams
 		{Action: SearchRuleReplace, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortUbuntuDistro,
 			MatchEcosystem: debEcosystem, MatchPackageVersion: rapidfortDpkgRebuildMarker, ReplacementChannel: new("rf"), Priority: highestPriority},

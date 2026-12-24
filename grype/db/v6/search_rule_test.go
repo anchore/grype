@@ -743,6 +743,145 @@ func TestVulnerabilityProvider_SearchRewrites_KnownRootIORules(t *testing.T) { /
 	runRewrites(t, tests, KnownSearchRules()...)
 }
 
+func TestVulnerabilityProvider_SearchRewrites_KnownSealRules(t *testing.T) { //nolint:funlen // one case per naming shape
+	py, npm, java, golang, gem := syftPkg.PythonPkg, syftPkg.NpmPkg, syftPkg.JavaPkg, syftPkg.GoModulePkg, syftPkg.GemPkg
+	php := syftPkg.PhpComposerPkg
+
+	// sealed is a search of Seal's records alone, by the searched name
+	sealed := func(name, ecosystem string) []searched {
+		return []searched{ruled("", name, 0).eco(ecosystem)}
+	}
+
+	tests := []rewriteCase{
+		// renamed packages
+		{
+			name:   "renamed python",
+			search: nameSearch(searchOf("seal-django", "4.2.8+sp1", py)),
+			want:   sealed("seal-django", "python-seal"),
+		},
+		{
+			name:   "renamed java",
+			search: nameSearch(searchOf("seal.sp1.org.apache.logging.log4j:log4j-core", "2.14.1", java)),
+			want:   sealed("seal.sp1.org.apache.logging.log4j:log4j-core", "java-archive-seal"),
+		},
+		{
+			name:   "renamed java of a private sealed patch",
+			search: nameSearch(searchOf("seal.sp1p1.struts:struts", "1.1", java)),
+			want:   sealed("seal.sp1p1.struts:struts", "java-archive-seal"),
+		},
+		{
+			name:   "renamed npm",
+			search: nameSearch(searchOf("@seal-security/ejs", "3.1.8-sp1", npm)),
+			want:   sealed("@seal-security/ejs", "npm-seal"),
+		},
+		{
+			name:   "renamed go",
+			search: nameSearch(searchOf("sealsecurity.io/golang.org/x/net", "v0.26.0-sp1", golang)),
+			want:   sealed("sealsecurity.io/golang.org/x/net", "go-module-seal"),
+		},
+		{
+			name:   "renamed gem",
+			search: nameSearch(searchOf("seal-rack", "2.0.7.0.1.sp1", gem)),
+			want:   sealed("seal-rack", "gem-seal"),
+		},
+
+		// upstream-named packages with a sealed version
+		{
+			name:   "python with a sealed version",
+			search: nameSearch(searchOf("django", "4.2.8+sp1", py)),
+			want:   sealed("django", "python-seal"),
+		},
+		{
+			name:   "python with a private sealed version",
+			search: nameSearch(searchOf("django", "4.2.8+sp1p1", py)),
+			want:   sealed("django", "python-seal"),
+		},
+		{
+			name:   "packagist with a sealed version",
+			search: nameSearch(searchOf("phpseclib/phpseclib", "3.0.23+sp1", php)),
+			want:   sealed("phpseclib/phpseclib", "php-composer-seal"),
+		},
+		{
+			name:   "java with a sealed version",
+			search: nameSearch(searchOf("org.eclipse.jetty:jetty-http", "9.4.48+sp1", java)),
+			want:   sealed("org.eclipse.jetty:jetty-http", "java-archive-seal"),
+		},
+
+		// upstream-named npm, go and gem packages with a sealed version: unchanged, as Seal's records of
+		// them are stored with the upstream records
+		{
+			name:   "npm with a sealed version",
+			search: nameSearch(searchOf("ejs", "3.1.8-sp1", npm)),
+			want:   []searched{base("", "ejs").eco("npm")},
+		},
+		{
+			name:   "go with a sealed version",
+			search: nameSearch(searchOf("golang.org/x/crypto", "v0.26.0-sp1", golang)),
+			want:   []searched{base("", "golang.org/x/crypto").eco("go-module")},
+		},
+		{
+			name:   "gem with a sealed version",
+			search: nameSearch(searchOf("rack", "2.0.7.0.1.sp1", gem)),
+			want:   []searched{base("", "rack").eco("gem")},
+		},
+		{
+			name:   "CPE search of an npm package with a sealed version",
+			search: cpeSearch(searchOf("ejs", "3.1.8-sp1", npm)),
+			want:   []searched{base("", "cpe:vendor:ejs")},
+		},
+
+		// upstream builds: unchanged
+		{
+			name:   "upstream python",
+			search: nameSearch(searchOf("django", "4.2.8", py)),
+			want:   []searched{base("", "django").eco("python")},
+		},
+		{
+			name:   "upstream packagist",
+			search: nameSearch(searchOf("phpseclib/phpseclib", "3.0.23", php)),
+			want:   []searched{base("", "phpseclib/phpseclib").eco("php-composer")},
+		},
+		{
+			name:   "CPE search of a packagist package with a sealed version",
+			search: cpeSearch(searchOf("phpseclib/phpseclib", "3.0.23+sp1", php)),
+			want:   []searched{},
+		},
+		{
+			name:   "python with another local version",
+			search: nameSearch(searchOf("torch", "2.3.0+cpu", py)),
+			want:   []searched{base("", "torch").eco("python")},
+		},
+		{
+			name:   "a seal- prefixed npm package is not Seal's",
+			search: nameSearch(searchOf("seal-utils", "1.0.0", npm)),
+			want:   []searched{base("", "seal-utils").eco("npm")},
+		},
+		{
+			name:   "a java group starting seal. without a sealed patch is not Seal's",
+			search: nameSearch(searchOf("seal.example:lib", "1.0.0", java)),
+			want:   []searched{base("", "seal.example:lib").eco("java-archive")},
+		},
+
+		// CPE searches of sealed packages are dropped
+		{
+			name:   "CPE search of a python package with a sealed version",
+			search: cpeSearch(searchOf("django", "4.2.8+sp1", py)),
+			want:   []searched{},
+		},
+		{
+			name:   "CPE search of a renamed npm package",
+			search: cpeSearch(searchOf("@seal-security/ejs", "3.1.8-sp1", npm)),
+			want:   []searched{},
+		},
+		{
+			name:   "CPE search of an upstream python package",
+			search: cpeSearch(searchOf("django", "4.2.8", py)),
+			want:   []searched{base("", "cpe:vendor:django")},
+		},
+	}
+	runRewrites(t, tests, KnownSearchRules()...)
+}
+
 // One case per replacement a rule can make, each reached by the searched package alone.
 func TestVulnerabilityProvider_SearchRewrites_NamedOSIsExact(t *testing.T) {
 	alma := *distro.New(distro.AlmaLinux, "9", "")
