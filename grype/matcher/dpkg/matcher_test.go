@@ -3,26 +3,99 @@ package dpkg
 import (
 	"testing"
 
+	"github.com/anchore/grype/grype/distro"
+	"github.com/anchore/grype/grype/internal/ignorereasons"
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/internal/dbtest"
 	syftPkg "github.com/anchore/syft/syft/pkg"
 )
 
 func TestMatcherDpkg_DirectMatch(t *testing.T) {
-	dbtest.SharedDBs(t, "all").
-		SelectOnly("debian:11/CVE-2024-0727").
-		Run(func(t *testing.T, db *dbtest.DB) {
-			matcher := Matcher{}
+	// openssl is built from the openssl source package, so dpkg records no Source for it. With no
+	// architecture it is only searched directly; with one, it is also searched as a source package of
+	// its own name, but only for records that specify an architecture. Either way the record, which
+	// has no architecture, is reported once, by the direct search.
+	for _, arch := range []string{"", "amd64"} {
+		t.Run("arch="+arch, func(t *testing.T) {
+			dbtest.SharedDBs(t, "all").
+				SelectOnly("debian:11/CVE-2024-0727").
+				Run(func(t *testing.T, db *dbtest.DB) {
+					matcher := Matcher{}
 
-			p := dbtest.NewPackage("openssl", "1.1.1k-1", syftPkg.DebPkg). // vulnerable (< 1.1.1w-0+deb11u2)
-											WithDistro(dbtest.Debian11).
-											Build()
+					p := dbtest.NewPackage("openssl", "1.1.1k-1", syftPkg.DebPkg). // vulnerable (< 1.1.1w-0+deb11u2)
+													WithArchitecture(arch).
+													WithDistro(dbtest.Debian11).
+													Build()
+
+					db.Match(t, &matcher, p).
+						SelectMatch("CVE-2024-0727").
+						HasDetailCount(1).
+						SelectDetailByType(match.ExactDirectMatch).
+						AsDistroSearch()
+				})
+		})
+	}
+}
+
+func TestMatcherDpkg_DirectMatch_DHI(t *testing.T) {
+	dbtest.DBs(t, "dhi-13").Run(func(t *testing.T, db *dbtest.DB) {
+		matcher := Matcher{}
+
+		t.Run("affected DHI package matches", func(t *testing.T) {
+			p := dbtest.NewPackage("coreutils", "9.7-3+dhi3", syftPkg.DebPkg).
+				WithDistro(dbtest.DHI13).
+				WithPURL("pkg:deb/dhi/coreutils@9.7-3%2Bdhi3?arch=arm64&distro=dhi-13").
+				Build()
 
 			db.Match(t, &matcher, p).
-				SelectMatch("CVE-2024-0727").
+				SelectMatch("DHI-CVE-2017-18018-coreutils").
 				SelectDetailByType(match.ExactDirectMatch).
 				AsDistroSearch()
 		})
+
+		t.Run("affected DHI package matches when the release has a VERSION_CODENAME", func(t *testing.T) {
+			// DHI Debian images carry the Debian codename in /etc/os-release, but DHI records are
+			// published by release number only and carry no codename
+			p := dbtest.NewPackage("coreutils", "9.7-3+dhi3", syftPkg.DebPkg).
+				WithDistro(distro.New(distro.DHI, "13", "trixie")).
+				Build()
+
+			db.Match(t, &matcher, p).
+				SelectMatch("DHI-CVE-2017-18018-coreutils").
+				SelectDetailByType(match.ExactDirectMatch).
+				AsDistroSearch()
+		})
+
+		t.Run("different DHI release with a VERSION_CODENAME is isolated", func(t *testing.T) {
+			p := dbtest.NewPackage("coreutils", "9.7-3+dhi3", syftPkg.DebPkg).
+				WithDistro(distro.New(distro.DHI, "14", "forky")).
+				Build()
+			db.Match(t, &matcher, p).IsEmpty()
+		})
+
+		t.Run("fixed DHI package does not match", func(t *testing.T) {
+			p := dbtest.NewPackage("coreutils", "9.7-3+dhi4", syftPkg.DebPkg).
+				WithDistro(dbtest.DHI13).
+				Build()
+			db.Match(t, &matcher, p).Ignores().
+				SelectRelatedPackageIgnores(ignorereasons.DistroFixed,
+					"DHI-CVE-2017-18018-coreutils", "CVE-2017-18018")
+		})
+
+		t.Run("different DHI release is isolated", func(t *testing.T) {
+			p := dbtest.NewPackage("coreutils", "9.7-3+dhi3", syftPkg.DebPkg).
+				WithDistro(dbtest.DHI14).
+				Build()
+			db.Match(t, &matcher, p).IsEmpty()
+		})
+
+		t.Run("ordinary Debian is isolated", func(t *testing.T) {
+			p := dbtest.NewPackage("coreutils", "9.7-3+dhi3", syftPkg.DebPkg).
+				WithDistro(distro.New(distro.Debian, "13", "")).
+				Build()
+			db.Match(t, &matcher, p).IsEmpty()
+		})
+	})
 }
 
 func TestMatcherDpkg_IndirectMatch(t *testing.T) {
@@ -140,4 +213,18 @@ func TestMatcherDpkg_CPEMatchingWhenEnabled(t *testing.T) {
 				})
 		})
 	}
+}
+
+// a package with an empty name has nothing to search the DB by, so it matches no Debian 11 record.
+func TestMatcherDpkg_NamelessPackageHasNoMatches(t *testing.T) {
+	dbtest.SharedDBs(t, "all").
+		Run(func(t *testing.T, db *dbtest.DB) {
+			matcher := Matcher{}
+
+			p := dbtest.NewPackage("", "1.1.1k-1", syftPkg.DebPkg).
+				WithDistro(dbtest.Debian11).
+				Build()
+
+			db.Match(t, &matcher, p).IsEmpty()
+		})
 }

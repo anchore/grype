@@ -312,7 +312,7 @@ func (w *writer) writeUnaffectedCPE(vulnHandle *db.VulnerabilityHandle, row db.U
 // to be processed first before other providers.
 //
 // When the record's primary ID is itself a CVE, the cache is consulted directly. When the primary ID is something
-// else (GO-*, BIT-*, ROOT-*, ALSA-*, GHSA-*…), the record's CVE aliases are walked to find a cached NVD severity.
+// else (GO-*, BIT-*, ALSA-*, GHSA-*…), the record's CVE aliases are walked to find a cached NVD severity.
 // This is what lets feeds that don't ship their own severity — notably govulndb — present as something other than
 // "Unknown" to end users.
 func (w *writer) fillInMissingSeverity(handle *db.VulnerabilityHandle) {

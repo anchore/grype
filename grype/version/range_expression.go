@@ -110,7 +110,6 @@ func scanExpression(phrase string) ([][]string, error) {
 	var orGroups [][]string // all versions a group of and'd groups or'd together
 	var andGroup []string   // most current group of and'd versions
 	var buf bytes.Buffer    // most current single version value
-	var lastToken string
 
 	captureVersionOperatorPair := func() {
 		if buf.Len() > 0 {
@@ -128,8 +127,14 @@ func scanExpression(phrase string) ([][]string, error) {
 	}
 
 	scnr.Init(strings.NewReader(phrase))
+	// the default GoTokens mode skips "//" and "/* */" comments, which silently drops the rest of a constraint
+	// (e.g. ">= 1.0//, < 2.0" becomes ">=1.0"). With comment scanning off, '/' is an ordinary character.
+	scnr.Mode = scanner.GoTokens &^ (scanner.ScanComments | scanner.SkipComments)
 
-	scnr.Error = func(*scanner.Scanner, string) {
+	// quoted versions are supported, but an unclosed quote makes the scanner fold everything after it (including any
+	// ',' or '||') into one token, so that case is tracked here and turned into an error below.
+	var unterminatedQuote bool
+	scnr.Error = func(_ *scanner.Scanner, msg string) {
 		// scanner has the ability to invoke a callback upon tokenization errors. By default, if no handler is provided
 		// then errors are printed to stdout. This handler is provided to suppress this output.
 
@@ -140,24 +145,35 @@ func scanExpression(phrase string) ([][]string, error) {
 		// For example, the scanner finding `3.e` would interpret this as a float with no valid exponent. However,
 		// this function accumulates all tokens into the version component (and versions are not guaranteed to have
 		// valid tokens).
+		if msg == "literal not terminated" {
+			unterminatedQuote = true
+		}
 	}
 
 	tokenRune := scnr.Scan()
 	for tokenRune != scanner.EOF {
 		currentToken := scnr.TokenText()
-		switch {
-		case currentToken == ",":
+		switch currentToken {
+		case ",":
 			captureVersionOperatorPair()
-		case currentToken == "|" && lastToken == "|":
+		case "|":
+			// only an adjacent "||" is an OR. A lone "|" (including "| |" and the odd one out in "|||") is an
+			// error rather than being dropped, which would silently merge the versions on either side.
+			if scnr.Peek() != '|' {
+				return nil, fmt.Errorf("unexpected single '|' at offset %d (use '||' for OR)", scnr.Offset)
+			}
+			scnr.Scan()
 			captureVersionOperatorPair()
 			captureAndGroup()
-		case currentToken == "(" || currentToken == ")":
+		case "(", ")":
 			return nil, fmt.Errorf("parenthetical expressions are not supported yet")
-		case currentToken != "|":
+		default:
 			buf.Write([]byte(currentToken))
 		}
-		lastToken = currentToken
 		tokenRune = scnr.Scan()
+	}
+	if unterminatedQuote {
+		return nil, fmt.Errorf("unterminated quote")
 	}
 	captureVersionOperatorPair()
 	captureAndGroup()

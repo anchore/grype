@@ -97,264 +97,67 @@ homebrew_casks:
       # see https://goreleaser.com/deprecations/#brews for more information
       - formula: grype
 
-dockers:
-  # production images...
-  - image_templates:
-      - anchore/grype:{{.Tag}}-amd64
-      - ghcr.io/anchore/grype:{{.Tag}}-amd64
-    goarch: amd64
+dockers_v2:
+  # production images (scratch base, root)
+  - id: production
     dockerfile: Dockerfile
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/amd64"
+    # only COPY the linux binaries into the image
+    ids: &docker-ids
+      - linux-build
+    images: &docker-images
+      - anchore/grype
+      - ghcr.io/anchore/grype
+    platforms: &docker-platforms
+      - linux/amd64
+      - linux/arm64
+      - linux/ppc64le
+      - linux/s390x
+    labels: &docker-labels
+      "org.opencontainers.image.created": "{{.Date}}"
+      "org.opencontainers.image.title": "grype"
+      "org.opencontainers.image.description": *description
+      "org.opencontainers.image.source": "{{.GitURL}}"
+      "org.opencontainers.image.revision": "{{.FullCommit}}"
+      "org.opencontainers.image.vendor": "Anchore, Inc."
+      "org.opencontainers.image.version": "{{.Version}}"
+      "org.opencontainers.image.licenses": "Apache-2.0"
+      "io.artifacthub.package.readme-url": "https://raw.githubusercontent.com/anchore/grype/main/README.md"
+      "io.artifacthub.package.logo-url": "https://user-images.githubusercontent.com/5199289/136855393-d0a9eef9-ccf1-4e2b-9d7c-7aad16a567e5.png"
+      "io.artifacthub.package.license": "Apache-2.0"
+    tags:
+      - latest
+      - "{{.Tag}}"
+    # disable provenance attestations to keep the manifest free of unknown/unknown entries
+    flags: &docker-flags
       - "--provenance=false"
-      - "--build-arg=BUILD_DATE={{.Date}}"
-      - "--build-arg=BUILD_VERSION={{.Version}}"
-      - "--build-arg=VCS_REF={{.FullCommit}}"
-      - "--build-arg=VCS_URL={{.GitURL}}"
+    # keep image build parity with the legacy dockers config, which did not attach SBOM attestations
+    sbom: &docker-sbom "false"
 
-  - image_templates:
-      - anchore/grype:{{.Tag}}-arm64v8
-      - ghcr.io/anchore/grype:{{.Tag}}-arm64v8
-    goarch: arm64
-    dockerfile: Dockerfile
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/arm64/v8"
-      - "--provenance=false"
-      - "--build-arg=BUILD_DATE={{.Date}}"
-      - "--build-arg=BUILD_VERSION={{.Version}}"
-      - "--build-arg=VCS_REF={{.FullCommit}}"
-      - "--build-arg=VCS_URL={{.GitURL}}"
-
-  - image_templates:
-      - anchore/grype:{{.Tag}}-ppc64le
-      - ghcr.io/anchore/grype:{{.Tag}}-ppc64le
-    goarch: ppc64le
-    dockerfile: Dockerfile
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/ppc64le"
-      - "--provenance=false"
-      - "--build-arg=BUILD_DATE={{.Date}}"
-      - "--build-arg=BUILD_VERSION={{.Version}}"
-      - "--build-arg=VCS_REF={{.FullCommit}}"
-      - "--build-arg=VCS_URL={{.GitURL}}"
-
-  - image_templates:
-      - anchore/grype:{{.Tag}}-s390x
-      - ghcr.io/anchore/grype:{{.Tag}}-s390x
-    goarch: s390x
-    dockerfile: Dockerfile
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/s390x"
-      - "--provenance=false"
-      - "--build-arg=BUILD_DATE={{.Date}}"
-      - "--build-arg=BUILD_VERSION={{.Version}}"
-      - "--build-arg=VCS_REF={{.FullCommit}}"
-      - "--build-arg=VCS_URL={{.GitURL}}"
-
-  # nonroot images...
-  - image_templates:
-      - anchore/grype:{{.Tag}}-nonroot-amd64
-      - ghcr.io/anchore/grype:{{.Tag}}-nonroot-amd64
-    goarch: amd64
+  # nonroot images
+  - id: nonroot
     dockerfile: Dockerfile.nonroot
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/amd64"
-      - "--provenance=false"
-      - "--build-arg=BUILD_DATE={{.Date}}"
-      - "--build-arg=BUILD_VERSION={{.Version}}"
-      - "--build-arg=VCS_REF={{.FullCommit}}"
-      - "--build-arg=VCS_URL={{.GitURL}}"
+    ids: *docker-ids
+    images: *docker-images
+    platforms: *docker-platforms
+    labels: *docker-labels
+    tags:
+      - nonroot
+      - "{{.Tag}}-nonroot"
+    flags: *docker-flags
+    sbom: *docker-sbom
 
-  - image_templates:
-      - anchore/grype:{{.Tag}}-nonroot-arm64v8
-      - ghcr.io/anchore/grype:{{.Tag}}-nonroot-arm64v8
-    goarch: arm64
-    dockerfile: Dockerfile.nonroot
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/arm64/v8"
-      - "--provenance=false"
-      - "--build-arg=BUILD_DATE={{.Date}}"
-      - "--build-arg=BUILD_VERSION={{.Version}}"
-      - "--build-arg=VCS_REF={{.FullCommit}}"
-      - "--build-arg=VCS_URL={{.GitURL}}"
-
-  - image_templates:
-      - anchore/grype:{{.Tag}}-nonroot-ppc64le
-      - ghcr.io/anchore/grype:{{.Tag}}-nonroot-ppc64le
-    goarch: ppc64le
-    dockerfile: Dockerfile.nonroot
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/ppc64le"
-      - "--provenance=false"
-      - "--build-arg=BUILD_DATE={{.Date}}"
-      - "--build-arg=BUILD_VERSION={{.Version}}"
-      - "--build-arg=VCS_REF={{.FullCommit}}"
-      - "--build-arg=VCS_URL={{.GitURL}}"
-
-  - image_templates:
-      - anchore/grype:{{.Tag}}-nonroot-s390x
-      - ghcr.io/anchore/grype:{{.Tag}}-nonroot-s390x
-    goarch: s390x
-    dockerfile: Dockerfile.nonroot
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/s390x"
-      - "--provenance=false"
-      - "--build-arg=BUILD_DATE={{.Date}}"
-      - "--build-arg=BUILD_VERSION={{.Version}}"
-      - "--build-arg=VCS_REF={{.FullCommit}}"
-      - "--build-arg=VCS_URL={{.GitURL}}"
-
-  # debug images...
-  - image_templates:
-      - anchore/grype:{{.Tag}}-debug-amd64
-      - ghcr.io/anchore/grype:{{.Tag}}-debug-amd64
-    goarch: amd64
+  # debug images (nonroot)
+  - id: debug
     dockerfile: Dockerfile.debug
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/amd64"
-      - "--provenance=false"
-      - "--build-arg=BUILD_DATE={{.Date}}"
-      - "--build-arg=BUILD_VERSION={{.Version}}"
-      - "--build-arg=VCS_REF={{.FullCommit}}"
-      - "--build-arg=VCS_URL={{.GitURL}}"
-
-  - image_templates:
-      - anchore/grype:{{.Tag}}-debug-arm64v8
-      - ghcr.io/anchore/grype:{{.Tag}}-debug-arm64v8
-    goarch: arm64
-    dockerfile: Dockerfile.debug
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/arm64/v8"
-      - "--provenance=false"
-      - "--build-arg=BUILD_DATE={{.Date}}"
-      - "--build-arg=BUILD_VERSION={{.Version}}"
-      - "--build-arg=VCS_REF={{.FullCommit}}"
-      - "--build-arg=VCS_URL={{.GitURL}}"
-
-  - image_templates:
-      - anchore/grype:{{.Tag}}-debug-ppc64le
-      - ghcr.io/anchore/grype:{{.Tag}}-debug-ppc64le
-    goarch: ppc64le
-    dockerfile: Dockerfile.debug
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/ppc64le"
-      - "--provenance=false"
-      - "--build-arg=BUILD_DATE={{.Date}}"
-      - "--build-arg=BUILD_VERSION={{.Version}}"
-      - "--build-arg=VCS_REF={{.FullCommit}}"
-      - "--build-arg=VCS_URL={{.GitURL}}"
-
-  - image_templates:
-      - anchore/grype:{{.Tag}}-debug-s390x
-      - ghcr.io/anchore/grype:{{.Tag}}-debug-s390x
-    goarch: s390x
-    dockerfile: Dockerfile.debug
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/s390x"
-      - "--provenance=false"
-      - "--build-arg=BUILD_DATE={{.Date}}"
-      - "--build-arg=BUILD_VERSION={{.Version}}"
-      - "--build-arg=VCS_REF={{.FullCommit}}"
-      - "--build-arg=VCS_URL={{.GitURL}}"
-
-docker_manifests:
-  - name_template: anchore/grype:latest
-    image_templates:
-      - anchore/grype:{{.Tag}}-amd64
-      - anchore/grype:{{.Tag}}-arm64v8
-      - anchore/grype:{{.Tag}}-ppc64le
-      - anchore/grype:{{.Tag}}-s390x
-
-  - name_template: ghcr.io/anchore/grype:latest
-    image_templates:
-      - ghcr.io/anchore/grype:{{.Tag}}-amd64
-      - ghcr.io/anchore/grype:{{.Tag}}-arm64v8
-      - ghcr.io/anchore/grype:{{.Tag}}-ppc64le
-      - ghcr.io/anchore/grype:{{.Tag}}-s390x
-
-  - name_template: anchore/grype:{{.Tag}}
-    image_templates:
-      - anchore/grype:{{.Tag}}-amd64
-      - anchore/grype:{{.Tag}}-arm64v8
-      - anchore/grype:{{.Tag}}-ppc64le
-      - anchore/grype:{{.Tag}}-s390x
-
-  - name_template: ghcr.io/anchore/grype:{{.Tag}}
-    image_templates:
-      - ghcr.io/anchore/grype:{{.Tag}}-amd64
-      - ghcr.io/anchore/grype:{{.Tag}}-arm64v8
-      - ghcr.io/anchore/grype:{{.Tag}}-ppc64le
-      - ghcr.io/anchore/grype:{{.Tag}}-s390x
-
-  # nonroot images...
-  - name_template: anchore/grype:nonroot
-    image_templates:
-      - anchore/grype:{{.Tag}}-nonroot-amd64
-      - anchore/grype:{{.Tag}}-nonroot-arm64v8
-      - anchore/grype:{{.Tag}}-nonroot-ppc64le
-      - anchore/grype:{{.Tag}}-nonroot-s390x
-
-  - name_template: ghcr.io/anchore/grype:nonroot
-    image_templates:
-      - ghcr.io/anchore/grype:{{.Tag}}-nonroot-amd64
-      - ghcr.io/anchore/grype:{{.Tag}}-nonroot-arm64v8
-      - ghcr.io/anchore/grype:{{.Tag}}-nonroot-ppc64le
-      - ghcr.io/anchore/grype:{{.Tag}}-nonroot-s390x
-
-  - name_template: anchore/grype:{{.Tag}}-nonroot
-    image_templates:
-      - anchore/grype:{{.Tag}}-nonroot-amd64
-      - anchore/grype:{{.Tag}}-nonroot-arm64v8
-      - anchore/grype:{{.Tag}}-nonroot-ppc64le
-      - anchore/grype:{{.Tag}}-nonroot-s390x
-
-  - name_template: ghcr.io/anchore/grype:{{.Tag}}-nonroot
-    image_templates:
-      - ghcr.io/anchore/grype:{{.Tag}}-nonroot-amd64
-      - ghcr.io/anchore/grype:{{.Tag}}-nonroot-arm64v8
-      - ghcr.io/anchore/grype:{{.Tag}}-nonroot-ppc64le
-      - ghcr.io/anchore/grype:{{.Tag}}-nonroot-s390x
-
-  # debug images...
-  - name_template: anchore/grype:debug
-    image_templates:
-      - anchore/grype:{{.Tag}}-debug-amd64
-      - anchore/grype:{{.Tag}}-debug-arm64v8
-      - anchore/grype:{{.Tag}}-debug-ppc64le
-      - anchore/grype:{{.Tag}}-debug-s390x
-
-  - name_template: ghcr.io/anchore/grype:debug
-    image_templates:
-      - ghcr.io/anchore/grype:{{.Tag}}-debug-amd64
-      - ghcr.io/anchore/grype:{{.Tag}}-debug-arm64v8
-      - ghcr.io/anchore/grype:{{.Tag}}-debug-ppc64le
-      - ghcr.io/anchore/grype:{{.Tag}}-debug-s390x
-
-  - name_template: anchore/grype:{{.Tag}}-debug
-    image_templates:
-      - anchore/grype:{{.Tag}}-debug-amd64
-      - anchore/grype:{{.Tag}}-debug-arm64v8
-      - anchore/grype:{{.Tag}}-debug-ppc64le
-      - anchore/grype:{{.Tag}}-debug-s390x
-
-  - name_template: ghcr.io/anchore/grype:{{.Tag}}-debug
-    image_templates:
-      - ghcr.io/anchore/grype:{{.Tag}}-debug-amd64
-      - ghcr.io/anchore/grype:{{.Tag}}-debug-arm64v8
-      - ghcr.io/anchore/grype:{{.Tag}}-debug-ppc64le
-      - ghcr.io/anchore/grype:{{.Tag}}-debug-s390x
+    ids: *docker-ids
+    images: *docker-images
+    platforms: *docker-platforms
+    labels: *docker-labels
+    tags:
+      - debug
+      - "{{.Tag}}-debug"
+    flags: *docker-flags
+    sbom: *docker-sbom
 
 # the signature, certificate, and transparency log proof all land in a single sigstore bundle.
 signs:
