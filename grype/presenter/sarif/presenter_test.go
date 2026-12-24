@@ -549,3 +549,24 @@ func Test_imageShortPathName(t *testing.T) {
 		})
 	}
 }
+
+func TestSarifRuleCWETags(t *testing.T) {
+	first := models.Match{}
+	first.Vulnerability.ID = "CVE-A"
+	first.Vulnerability.CWEs = []models.CWE{{CWE: "CWE-502"}, {CWE: "NVD-CWE-noinfo"}}
+	first.Vulnerability.KnownExploited = []models.KnownExploited{{CWEs: []string{"CWE-78", "CWE-502"}}}
+	second := models.Match{}
+	second.Vulnerability.ID = first.Vulnerability.ID
+	second.RelatedVulnerabilities = []models.VulnerabilityMetadata{
+		{CWEs: []models.CWE{{CWE: "CWE-20"}, {CWE: "CWE-502"}}},
+	}
+	other := models.Match{}
+	other.Vulnerability.ID = "CVE-B"
+	for _, matches := range [][]models.Match{{first, second, other}, {second, first, other}} {
+		p := Presenter{document: models.Document{Matches: matches}}
+		rules := p.sarifRules()
+		require.Len(t, rules, 2)
+		assert.Equal(t, []string{"CWE-20", "CWE-502", "CWE-78"}, rules[0].Properties["tags"])
+		assert.NotContains(t, rules[1].Properties, "tags")
+	}
+}
