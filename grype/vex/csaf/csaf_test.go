@@ -194,3 +194,77 @@ func Test_advisories_matches(t *testing.T) {
 		})
 	}
 }
+
+func Test_advisories_matches_purlSemantics(t *testing.T) {
+	newAdvisory := func(productPURL string) *csaf.Advisory {
+		return &csaf.Advisory{
+			ProductTree: &csaf.ProductTree{
+				Branches: csaf.Branches{
+					&[]csaf.Branch{{
+						Product: &csaf.FullProductName{
+							Name:      &[]string{"test product"}[0],
+							ProductID: &[]csaf.ProductID{"PROD-1"}[0],
+							ProductIdentificationHelper: &[]csaf.ProductIdentificationHelper{{
+								PURL: &[]csaf.PURL{csaf.PURL(productPURL)}[0],
+							}}[0],
+						},
+					}}[0],
+				},
+			},
+			Vulnerabilities: []*csaf.Vulnerability{{
+				CVE: &[]csaf.CVE{"CVE-2026-1234"}[0],
+				ProductStatus: &[]csaf.ProductStatus{{
+					Fixed: &csaf.Products{&[]csaf.ProductID{"PROD-1"}[0]},
+				}}[0],
+			}},
+		}
+	}
+
+	tests := []struct {
+		name        string
+		productPURL string
+		identifiers []string
+		wantMatch   bool
+	}{
+		{
+			name:        "versionless RPM product matches versioned package",
+			productPURL: "pkg:rpm/redhat/glibc",
+			identifiers: []string{"pkg:rpm/redhat/glibc@2.34-60.el9?arch=x86_64&distro=rhel-9"},
+			wantMatch:   true,
+		},
+		{
+			name:        "arch-qualified product matches package with additional qualifiers",
+			productPURL: "pkg:rpm/redhat/glibc@2.34-60.el9?arch=x86_64",
+			identifiers: []string{"pkg:rpm/redhat/glibc@2.34-60.el9?arch=x86_64&distro=rhel-9"},
+			wantMatch:   true,
+		},
+		{
+			name:        "different RPM version does not match",
+			productPURL: "pkg:rpm/redhat/glibc@2.34-60.el9",
+			identifiers: []string{"pkg:rpm/redhat/glibc@2.34-60.el10"},
+			wantMatch:   false,
+		},
+		{
+			name:        "versionless OCI product matches image digest identifier",
+			productPURL: "pkg:oci/ubi-minimal@sha256%3Aabc123",
+			identifiers: []string{"pkg:oci/ubi-minimal@sha256%3Aabc123?repository_url=registry.access.redhat.com%2Fubi9%2Fubi-minimal"},
+			wantMatch:   true,
+		},
+		{
+			name:        "image identifier or package identifier can match",
+			productPURL: "pkg:rpm/redhat/glibc@2.34-60.el9",
+			identifiers: []string{"pkg:oci/ubi-minimal@sha256%3Aabc123", "pkg:rpm/redhat/glibc@2.34-60.el9"},
+			wantMatch:   true,
+		},
+	}
+
+	for _, testToRun := range tests {
+		t.Run(testToRun.name, func(t *testing.T) {
+			advs := advisories{newAdvisory(testToRun.productPURL)}
+			got := advs.matches("CVE-2026-1234", testToRun.identifiers...)
+			if (got != nil) != testToRun.wantMatch {
+				t.Fatalf("advisories.matches() match = %v, want %v", got != nil, testToRun.wantMatch)
+			}
+		})
+	}
+}
