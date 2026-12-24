@@ -49,6 +49,7 @@ func FindResultsByCPEs(vulnProvider vulnerability.Provider, p pkg.Package, upstr
 	for _, c := range p.CPEs {
 		// prefer the CPE version, but if npt specified use the package version
 		searchVersion := c.Attributes.Version
+		hasCPEVersion := searchVersion != "" && searchVersion != wfn.NA && searchVersion != wfn.Any && !isUnknownVersion(searchVersion)
 
 		if p.Type == syftPkg.ApkPkg {
 			searchVersion = cpeversion.Alpine(searchVersion)
@@ -69,8 +70,12 @@ func FindResultsByCPEs(vulnProvider vulnerability.Provider, p pkg.Package, upstr
 
 		format := pkg.VersionFormat(p)
 
-		if format == version.JVMFormat {
-			searchVersion = cpeversion.JVM(searchVersion, c.Attributes.Update)
+		if hasCPEVersion {
+			if format == version.JVMFormat {
+				searchVersion = cpeversion.JVM(searchVersion, c.Attributes.Update)
+			} else {
+				searchVersion = cpeversion.WithUpdate(searchVersion, c.Attributes.Update)
+			}
 		}
 
 		var verObj *version.Version
