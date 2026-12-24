@@ -8,9 +8,13 @@ import (
 	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/grype/pkg"
 	"github.com/anchore/grype/grype/pkg/qualifier"
+	"github.com/anchore/syft/syft/linux"
 )
 
 func TestPlatformCPE_Satisfied(t *testing.T) {
+	const unknownDistroID = "fake-distro"
+	unknownDistro := distro.FromRelease(&linux.Release{ID: unknownDistroID, VersionID: ""}, nil)
+
 	tests := []struct {
 		name        string
 		platformCPE qualifier.Qualifier
@@ -169,6 +173,43 @@ func TestPlatformCPE_Satisfied(t *testing.T) {
 				Distro: &distro.Distro{Type: distro.Alpine},
 			},
 			satisfied: false,
+			hasError:  false,
+		},
+		// Unknown non-empty Linux release distro ID (issue #2796)
+		{
+			name:        "filter windows platform vuln when distro comes from unknown release ID",
+			platformCPE: New("cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"),
+			pkg: pkg.Package{
+				Distro: unknownDistro,
+			},
+			satisfied: false,
+			hasError:  false,
+		},
+		{
+			name:        "filter ubuntu platform vuln when distro comes from unknown release ID",
+			platformCPE: New("cpe:2.3:o:canonical:ubuntu_linux:-:*:*:*:*:*:*:*"),
+			pkg: pkg.Package{
+				Distro: unknownDistro,
+			},
+			satisfied: false,
+			hasError:  false,
+		},
+		{
+			name:        "filter debian platform vuln when distro comes from unknown release ID",
+			platformCPE: New("cpe:2.3:o:debian:debian_linux:-:*:*:*:*:*:*:*"),
+			pkg: pkg.Package{
+				Distro: unknownDistro,
+			},
+			satisfied: false,
+			hasError:  false,
+		},
+		{
+			name:        "no filter on empty linux release with no identifiers",
+			platformCPE: New("cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"),
+			pkg: pkg.Package{
+				Distro: distro.FromRelease(&linux.Release{}, nil),
+			},
+			satisfied: true,
 			hasError:  false,
 		},
 	}

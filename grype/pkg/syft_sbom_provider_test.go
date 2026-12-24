@@ -602,6 +602,69 @@ func Test_PurlList(t *testing.T) {
 	}
 }
 
+func TestProvideFromReader_UnknownDistroID(t *testing.T) {
+	t.Run("preserves unknown non-empty distro ID from SBOM", func(t *testing.T) {
+		sbomJSON := `{
+			"artifacts": [
+				{
+					"id": "php-1",
+					"name": "php",
+					"version": "8.3.0",
+					"type": "binary",
+					"cpes": [
+						{"cpe": "cpe:2.3:a:php:php:8.3.0:*:*:*:*:*:*:*"}
+					],
+					"purl": "pkg:generic/php@8.3.0"
+				}
+			],
+			"source": {"type": "directory", "target": "."},
+			"distro": {
+				"id": "fake-distro",
+				"versionID": ""
+			},
+			"descriptor": {"name": "syft", "version": "1.0.0"},
+			"schema": {"version": "16.0.0", "url": "https://raw.githubusercontent.com/anchore/syft/main/schema/json/schema-16.0.0.json"}
+		}`
+
+		pkgs, ctx, _, err := ProvideFromReader(strings.NewReader(sbomJSON), ProviderConfig{})
+		require.NoError(t, err)
+		require.NotNil(t, ctx.Distro)
+		assert.Equal(t, distro.Type("fake-distro"), ctx.Distro.Type)
+		assert.False(t, ctx.DistroDetectionFailed)
+		require.Len(t, pkgs, 1)
+		require.NotNil(t, pkgs[0].Distro)
+		assert.Equal(t, distro.Type("fake-distro"), pkgs[0].Distro.Type)
+	})
+
+	t.Run("keeps distro nil and marks detection failed when distro has no identifiers", func(t *testing.T) {
+		sbomJSON := `{
+			"artifacts": [
+				{
+					"id": "php-1",
+					"name": "php",
+					"version": "8.3.0",
+					"type": "binary",
+					"purl": "pkg:generic/php@8.3.0"
+				}
+			],
+			"source": {"type": "directory", "target": "."},
+			"distro": {
+				"id": "",
+				"versionID": "8"
+			},
+			"descriptor": {"name": "syft", "version": "1.0.0"},
+			"schema": {"version": "16.0.0", "url": "https://raw.githubusercontent.com/anchore/syft/main/schema/json/schema-16.0.0.json"}
+		}`
+
+		pkgs, ctx, _, err := ProvideFromReader(strings.NewReader(sbomJSON), ProviderConfig{})
+		require.NoError(t, err)
+		assert.Nil(t, ctx.Distro)
+		assert.True(t, ctx.DistroDetectionFailed)
+		require.Len(t, pkgs, 1)
+		assert.Nil(t, pkgs[0].Distro)
+	})
+}
+
 func testFixChannels() []distro.FixChannel {
 	return distro.DefaultFixChannels()
 }
