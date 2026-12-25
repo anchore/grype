@@ -17,6 +17,7 @@ type SyftProviderConfig struct {
 	Platform               string
 	Exclusions             []string
 	Name                   string
+	Version                string
 	DefaultImagePullSource string
 	Sources                []string
 }
