@@ -29,6 +29,8 @@ func VersionFormat(p Package) version.Format {
 		return version.GolangFormat
 	case syftPkg.AlpmPkg:
 		return version.PacmanFormat
+	case syftPkg.DotnetPkg:
+		return version.NugetFormat
 	}
 
 	if isJvmPackage(p) {
