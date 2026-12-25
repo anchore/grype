@@ -160,6 +160,7 @@
  ],
  "source": {
   "type": "directory",
+  "name": "/some/path",
   "target": "/some/path"
  },
  "distro": {
