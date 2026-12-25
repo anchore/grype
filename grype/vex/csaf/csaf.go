@@ -92,17 +92,27 @@ func (advisories advisories) matches(vulnID, purl string) *advisoryMatch {
 				continue
 			}
 
-			productsByStatus := map[status]*csaf.Products{
-				firstAffected:      vuln.ProductStatus.FirstAffected,
-				firstFixed:         vuln.ProductStatus.FirstFixed,
-				fixed:              vuln.ProductStatus.Fixed,
-				knownAffected:      vuln.ProductStatus.KnownAffected,
-				knownNotAffected:   vuln.ProductStatus.KnownNotAffected,
-				lastAffected:       vuln.ProductStatus.LastAffected,
-				recommended:        vuln.ProductStatus.Recommended,
-				underInvestigation: vuln.ProductStatus.UnderInvestigation,
+			// Check statuses in a fixed precedence order rather than map
+			// iteration order. A product can be listed under more than one
+			// status: CSAF 2.0 section 6.1.6 allows recommending a version
+			// that is still affected, in which case the affected status
+			// must win so the match is not suppressed. Non-suppressing
+			// statuses therefore come before suppressing ones.
+			productsByStatus := []struct {
+				status   status
+				products *csaf.Products
+			}{
+				{firstAffected, vuln.ProductStatus.FirstAffected},
+				{knownAffected, vuln.ProductStatus.KnownAffected},
+				{lastAffected, vuln.ProductStatus.LastAffected},
+				{underInvestigation, vuln.ProductStatus.UnderInvestigation},
+				{firstFixed, vuln.ProductStatus.FirstFixed},
+				{fixed, vuln.ProductStatus.Fixed},
+				{recommended, vuln.ProductStatus.Recommended},
+				{knownNotAffected, vuln.ProductStatus.KnownNotAffected},
 			}
-			for status, products := range productsByStatus {
+			for _, entry := range productsByStatus {
+				status, products := entry.status, entry.products
 				if products == nil {
 					continue
 				}

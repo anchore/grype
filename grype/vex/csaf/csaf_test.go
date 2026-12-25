@@ -194,3 +194,40 @@ func Test_advisories_matches(t *testing.T) {
 		})
 	}
 }
+
+func Test_advisories_matches_affectedWinsOverRecommended(t *testing.T) {
+	// CSAF 2.0 section 6.1.6 allows a vendor to recommend a version that is
+	// still affected, listing the product under both statuses. The affected
+	// status must win so the match is not suppressed.
+	productID := csaf.ProductID("P1")
+	purl := csaf.PURL("pkg:rpm/sles/perl-base@5.26.1-150300.17.26.1?arch=x86_64&distro=sles-15.7")
+	cve := csaf.CVE("CVE-2026-19487")
+	adv := &csaf.Advisory{
+		ProductTree: &csaf.ProductTree{
+			FullProductNames: &csaf.FullProductNames{
+				{
+					Name:      &[]string{"perl-base 5.26.1-150300.17.26.1"}[0],
+					ProductID: &productID,
+					ProductIdentificationHelper: &csaf.ProductIdentificationHelper{
+						PURL: &purl,
+					},
+				},
+			},
+		},
+		Vulnerabilities: []*csaf.Vulnerability{{
+			CVE: &cve,
+			ProductStatus: &csaf.ProductStatus{
+				KnownAffected: &csaf.Products{&productID},
+				Recommended:   &csaf.Products{&productID},
+			},
+		}},
+	}
+
+	got := advisories{adv}.matches(string(cve), string(purl))
+	if got == nil {
+		t.Fatal("expected a match, got nil")
+	}
+	if got.Status != knownAffected {
+		t.Errorf("status = %q, want %q", got.Status, knownAffected)
+	}
+}

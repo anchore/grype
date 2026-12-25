@@ -19,9 +19,11 @@ const (
 func matchesVexStatus(csafStatus status, status vexStatus.Status) bool {
 	// CSAF implementation has slightly different, richer statuses than the original VEX proposed by CISA
 	switch csafStatus {
-	case firstAffected, knownAffected, lastAffected, recommended:
+	case firstAffected, knownAffected, lastAffected:
 		return status == vexStatus.Affected
-	case firstFixed, fixed:
+	case firstFixed, fixed, recommended:
+		// CSAF 2.0 section 3.2.3.9: recommended versions have a fix and are
+		// the vendor-recommended versions for fixing the vulnerability.
 		return status == vexStatus.Fixed
 	case knownNotAffected:
 		return status == vexStatus.NotAffected
