@@ -196,13 +196,6 @@ func matchingRule(ignoreRules []match.IgnoreRule, m match.Match, advMatch *advis
 			continue
 		}
 
-		// If the vulnerability is blank in the rule it means we will honor
-		// any status with any vulnerability. Alternatively, if the vulnerability
-		// is set, the rule applies if it is the same in the advisory match and the rule.
-		if rule.Vulnerability == "" || advMatch.cve() == rule.Vulnerability {
-			return &rule
-		}
-
 		// If the rule applies to a VEX justification it needs to match the
 		// advisory match statement, note that justifications only apply to not_affected:
 		if matchesVexStatus(advMatch.Status, vexStatus.NotAffected) && rule.VexJustification != "" &&
@@ -210,7 +203,10 @@ func matchingRule(ignoreRules []match.IgnoreRule, m match.Match, advMatch *advis
 			continue
 		}
 
-		if advMatch.cve() == rule.Vulnerability {
+		// If the vulnerability is blank in the rule it means we will honor
+		// any status with any vulnerability. Alternatively, if the vulnerability
+		// is set, the rule applies if it is the same in the advisory match and the rule.
+		if rule.Vulnerability == "" || advMatch.cve() == rule.Vulnerability {
 			return &rule
 		}
 	}
