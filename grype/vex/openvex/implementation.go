@@ -259,17 +259,34 @@ func subcomponentIdentifiersFromMatch(m *match.Match) []string {
 func findMatchingStatement(doc *openvex.VEX, vulnID string, products []string, subcmp []string) (stmt *openvex.Statement, product string, subcomponents []string) {
 	for _, product := range products {
 		if stmts := doc.Matches(vulnID, product, subcmp); len(stmts) != 0 {
-			return &stmts[0], product, subcmp
+			return newestStatement(stmts), product, subcmp
 		}
 	}
 
 	for _, pkgID := range subcmp {
 		if stmts := doc.Matches(vulnID, pkgID, nil); len(stmts) != 0 {
-			return &stmts[0], pkgID, nil
+			return newestStatement(stmts), pkgID, nil
 		}
 	}
 
 	return nil, "", nil
+}
+
+// newestStatement picks the statement that applies when several of them match the same
+// vulnerability and product. OpenVEX describes a document as "a sequence of statements,
+// each overriding, but also enriching the previous ones", so the newest statement wins.
+// Matches returns the statements oldest first and, when their timestamps tie, in reverse
+// document order, so taking the latest timestamp and keeping the first of equals keeps
+// both the timestamps and the document order.
+func newestStatement(stmts []openvex.Statement) *openvex.Statement {
+	chosen := 0
+	for i := 1; i < len(stmts); i++ {
+		chosenTS, candidateTS := stmts[chosen].Timestamp, stmts[i].Timestamp
+		if candidateTS != nil && (chosenTS == nil || candidateTS.After(*chosenTS)) {
+			chosen = i
+		}
+	}
+	return &stmts[chosen]
 }
 
 // FilterMatches takes a set of scanning results and moves any results marked in
