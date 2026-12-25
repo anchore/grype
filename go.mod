@@ -27,7 +27,7 @@ require (
 	github.com/dave/jennifer v1.7.1
 	github.com/dustin/go-humanize v1.1.0
 	github.com/facebookincubator/nvdtools v0.1.5
-	github.com/gabriel-vasile/mimetype v1.4.16
+	github.com/gabriel-vasile/mimetype v1.4.17
 	github.com/gkampitakis/go-snaps v0.5.26
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-test/deep v1.1.2
