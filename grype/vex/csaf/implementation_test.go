@@ -183,6 +183,112 @@ func Test_matchingRule(t *testing.T) {
 			allowedStatuses: vexStatus.IgnoreList(), // [Fixed, NotAffected] - doesn't include UnderInvestigation
 			expected:        nil,                    // Should return nil since under_investigation is not in allowed statuses
 		},
+		{
+			name: "not_affected rule with non-matching justification and blank vulnerability should return nil",
+			ignoreRules: []match.IgnoreRule{
+				{
+					Namespace:        "vex",
+					VexStatus:        "not_affected",
+					VexJustification: string(csaf.CSAFFlagLabelVulnerableCodeNotPresent),
+				},
+			},
+			m: match.Match{
+				Vulnerability: vulnerability.Vulnerability{
+					Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
+				},
+				Package: pkg.Package{Name: "test-package"},
+			},
+			advMatch: &advisoryMatch{
+				Vulnerability: &csaf.Vulnerability{
+					CVE: func() *csaf.CVE { cve := csaf.CVE("CVE-2023-1234"); return &cve }(),
+					Flags: csaf.Flags{
+						{
+							Label: func() *csaf.FlagLabel { l := csaf.CSAFFlagLabelInlineMitigationsAlreadyExist; return &l }(),
+							ProductIds: &csaf.Products{
+								func() *csaf.ProductID { id := csaf.ProductID("test-product-1"); return &id }(),
+							},
+						},
+					},
+				},
+				Status:    knownNotAffected,
+				ProductID: "test-product-1",
+			},
+			allowedStatuses: vexStatus.IgnoreList(),
+			expected:        nil,
+		},
+		{
+			name: "not_affected rule with non-matching justification and matching vulnerability should return nil",
+			ignoreRules: []match.IgnoreRule{
+				{
+					Namespace:        "vex",
+					Vulnerability:    "CVE-2023-1234",
+					VexStatus:        "not_affected",
+					VexJustification: string(csaf.CSAFFlagLabelVulnerableCodeNotPresent),
+				},
+			},
+			m: match.Match{
+				Vulnerability: vulnerability.Vulnerability{
+					Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
+				},
+				Package: pkg.Package{Name: "test-package"},
+			},
+			advMatch: &advisoryMatch{
+				Vulnerability: &csaf.Vulnerability{
+					CVE: func() *csaf.CVE { cve := csaf.CVE("CVE-2023-1234"); return &cve }(),
+					Flags: csaf.Flags{
+						{
+							Label: func() *csaf.FlagLabel { l := csaf.CSAFFlagLabelInlineMitigationsAlreadyExist; return &l }(),
+							ProductIds: &csaf.Products{
+								func() *csaf.ProductID { id := csaf.ProductID("test-product-1"); return &id }(),
+							},
+						},
+					},
+				},
+				Status:    knownNotAffected,
+				ProductID: "test-product-1",
+			},
+			allowedStatuses: vexStatus.IgnoreList(),
+			expected:        nil,
+		},
+		{
+			name: "not_affected rule with matching justification should return rule",
+			ignoreRules: []match.IgnoreRule{
+				{
+					Namespace:        "vex",
+					Vulnerability:    "CVE-2023-1234",
+					VexStatus:        "not_affected",
+					VexJustification: string(csaf.CSAFFlagLabelVulnerableCodeNotPresent),
+				},
+			},
+			m: match.Match{
+				Vulnerability: vulnerability.Vulnerability{
+					Reference: vulnerability.Reference{ID: "CVE-2023-1234"},
+				},
+				Package: pkg.Package{Name: "test-package"},
+			},
+			advMatch: &advisoryMatch{
+				Vulnerability: &csaf.Vulnerability{
+					CVE: func() *csaf.CVE { cve := csaf.CVE("CVE-2023-1234"); return &cve }(),
+					Flags: csaf.Flags{
+						{
+							Label: func() *csaf.FlagLabel { l := csaf.CSAFFlagLabelVulnerableCodeNotPresent; return &l }(),
+							ProductIds: &csaf.Products{
+								func() *csaf.ProductID { id := csaf.ProductID("test-product-1"); return &id }(),
+							},
+						},
+					},
+				},
+				Status:    knownNotAffected,
+				ProductID: "test-product-1",
+			},
+			allowedStatuses: vexStatus.IgnoreList(),
+			expected: &match.IgnoreRule{
+				Namespace:        "vex",
+				Vulnerability:    "CVE-2023-1234",
+				VexStatus:        "not_affected",
+				VexJustification: string(csaf.CSAFFlagLabelVulnerableCodeNotPresent),
+			},
+		},
 	}
 
 	for _, tt := range tests {
