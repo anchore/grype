@@ -30,7 +30,7 @@ require (
 	github.com/gabriel-vasile/mimetype v1.4.17
 	github.com/gkampitakis/go-snaps v0.5.26
 	github.com/glebarez/sqlite v1.11.0
-	github.com/go-test/deep v1.1.2
+	github.com/go-test/deep v1.2.0
 	github.com/go-viper/mapstructure/v2 v2.5.0
 	github.com/gocsaf/csaf/v3 v3.7.1
 	github.com/gohugoio/hashstructure v0.6.0
