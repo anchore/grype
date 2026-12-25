@@ -13,7 +13,7 @@ permissions: {}
 jobs:
   analyze:
     name: Analyze
-    uses: anchore/workflows/.github/workflows/codeql.yaml@7212994dc8fc3a53fe9c8e766ab5b4ddd16ea3d4 # v0.8.0
+    uses: anchore/workflows/.github/workflows/codeql.yaml@193ff27482c8195711d7acbb189c138971a5e68c # v0.8.1
     permissions:
       security-events: write
       packages: read
