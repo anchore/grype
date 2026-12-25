@@ -250,3 +250,27 @@ func TestFuzzyVersion_Compare_NilScenarios(t *testing.T) {
 		})
 	}
 }
+
+func TestFuzzyVersion_Compare_PatchSuffix(t *testing.T) {
+	// Unknown-format versions keep SemVer ordering: a patch suffix is a
+	// pre-release sorting before the base release. Composer ordering is
+	// covered by TestComposerVersion_Compare_PatchSuffix.
+	tests := []struct {
+		name string
+		a    string
+		b    string
+		want int
+	}{
+		{name: "-p1 sorts before base release", a: "2.3.2-p1", b: "2.3.2", want: -1},
+		{name: "base release sorts after -p1", a: "2.3.2", b: "2.3.2-p1", want: 1},
+		{name: "-preview1 stays semver prerelease before base", a: "1.0.0-preview1", b: "1.0.0", want: -1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := New(tt.a, UnknownFormat).Compare(New(tt.b, UnknownFormat))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
