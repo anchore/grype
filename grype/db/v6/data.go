@@ -259,6 +259,8 @@ func versionAgnosticSearchRules() []SearchRule {
 // even when it has no rules, and an older DB gets only versionAgnosticSearchRules. Patterns are anchored,
 // so partial matches need an explicit `.*`.
 func KnownSearchRules() []SearchRule {
+	const debianNewerKernel = `.*~deb\d+u\d+`
+
 	return slices.Concat(versionAgnosticSearchRules(), rapidfortRPMRules(afterSearchRules), []SearchRule{
 		// no rf- name rule for dpkg: rf- names appear in both streams
 		{Action: SearchRuleReplace, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortUbuntuDistro,
@@ -267,10 +269,18 @@ func KnownSearchRules() []SearchRule {
 			MatchEcosystem: debEcosystem, MatchPackageVersion: rapidfortDpkgRebuildMarker, ReplacementChannel: new("rf"), Priority: highestPriority},
 
 		// Debian installs the signed builds of its kernel images, whose source is linux-signed-<arch>, but files
-		// kernel records under linux alone. The rule matches the image rather than that source, as only the image
+		// kernel records under linux alone. The rules match the image rather than that source, as only the image
 		// has the version of linux: 6.1.38-1 is built from linux-signed-amd64 6.1.38+1, which sorts after 6.1.38-2.
+		// Metapackages (linux-image-amd64) are left out: they install an image that is searched itself, and until
+		// Debian 10 they had a version of their own (4.19+105+deb10u22).
 		{Action: SearchRuleAdd, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: "debian", MatchEcosystem: debEcosystem,
-			MatchPackageName: `linux-image-.*`, ExcludePackageName: `.*-(?:unsigned|dbg)`, ReplacementPackageName: "linux"},
+			MatchPackageName: `linux-image-\d+\.\d+\.\d+.*`, ExcludePackageName: `.*-(?:unsigned|dbg)`,
+			ExcludePackageVersion: debianNewerKernel, ReplacementPackageName: "linux"},
+
+		// a newer kernel for an older release has a source and records of its own: 6.12.122-1~deb12u1 is linux-6.12
+		{Action: SearchRuleAdd, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: "debian", MatchEcosystem: debEcosystem,
+			MatchPackageName: `linux-image-(?P<series>\d+\.\d+)\.\d+.*`, ExcludePackageName: `.*-(?:unsigned|dbg)`,
+			MatchPackageVersion: debianNewerKernel, ReplacementPackageName: "linux-${series}"},
 
 		// rapidfort-alpine data is complete, so its packages are not searched by CPE
 		{Action: SearchRuleDrop, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortAlpineDistro,

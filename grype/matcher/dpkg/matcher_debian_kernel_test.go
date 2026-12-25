@@ -9,11 +9,13 @@ import (
 )
 
 // Debian builds its signed kernel images from linux-signed-<arch>, but files kernel CVEs under linux alone.
-// The debian-signed-kernel fixture holds two linux records of Debian 12, fixed in 6.1.38-2 and 6.1.38-4.
+// The debian-signed-kernel fixture holds two linux records of Debian 12, fixed in 6.1.38-2 and 6.1.38-4, and one
+// of linux-6.12, the source of the newer kernel Debian 12 also ships.
 func TestMatcherDpkg_DebianSignedKernel(t *testing.T) {
 	const (
 		zenbleed = "CVE-2023-20593" // fixed in 6.1.38-2
 		downfall = "CVE-2022-40982" // fixed in 6.1.38-4
+		newer    = "CVE-2024-58074" // of linux-6.12, fixed in 6.12.115-2~deb12u1
 	)
 
 	tests := []struct {
@@ -63,6 +65,32 @@ func TestMatcherDpkg_DebianSignedKernel(t *testing.T) {
 			upstream:        "linux-signed-arm64",
 			upstreamVersion: "6.1.38+1",
 			vulnerable:      []string{zenbleed, downfall},
+		},
+		{
+			name:            "signed image of a newer kernel, older than its fix",
+			pkgName:         "linux-image-6.12.100+deb12-amd64",
+			pkgVersion:      "6.12.100-1~deb12u1",
+			arch:            "amd64",
+			upstream:        "linux-signed-6.12-amd64",
+			upstreamVersion: "6.12.100+1~deb12u1",
+			vulnerable:      []string{newer},
+		},
+		{
+			name:            "signed image of a newer kernel, with its fix",
+			pkgName:         "linux-image-6.12.122+deb12-amd64",
+			pkgVersion:      "6.12.122-1~deb12u1",
+			arch:            "amd64",
+			upstream:        "linux-signed-6.12-amd64",
+			upstreamVersion: "6.12.122+1~deb12u1",
+			fixed:           []string{newer},
+		},
+		{
+			name:            "metapackage is not a kernel",
+			pkgName:         "linux-image-amd64",
+			pkgVersion:      "6.1.38-1",
+			arch:            "amd64",
+			upstream:        "linux-signed-amd64",
+			upstreamVersion: "6.1.38+1",
 		},
 		{
 			name:            "unsigned image is matched by its source",

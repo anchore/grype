@@ -761,9 +761,19 @@ func TestVulnerabilityProvider_SearchRewrites_KnownDebianKernelRule(t *testing.T
 			want:   []searched{base(dbn, "linux-image-6.1.0-10-amd64"), ruled(dbn, "linux", 0)},
 		},
 		{
-			name:   "signed image metapackage also searches linux",
+			name:   "signed image metapackage, whose image is searched itself",
 			search: nameSearch(searchOf("linux-image-amd64", "6.1.38-1", debian, deb)),
-			want:   []searched{base(dbn, "linux-image-amd64"), ruled(dbn, "linux", 0)},
+			want:   []searched{base(dbn, "linux-image-amd64")},
+		},
+		{
+			name:   "signed image of a newer kernel searches the source of its series",
+			search: nameSearch(searchOf("linux-image-6.12.122+deb12-amd64", "6.12.122-1~deb12u1", debian, deb)),
+			want:   []searched{base(dbn, "linux-image-6.12.122+deb12-amd64"), ruled(dbn, "linux-6.12", 0)},
+		},
+		{
+			name:   "signed image of a backported kernel searches linux",
+			search: nameSearch(searchOf("linux-image-6.12.95+bpo-amd64", "6.12.95-1~bpo12+1", debian, deb)),
+			want:   []searched{base(dbn, "linux-image-6.12.95+bpo-amd64"), ruled(dbn, "linux", 0)},
 		},
 		{
 			name:   "unsigned image, whose source is linux",
