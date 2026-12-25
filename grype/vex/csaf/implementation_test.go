@@ -165,6 +165,71 @@ func Test_matchingRule(t *testing.T) {
 			},
 		},
 		{
+			name: "ignore rule justification does not match statement",
+			ignoreRules: []match.IgnoreRule{
+				{
+					Namespace:        "vex",
+					Vulnerability:    "CVE-2023-9012",
+					VexStatus:        "not_affected",
+					VexJustification: "vulnerable_code_not_present",
+				},
+			},
+			m: match.Match{
+				Vulnerability: vulnerability.Vulnerability{
+					Reference: vulnerability.Reference{ID: "CVE-2023-9012"},
+				},
+				Package: pkg.Package{Name: "test-package"},
+			},
+			advMatch: &advisoryMatch{
+				Vulnerability: &csaf.Vulnerability{
+					CVE: &[]csaf.CVE{"CVE-2023-9012"}[0],
+					Flags: []*csaf.Flag{{
+						ProductIds: &csaf.Products{&[]csaf.ProductID{"test-product-justification"}[0]},
+						Label:      &[]csaf.FlagLabel{"inline_mitigations_already_exist"}[0],
+					}},
+				},
+				Status:    knownNotAffected,
+				ProductID: "test-product-justification",
+			},
+			allowedStatuses: vexStatus.IgnoreList(),
+			expected:        nil,
+		},
+		{
+			name: "ignore rule justification matches statement",
+			ignoreRules: []match.IgnoreRule{
+				{
+					Namespace:        "vex",
+					Vulnerability:    "CVE-2023-9012",
+					VexStatus:        "not_affected",
+					VexJustification: "inline_mitigations_already_exist",
+				},
+			},
+			m: match.Match{
+				Vulnerability: vulnerability.Vulnerability{
+					Reference: vulnerability.Reference{ID: "CVE-2023-9012"},
+				},
+				Package: pkg.Package{Name: "test-package"},
+			},
+			advMatch: &advisoryMatch{
+				Vulnerability: &csaf.Vulnerability{
+					CVE: &[]csaf.CVE{"CVE-2023-9012"}[0],
+					Flags: []*csaf.Flag{{
+						ProductIds: &csaf.Products{&[]csaf.ProductID{"test-product-justification"}[0]},
+						Label:      &[]csaf.FlagLabel{"inline_mitigations_already_exist"}[0],
+					}},
+				},
+				Status:    knownNotAffected,
+				ProductID: "test-product-justification",
+			},
+			allowedStatuses: vexStatus.IgnoreList(),
+			expected: &match.IgnoreRule{
+				Namespace:        "vex",
+				Vulnerability:    "CVE-2023-9012",
+				VexStatus:        "not_affected",
+				VexJustification: "inline_mitigations_already_exist",
+			},
+		},
+		{
 			name:        "no ignore rules, under_investigation status should return nil",
 			ignoreRules: []match.IgnoreRule{}, // No existing ignore rules
 			m: match.Match{
