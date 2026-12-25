@@ -125,7 +125,7 @@ jobs:
     if: ${{ always() && (needs.release.result == 'success' || github.event.inputs.phase == 'install-script-only') }}
     permissions:
       contents: read
-    uses: anchore/workflows/.github/workflows/release-install-script.yaml@7212994dc8fc3a53fe9c8e766ab5b4ddd16ea3d4 # v0.8.0
+    uses: anchore/workflows/.github/workflows/release-install-script.yaml@193ff27482c8195711d7acbb189c138971a5e68c # v0.8.1
     with:
       tag: ${{ github.event.inputs.version }}
     secrets:
