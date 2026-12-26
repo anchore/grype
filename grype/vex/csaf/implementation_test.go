@@ -13,6 +13,7 @@ import (
 	"github.com/anchore/grype/grype/pkg"
 	vexStatus "github.com/anchore/grype/grype/vex/status"
 	"github.com/anchore/grype/grype/vulnerability"
+	"github.com/anchore/syft/syft/source"
 )
 
 func Test_newerCurrentReleaseDateFirst(t *testing.T) {
@@ -195,6 +196,87 @@ func Test_matchingRule(t *testing.T) {
 			if d := cmp.Diff(*result, *tt.expected); d != "" {
 				t.Errorf("mismatch (-want +got):\n%s", d)
 			}
+		})
+	}
+}
+
+func TestProcessor_FilterMatches_CSAFProductMatching(t *testing.T) {
+	const digest = "sha256:124c7d2707904eea7431fffe91522a01e5a861a624ee31d03372cc1d138a3126"
+
+	newAdvisory := func(productPURL string) *csaf.Advisory {
+		return &csaf.Advisory{
+			ProductTree: &csaf.ProductTree{
+				Branches: csaf.Branches{
+					&[]csaf.Branch{{
+						Product: &csaf.FullProductName{
+							Name:      &[]string{"test product"}[0],
+							ProductID: &[]csaf.ProductID{"PROD-1"}[0],
+							ProductIdentificationHelper: &[]csaf.ProductIdentificationHelper{{
+								PURL: &[]csaf.PURL{csaf.PURL(productPURL)}[0],
+							}}[0],
+						},
+					}}[0],
+				},
+			},
+			Vulnerabilities: []*csaf.Vulnerability{{
+				CVE: &[]csaf.CVE{"CVE-2026-1234"}[0],
+				ProductStatus: &[]csaf.ProductStatus{{
+					Fixed: &csaf.Products{&[]csaf.ProductID{"PROD-1"}[0]},
+				}}[0],
+			}},
+		}
+	}
+
+	tests := []struct {
+		name             string
+		productPURL      string
+		pkgContext       *pkg.Context
+		packagePURL      string
+		wantIgnoredCount int
+	}{
+		{
+			name:        "OCI image product matches scanned image digest",
+			productPURL: "pkg:oci/ubi-minimal@sha256%3A124c7d2707904eea7431fffe91522a01e5a861a624ee31d03372cc1d138a3126",
+			pkgContext: &pkg.Context{
+				Source: &source.Description{
+					Name: "ubi-minimal",
+					Metadata: source.ImageMetadata{
+						RepoDigests: []string{"registry.access.redhat.com/ubi9/ubi-minimal@" + digest},
+					},
+				},
+			},
+			packagePURL:      "pkg:rpm/redhat/glibc@2.34-60.el9?arch=x86_64",
+			wantIgnoredCount: 1,
+		},
+		{
+			name:             "versionless RPM product matches versioned package",
+			productPURL:      "pkg:rpm/redhat/glibc",
+			packagePURL:      "pkg:rpm/redhat/glibc@2.34-60.el9?arch=x86_64&distro=rhel-9",
+			wantIgnoredCount: 1,
+		},
+		{
+			name:             "version mismatch leaves match active",
+			productPURL:      "pkg:rpm/redhat/glibc@2.34-60.el9",
+			packagePURL:      "pkg:rpm/redhat/glibc@2.34-60.el10",
+			wantIgnoredCount: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			matches := match.NewMatches(match.Match{
+				Vulnerability: vulnerability.Vulnerability{
+					Reference: vulnerability.Reference{ID: "CVE-2026-1234"},
+				},
+				Package: pkg.Package{
+					Name: "glibc",
+					PURL: tt.packagePURL,
+				},
+			})
+			remaining, ignored, err := New().FilterMatches(advisories{newAdvisory(tt.productPURL)}, nil, tt.pkgContext, &matches, nil)
+			require.NoError(t, err)
+			require.Len(t, ignored, tt.wantIgnoredCount)
+			require.Len(t, remaining.Sorted(), 1-tt.wantIgnoredCount)
 		})
 	}
 }

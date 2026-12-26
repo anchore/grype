@@ -54,9 +54,13 @@ func (ovm *Processor) ReadVexDocuments(docs []string) (any, error) {
 	return vexdata, nil
 }
 
-// productIdentifiersFromContext reads the package context and returns software
+// ProductIdentifiersFromContext reads the package context and returns software
 // identifiers identifying the scanned image.
-func productIdentifiersFromContext(pkgContext *pkg.Context) []string {
+func ProductIdentifiersFromContext(pkgContext *pkg.Context) []string {
+	if pkgContext == nil || pkgContext.Source == nil {
+		return []string{}
+	}
+
 	switch v := pkgContext.Source.Metadata.(type) {
 	case source.ImageMetadata:
 		tagIdentifiers := identifiersFromTags(v.Tags, pkgContext.Source.Name)
@@ -284,7 +288,7 @@ func (ovm *Processor) FilterMatches(
 
 	remainingMatches := match.NewMatches()
 
-	products := productIdentifiersFromContext(pkgContext)
+	products := ProductIdentifiersFromContext(pkgContext)
 
 	// TODO(alex): should we apply the vex ignore rules to the already ignored matches?
 	// that way the end user sees all of the reasons a match was ignored in case multiple apply
@@ -393,7 +397,7 @@ func (ovm *Processor) AugmentMatches(
 
 	additionalIgnoredMatches := []match.IgnoredMatch{}
 
-	products := productIdentifiersFromContext(pkgContext)
+	products := ProductIdentifiersFromContext(pkgContext)
 
 	// Now, let's go through grype's matches
 	for i := range ignoredMatches {
