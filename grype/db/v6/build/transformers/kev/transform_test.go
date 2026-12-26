@@ -115,3 +115,16 @@ func loadFixture(t *testing.T, fixturePath string) []unmarshal.KnownExploitedVul
 	require.NoError(t, err)
 	return entries
 }
+
+func TestGetURLsRequiresHTTPScheme(t *testing.T) {
+	urls, notes := getURLs(
+		nil,
+		"HTTP/2 Rapid Reset vulnerability; HTTPS management console; https://example.com/advisory; http://example.org/info; HTTPS://example.com/upper",
+	)
+	require.Equal(t, []string{
+		"https://example.com/advisory",
+		"http://example.org/info",
+		"HTTPS://example.com/upper",
+	}, urls)
+	require.Equal(t, "HTTP/2 Rapid Reset vulnerability; HTTPS management console", notes)
+}
