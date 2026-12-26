@@ -1639,7 +1639,7 @@ func Test_RemovePackagesByOverlap(t *testing.T) {
 			pkgs := FromCollection(test.sbom.Artifacts.Packages, test.sbom.Relationships, SynthesisConfig{}, func(out *Package, purl packageurl.PackageURL, pkg syftPkg.Package) {
 				out.Distro = d
 			})
-			pkgs = removePackagesByOverlap(pkgs)
+			pkgs = removePackagesByOverlap(pkgs, ProviderConfig{})
 			var pkgNames []string
 			for _, p := range pkgs {
 				pkgNames = append(pkgNames, fmt.Sprintf("%s:%s@%s", p.Type, p.Name, p.Version))
@@ -1738,7 +1738,7 @@ func Test_ExcludeRetainsCorrectRelationships(t *testing.T) {
 
 	// alpine is not a comprehensive distro and python is not a binary package,
 	// rpm is a comprehensive that should remove the overlapping npm package
-	pkgs = removePackagesByOverlap(pkgs)
+	pkgs = removePackagesByOverlap(pkgs, ProviderConfig{})
 	assert.Len(t, pkgs, 5)
 
 	// apply exclusions to filter out packages at /excluded/**
