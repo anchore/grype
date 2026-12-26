@@ -77,7 +77,7 @@ jobs:
 
       # go-make's setup only (not ./.github/actions/bootstrap): no apt, binny tools, or fixture cache are needed
       - name: Setup go + go-make tooling
-        uses: anchore/go-make/.github/actions/setup@e98832b8bbb5fc2e357da01c407e45c843bfa366 # v0.9.7
+        uses: anchore/go-make/.github/actions/setup@3d8f5a349a273efde34511ddf6a271d02558111d # v0.9.8-0.20261225100922-3d8f5a349a27
 
       - name: Run unit tests
         run: make unit
@@ -283,7 +283,7 @@ jobs:
 
       # go-make's setup only (not ./.github/actions/bootstrap): the test only needs make + the snapshot binary
       - name: Setup go + go-make tooling
-        uses: anchore/go-make/.github/actions/setup@e98832b8bbb5fc2e357da01c407e45c843bfa366 # v0.9.7
+        uses: anchore/go-make/.github/actions/setup@3d8f5a349a273efde34511ddf6a271d02558111d # v0.9.8-0.20261225100922-3d8f5a349a27
 
       - name: Install image builder
         run: |
