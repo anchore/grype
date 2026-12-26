@@ -242,3 +242,40 @@ func TestGenericConstraint_Satisfied_UnknownFormatComparison(t *testing.T) {
 		})
 	}
 }
+
+// a configured MissingEpochStrategy must not take away the fallback to the constraint's format when the
+// constraint cannot be parsed as the version's own format.
+func TestGenericConstraint_Satisfied_CrossFormatWithMissingEpochStrategy(t *testing.T) {
+	// neither parses as a semantic version
+	const (
+		rpmConstraint = "< 1:1.2.3-1.el9"
+		debConstraint = "< 1:1.2.3-1"
+	)
+
+	tests := []struct {
+		name       string
+		constraint string
+		format     Format
+		strategy   MissingEpochStrategy
+		satisfied  bool
+	}{
+		{name: "rpm, not configured", constraint: rpmConstraint, format: RpmFormat, satisfied: false},
+		{name: "rpm, zero", constraint: rpmConstraint, format: RpmFormat, strategy: MissingEpochStrategyZero, satisfied: true},
+		{name: "rpm, auto", constraint: rpmConstraint, format: RpmFormat, strategy: MissingEpochStrategyAuto, satisfied: false},
+		{name: "deb, not configured", constraint: debConstraint, format: DebFormat, satisfied: true},
+		{name: "deb, zero", constraint: debConstraint, format: DebFormat, strategy: MissingEpochStrategyZero, satisfied: true},
+		{name: "deb, auto", constraint: debConstraint, format: DebFormat, strategy: MissingEpochStrategyAuto, satisfied: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := GetConstraint(tt.constraint, tt.format)
+			require.NoError(t, err)
+
+			v := NewWithConfig("1.2.4", SemanticFormat, ComparisonConfig{MissingEpochStrategy: tt.strategy})
+			satisfied, err := c.Satisfied(v)
+			require.NoError(t, err)
+			assert.Equal(t, tt.satisfied, satisfied)
+		})
+	}
+}
