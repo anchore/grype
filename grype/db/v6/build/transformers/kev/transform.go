@@ -52,7 +52,8 @@ func getURLs(aux []string, notes string) ([]string, string) {
 		for _, part := range parts {
 			part = strings.TrimSpace(part)
 
-			if strings.HasPrefix(strings.ToLower(part), "http") {
+			lower := strings.ToLower(part)
+			if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
 				url := part
 				if !urlSet.Has(url) {
 					urlSet.Add(url)
