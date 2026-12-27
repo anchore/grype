@@ -138,6 +138,14 @@ func getPackageHandle(product *govex.Product, vuln *unmarshal.OpenVEXVulnerabili
 			Package:   pkg,
 			BlobValue: getPackageBlob(aliases, purl.Version, purl.Type, db.FixedStatus, fixes),
 		})
+	case govex.StatusUnderInvestigation:
+		// under_investigation is a valid OpenVEX status, but it asserts neither
+		// affected nor not-affected, so it must not create an affected handle or
+		// suppress a match. Skip the product instead of erroring: an error here
+		// aborts the whole DB build for every provider.
+		log.WithFields("vulnerability", getName(vuln), "purl", purl.String()).
+			Debug("skipping under_investigation openvex statement")
+		return nil, nil, nil
 	default:
 		err = fmt.Errorf("invalid vuln states %s", vuln.Status)
 	}
