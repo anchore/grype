@@ -718,6 +718,27 @@ func Test_GetPackageHandles(t *testing.T) {
 			},
 		},
 		{
+			name: "under_investigation status is skipped, not an error",
+			vuln: govex.Statement{
+				ID: "test-vuln-under-investigation",
+				Products: []govex.Product{
+					{
+						Component: govex.Component{
+							Identifiers: map[govex.IdentifierType]string{
+								govex.PURL: "pkg:pypi/urllib3@2.0.7",
+							},
+						},
+					},
+				},
+				Status: govex.StatusUnderInvestigation,
+				Vulnerability: govex.Vulnerability{
+					Name: "cve-2023-43804",
+				},
+			},
+			want:    nil,
+			wantErr: false,
+		},
+		{
 			name: "invalid purl returns error",
 			vuln: govex.Statement{
 				ID: "test-vuln-5",
