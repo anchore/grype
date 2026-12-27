@@ -63,6 +63,62 @@ func TestCombineConstraints(t *testing.T) {
 			},
 		},
 		{
+			name: "same value in different formats are both retained",
+			constraints: []Constraint{
+				MustGetConstraint("< 1.0", DebFormat),
+				MustGetConstraint("< 1.0", RpmFormat),
+			},
+			want: combinedConstraint{
+				OrOperands: []Constraint{
+					MustGetConstraint("< 1.0", DebFormat),
+					MustGetConstraint("< 1.0", RpmFormat),
+				},
+			},
+		},
+		{
+			name: "duplicate value and format filtered, other format retained",
+			constraints: []Constraint{
+				MustGetConstraint("< 1.0", DebFormat),
+				MustGetConstraint("< 1.0", RpmFormat),
+				MustGetConstraint("< 1.0", DebFormat),
+			},
+			want: combinedConstraint{
+				OrOperands: []Constraint{
+					MustGetConstraint("< 1.0", DebFormat),
+					MustGetConstraint("< 1.0", RpmFormat),
+				},
+			},
+		},
+		{
+			name: "combined constraints differing only in operand formats are both retained",
+			constraints: []Constraint{
+				CombineConstraints(
+					MustGetConstraint("< 1.0", DebFormat),
+					MustGetConstraint("< 2.0", RpmFormat),
+				),
+				CombineConstraints(
+					MustGetConstraint("< 1.0", DebFormat),
+					MustGetConstraint("< 2.0", DebFormat),
+				),
+			},
+			want: combinedConstraint{
+				OrOperands: []Constraint{
+					combinedConstraint{
+						OrOperands: []Constraint{
+							MustGetConstraint("< 1.0", DebFormat),
+							MustGetConstraint("< 2.0", RpmFormat),
+						},
+					},
+					combinedConstraint{
+						OrOperands: []Constraint{
+							MustGetConstraint("< 1.0", DebFormat),
+							MustGetConstraint("< 2.0", DebFormat),
+						},
+					},
+				},
+			},
+		},
+		{
 			name: "all nil constraints returns nil",
 			constraints: []Constraint{
 				nil,

@@ -3,8 +3,6 @@ package version
 import (
 	"fmt"
 	"strings"
-
-	"github.com/scylladb/go-set/strset"
 )
 
 func CombineConstraints(constraints ...Constraint) Constraint {
@@ -70,13 +68,40 @@ func (c combinedConstraint) Satisfied(version *Version) (bool, error) {
 
 func uniqueConstraints(constraints ...Constraint) []Constraint {
 	var nonNil []Constraint
-	seen := strset.New()
+	seen := make(map[string]struct{}, len(constraints))
 	for _, c := range constraints {
-		if c == nil || seen.Has(c.Value()) {
+		if c == nil {
 			continue
 		}
-		seen.Add(c.Value())
+		key := constraintKey(c)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
 		nonNil = append(nonNil, c)
 	}
 	return nonNil
+}
+
+// constraintKey identifies a constraint for deduplication. The format is
+// part of the identity: the same raw value in two formats (for example deb
+// and rpm) carries different comparison semantics, so neither constraint
+// may stand in for the other. Combined constraints key on their operands
+// recursively, since Format() alone only reports the first operand's
+// format. Comparison config is not part of the key: it lives on the
+// Version being tested, not on the constraint, and is applied when the
+// constraint is evaluated.
+func constraintKey(c Constraint) string {
+	if combined, ok := c.(combinedConstraint); ok {
+		keys := make([]string, 0, len(combined.OrOperands))
+		for _, op := range combined.OrOperands {
+			if op == nil {
+				keys = append(keys, "nil")
+				continue
+			}
+			keys = append(keys, constraintKey(op))
+		}
+		return "combined(" + strings.Join(keys, ",") + ")"
+	}
+	return fmt.Sprintf("%d:%q", c.Format(), c.Value())
 }
