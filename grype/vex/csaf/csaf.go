@@ -44,7 +44,7 @@ func (m *advisoryMatch) statement() string {
 	}
 	// (...) or as human readable justification in /vulnerabilities[]/threats
 	for _, th := range m.Vulnerability.Threats {
-		if th == nil || th.Category == nil || th.Details == nil {
+		if th == nil || th.Category == nil || th.Details == nil || th.ProductIds == nil {
 			continue
 		}
 		if *th.Category != csaf.CSAFThreatCategoryImpact {
@@ -70,7 +70,7 @@ type advisories []*csaf.Advisory
 //nolint:gocognit
 func (advisories advisories) matches(vulnID, purl string) *advisoryMatch {
 	for _, adv := range advisories {
-		if adv == nil || adv.Vulnerabilities == nil {
+		if adv == nil || adv.Vulnerabilities == nil || adv.ProductTree == nil {
 			continue
 		}
 
@@ -88,7 +88,7 @@ func (advisories advisories) matches(vulnID, purl string) *advisoryMatch {
 		}
 
 		for _, vuln := range adv.Vulnerabilities {
-			if vuln == nil || vuln.CVE == nil || string(*vuln.CVE) != vulnID {
+			if vuln == nil || vuln.CVE == nil || vuln.ProductStatus == nil || string(*vuln.CVE) != vulnID {
 				continue
 			}
 

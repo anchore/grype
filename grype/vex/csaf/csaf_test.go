@@ -1,10 +1,15 @@
 package csaf
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
 	"github.com/gocsaf/csaf/v3/csaf"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anchore/grype/grype/match"
+	vexStatus "github.com/anchore/grype/grype/vex/status"
 )
 
 func Test_advisoryMatch_statement(t *testing.T) {
@@ -193,4 +198,80 @@ func Test_advisories_matches(t *testing.T) {
 			}
 		})
 	}
+}
+
+func advisoryWithImpactThreat(t *testing.T) (*csaf.Advisory, match.Match) {
+	t.Helper()
+	const document = `{
+		"product_tree": {"full_product_names": [{
+			"name": "Spring Boot 2.6.0",
+			"product_id": "SPB-00260",
+			"product_identification_helper": {"purl": "pkg:maven/org.springframework.boot/spring-boot@2.6.0"}
+		}]},
+		"vulnerabilities": [{
+			"cve": "CVE-2025-1234",
+			"product_status": {"known_not_affected": ["SPB-00260"]},
+			"threats": [{"category": "impact", "details": "Moderate"}]
+		}]
+	}`
+	var adv csaf.Advisory
+	require.NoError(t, json.Unmarshal([]byte(document), &adv))
+	var m match.Match
+	m.Vulnerability.ID = "CVE-2025-1234"
+	m.Package.PURL = "pkg:maven/org.springframework.boot/spring-boot@2.6.0"
+	return &adv, m
+}
+
+func Test_matchingRule_threatWithoutProductIDs(t *testing.T) {
+	adv, m := advisoryWithImpactThreat(t)
+	advMatch := advisories{adv}.matches(m.Vulnerability.ID, m.Package.PURL)
+	require.NotNil(t, advMatch)
+
+	// A blank or matching CVE returns early, before matchingRule checks the justification.
+	rules := []match.IgnoreRule{{
+		Vulnerability:    "CVE-2023-5678",
+		VexStatus:        string(vexStatus.NotAffected),
+		VexJustification: "Moderate",
+	}}
+	require.Nil(t, matchingRule(rules, m, advMatch, vexStatus.IgnoreList()))
+}
+
+func Test_advisoryMatch_statement_threatWithoutProductIDs(t *testing.T) {
+	const productID csaf.ProductID = "product-1"
+	impact := &csaf.Threat{Category: new(csaf.CSAFThreatCategoryImpact), Details: new("Moderate")}
+
+	t.Run("no product-specific threat", func(t *testing.T) {
+		m := advisoryMatch{
+			ProductID:     productID,
+			Vulnerability: &csaf.Vulnerability{Threats: csaf.Threats{impact}},
+		}
+		require.Empty(t, m.statement())
+	})
+
+	t.Run("later threat matches", func(t *testing.T) {
+		specific := &csaf.Threat{
+			Category:   new(csaf.CSAFThreatCategoryImpact),
+			Details:    new("Vulnerable code was removed"),
+			ProductIds: &csaf.Products{new(productID)},
+		}
+		m := advisoryMatch{
+			ProductID:     productID,
+			Vulnerability: &csaf.Vulnerability{Threats: csaf.Threats{impact, specific}},
+		}
+		require.Equal(t, *specific.Details, m.statement())
+	})
+}
+
+func Test_advisories_matches_missingProductData(t *testing.T) {
+	t.Run("no product tree", func(t *testing.T) {
+		adv, m := advisoryWithImpactThreat(t)
+		adv.ProductTree = nil
+		require.Nil(t, advisories{adv}.matches(m.Vulnerability.ID, m.Package.PURL))
+	})
+
+	t.Run("no product status", func(t *testing.T) {
+		adv, m := advisoryWithImpactThreat(t)
+		adv.Vulnerabilities[0].ProductStatus = nil
+		require.Nil(t, advisories{adv}.matches(m.Vulnerability.ID, m.Package.PURL))
+	})
 }
