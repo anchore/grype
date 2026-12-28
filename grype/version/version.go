@@ -76,6 +76,8 @@ func (v *Version) getComparator(format Format) (Comparator, error) {
 		comparator, err = newJvmVersion(v.Raw)
 	case PacmanFormat:
 		comparator, err = newPacmanVersion(v.Raw)
+	case DartFormat:
+		comparator, err = newDartVersion(v.Raw)
 	case UnknownFormat:
 		comparator, err = newFuzzyVersion(v.Raw)
 	default:
@@ -140,6 +142,16 @@ func (v Version) Compare(other *Version) (int, error) {
 			}
 		}
 		err = errors.Join(originalErr, err)
+	}
+	// pub_semver is stricter than SemVer 2.0 (it requires major.minor.patch). Versions that do not
+	// match it keep the previous SemVer comparison so an unparseable Pub version or range does not
+	// make us lose matches.
+	if v.Format == DartFormat || other.Format == DartFormat {
+		if comparator, semErr := v.getComparator(SemanticFormat); semErr == nil {
+			if result, semErr = v.compareUsing(comparator, other); semErr == nil {
+				return result, nil
+			}
+		}
 	}
 
 	// all formats returned error, return all errors
