@@ -35,12 +35,13 @@ type SearchedBy struct {
 	Subcomponents []string
 }
 
-// IsOpenVex checks if the provided document is a VEX document
+// IsOpenVex checks if the provided document is an OpenVEX document.
 func IsOpenVex(document string) bool {
-	if _, err := openvex.Load(document); err == nil {
-		return true
+	doc, err := openvex.Load(document)
+	if err != nil || doc == nil {
+		return false
 	}
-	return false
+	return strings.HasPrefix(doc.Context, openvex.Context)
 }
 
 // ReadVexDocuments reads and merges VEX documents

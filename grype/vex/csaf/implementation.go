@@ -1,8 +1,10 @@
 package csaf
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"time"
 
@@ -33,6 +35,28 @@ func IsCSAF(document string) bool {
 	return false
 }
 
+// ValidateIfCSAF returns the CSAF load error when the file carries a CSAF
+// header (document.csaf_version) but fails strict CSAF decoding. It returns
+// nil for valid CSAF documents and for non-CSAF files.
+func ValidateIfCSAF(document string) error {
+	data, err := os.ReadFile(document)
+	if err != nil {
+		return nil
+	}
+
+	var probe struct {
+		Document struct {
+			CSAFVersion string `json:"csaf_version"`
+		} `json:"document"`
+	}
+	if err := json.Unmarshal(data, &probe); err != nil || probe.Document.CSAFVersion == "" {
+		return nil
+	}
+
+	_, err = csaf.LoadAdvisory(document)
+	return err
+}
+
 // ReadVexDocuments reads different files and creates a collection of advisories based on them.
 func (*Processor) ReadVexDocuments(docs []string) (any, error) {
 	var advs advisories
@@ -40,7 +64,7 @@ func (*Processor) ReadVexDocuments(docs []string) (any, error) {
 	for _, doc := range docs {
 		adv, err := csaf.LoadAdvisory(doc)
 		if err != nil {
-			return nil, fmt.Errorf("error loading VEX CSAF document: %w", err)
+			return nil, fmt.Errorf("error loading VEX CSAF document %q: %w", doc, err)
 		}
 		advs = append(advs, adv)
 	}
