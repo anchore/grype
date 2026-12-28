@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPacmanVersionCompare(t *testing.T) {
@@ -57,10 +58,10 @@ func TestPacmanVersionCompare(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:    "alpha vs release",
+			name:    "alpha suffix is older than the release",
 			v1:      "1.0.0alpha",
 			v2:      "1.0.0",
-			want:    1,
+			want:    -1,
 			wantErr: false,
 		},
 		{
@@ -78,10 +79,10 @@ func TestPacmanVersionCompare(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:    "tilde version",
+			name:    "tilde is a separator, not a pre-release marker as in rpm",
 			v1:      "1.0.0~rc1",
 			v2:      "1.0.0",
-			want:    -1,
+			want:    1,
 			wantErr: false,
 		},
 		{
@@ -172,6 +173,75 @@ func TestPacmanVersionString(t *testing.T) {
 			v, err := newPacmanVersion(tt.raw)
 			assert.NoError(t, err)
 			assert.Equal(t, tt.want, v.String())
+		})
+	}
+}
+
+// TestPacmanVersionCompareVercmpSuite runs the cases of pacman's own vercmp test suite,
+// test/util/vercmptest.sh (https://gitlab.archlinux.org/pacman/pacman/-/blob/master/test/util/vercmptest.sh),
+// in both directions, as that script does.
+// The three cases where only one version has a non-zero epoch (1:1.0 vs 1.0, 1:1.0 vs 1.1 and
+// 1:1.1 vs 1.1) are left out: grype compares epochs only when both versions have one.
+func TestPacmanVersionCompareVercmpSuite(t *testing.T) {
+	tests := []struct {
+		v1   string
+		v2   string
+		want int
+	}{
+		{"1.5.0", "1.5.0", 0},
+		{"1.5.1", "1.5.0", 1},
+		{"1.5.1", "1.5", 1},
+		{"1.5.0-1", "1.5.0-1", 0},
+		{"1.5.0-1", "1.5.0-2", -1},
+		{"1.5.0-1", "1.5.1-1", -1},
+		{"1.5.0-2", "1.5.1-1", -1},
+		{"1.5-1", "1.5.1-1", -1},
+		{"1.5-2", "1.5.1-1", -1},
+		{"1.5-2", "1.5.1-2", -1},
+		{"1.5", "1.5-1", 0},
+		{"1.5-1", "1.5", 0},
+		{"1.1-1", "1.1", 0},
+		{"1.0-1", "1.1", -1},
+		{"1.1-1", "1.0", 1},
+		{"1.5b-1", "1.5-1", -1},
+		{"1.5b", "1.5", -1},
+		{"1.5b-1", "1.5", -1},
+		{"1.5b", "1.5.1", -1},
+		{"1.0a", "1.0alpha", -1},
+		{"1.0alpha", "1.0b", -1},
+		{"1.0b", "1.0beta", -1},
+		{"1.0beta", "1.0rc", -1},
+		{"1.0rc", "1.0", -1},
+		{"1.5.a", "1.5", 1},
+		{"1.5.b", "1.5.a", 1},
+		{"1.5.1", "1.5.b", 1},
+		{"1.5.b-1", "1.5.b", 0},
+		{"1.5-1", "1.5.b", -1},
+		{"2.0", "2_0", 0},
+		{"2.0_a", "2_0.a", 0},
+		{"2.0a", "2.0.a", -1},
+		{"2___a", "2_a", 1},
+		{"0:1.0", "0:1.0", 0},
+		{"0:1.0", "0:1.1", -1},
+		{"1:1.0", "0:1.0", 1},
+		{"1:1.0", "0:1.1", 1},
+		{"1:1.0", "2:1.1", -1},
+		{"1:1.0", "0:1.0-1", 1},
+		{"1:1.0-1", "0:1.1-1", 1},
+		{"0:1.0", "1.0", 0},
+		{"0:1.0", "1.1", -1},
+		{"0:1.1", "1.0", 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.v1+" vs "+tt.v2, func(t *testing.T) {
+			v1, err := newPacmanVersion(tt.v1)
+			require.NoError(t, err)
+			v2, err := newPacmanVersion(tt.v2)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, v1.compare(v2), "%s vs %s", tt.v1, tt.v2)
+			assert.Equal(t, -tt.want, v2.compare(v1), "%s vs %s", tt.v2, tt.v1)
 		})
 	}
 }
