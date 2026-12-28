@@ -756,3 +756,73 @@ func TestTransform_ArchitectureTaggingForFixedAndUnaffected(t *testing.T) {
 	require.NotNil(t, uph.BlobValue.Qualifiers.Architecture)
 	require.Equal(t, architecture.ArchBinaryNoArchSpecified, *uph.BlobValue.Qualifiers.Architecture, "binary rpm without an arch qualifier should carry the synthesized sentinel")
 }
+
+// The records are trimmed from the hummingbird provider's output (vunnel, 2026-11-18).
+func TestGetSeverities_VendorRating(t *testing.T) {
+	impact := func(details string, productIDs ...string) unmarshal.CSAFThreat {
+		return unmarshal.CSAFThreat{Category: "impact", Details: details, ProductIDs: productIDs}
+	}
+	cvss := func(vector string) unmarshal.CSAFScore {
+		return unmarshal.CSAFScore{CVSSV3: &unmarshal.CSAFCVSSV3{VectorString: vector, Version: "3.1"}}
+	}
+	rating := func(value string) db.Severity {
+		return db.Severity{Scheme: db.SeveritySchemeCHMLN, Value: value, Rank: 1}
+	}
+	score := func(vector string) db.Severity {
+		return db.Severity{Scheme: db.SeveritySchemeCVSS, Value: db.CVSSSeverity{Vector: vector, Version: "3.1"}, Rank: 2}
+	}
+
+	tests := []struct {
+		name string
+		vuln unmarshal.CSAFVulnerability
+		want []db.Severity
+	}{
+		{
+			name: "rated above its CVSS band",
+			vuln: unmarshal.CSAFVulnerability{
+				CVE:     "CVE-2026-91403",
+				Threats: []unmarshal.CSAFThreat{impact("Critical", "hummingbird-1:java-21-openjdk-1:21.0.13.0.9-0.1.hum1.src")},
+				Scores:  []unmarshal.CSAFScore{cvss("CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:N")},
+			},
+			want: []db.Severity{rating("critical"), score("CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:N")},
+		},
+		{
+			name: "rated below its CVSS band",
+			vuln: unmarshal.CSAFVulnerability{
+				CVE:     "CVE-2026-102010",
+				Threats: []unmarshal.CSAFThreat{impact("Moderate", "hummingbird-1:gcc-0:16.2.1-3.2.hum1.src")},
+				Scores:  []unmarshal.CSAFScore{cvss("CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:H")},
+			},
+			want: []db.Severity{rating("medium"), score("CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:H")},
+		},
+		{
+			name: "products rated differently take the highest",
+			vuln: unmarshal.CSAFVulnerability{
+				CVE: "CVE-2026-53492",
+				Threats: []unmarshal.CSAFThreat{
+					impact("Important", "hummingbird-1:grype-0:0.115.0-0.1.hum1.src"),
+					impact("Critical", "hummingbird-1:trivy-0:0.69.3-1.2.hum1.src"),
+				},
+				Scores: []unmarshal.CSAFScore{cvss("CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:C/C:H/I:H/A:N")},
+			},
+			want: []db.Severity{rating("critical"), score("CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:C/C:H/I:H/A:N")},
+		},
+		{
+			name: "rating without a CVSS score",
+			vuln: unmarshal.CSAFVulnerability{
+				CVE:     "CVE-2008-2662",
+				Threats: []unmarshal.CSAFThreat{impact("Moderate", "hummingbird-1:ruby3.3-0:3.3.10-23.1.hum1.src")},
+			},
+			want: []db.Severity{rating("medium")},
+		},
+		{
+			name: "neither rating nor score",
+			vuln: unmarshal.CSAFVulnerability{CVE: "CVE-2026-38969"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, getSeverities(&tt.vuln))
+		})
+	}
+}
