@@ -160,6 +160,8 @@
  ],
  "source": {
   "type": "image",
+  "name": "user-input",
+  "version": "sha256:ca738abb87a8d58f112d3400ebb079b61ceae7dc290beb34bda735be4b1941d5",
   "target": {
    "userInput": "user-input",
    "imageID": "sha256:ab5608d634db2716a297adbfa6a5dd5d8f8f5a7d0cab73649ea7fbb8c8da544f",

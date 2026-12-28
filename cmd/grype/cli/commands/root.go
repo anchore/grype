@@ -428,6 +428,7 @@ func getProviderConfig(opts *options.Grype) pkg.ProviderConfig {
 			SBOMOptions:            cfg,
 			Platform:               opts.Platform,
 			Name:                   opts.Name,
+			Version:                opts.SourceVersion,
 			DefaultImagePullSource: opts.DefaultImagePullSource,
 			Sources:                opts.From,
 		},

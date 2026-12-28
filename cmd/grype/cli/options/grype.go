@@ -35,6 +35,8 @@ type Grype struct {
 	ByCVE                      bool               `yaml:"by-cve" json:"by-cve" mapstructure:"by-cve"`                                                                   // --by-cve, indicates if the original match vulnerability IDs should be preserved or the CVE should be used instead
 	SortBy                     SortBy             `yaml:",inline" json:",inline" mapstructure:",squash"`
 	Name                       string             `yaml:"name" json:"name" mapstructure:"name"`
+	SourceName                 string             `yaml:"source-name" json:"source-name" mapstructure:"source-name"`
+	SourceVersion              string             `yaml:"source-version" json:"source-version" mapstructure:"source-version"`
 	DefaultImagePullSource     string             `yaml:"default-image-pull-source" json:"default-image-pull-source" mapstructure:"default-image-pull-source"`
 	From                       []string           `yaml:"from" json:"from" mapstructure:"from"`
 	VexDocuments               []string           `yaml:"vex-documents" json:"vex-documents" mapstructure:"vex-documents"`
@@ -101,6 +103,16 @@ func (o *Grype) AddFlags(flags clio.FlagSet) {
 	flags.StringVarP(&o.Name,
 		"name", "",
 		"set the name of the target being analyzed",
+	)
+
+	flags.StringVarP(&o.SourceName,
+		"source-name", "",
+		"set the name of the target being analyzed (same as --name, matching the Syft flag)",
+	)
+
+	flags.StringVarP(&o.SourceVersion,
+		"source-version", "",
+		"set the version of the target being analyzed",
 	)
 
 	flags.StringVarP(&o.Distro,
@@ -171,6 +183,12 @@ func (o *Grype) AddFlags(flags clio.FlagSet) {
 func (o *Grype) PostLoad() error {
 	o.From = flatten(o.From)
 
+	// --source-name is the Syft-compatible spelling of --name; when both are
+	// set, the more specific source-name takes precedence
+	if o.SourceName != "" {
+		o.Name = o.SourceName
+	}
+
 	if o.FailOn != "" {
 		failOnSeverity := *o.FailOnSeverity()
 		if failOnSeverity == vulnerability.UnknownSeverity {
@@ -185,6 +203,8 @@ func (o *Grype) DescribeFields(descriptions clio.FieldDescriptionSet) {
 	descriptions.Add(&o.DefaultImagePullSource, `allows users to specify which image source should be used to generate the sbom
 valid values are: registry, docker, podman, containers-storage`)
 	descriptions.Add(&o.Name, `same as --name; set the name of the target being analyzed`)
+	descriptions.Add(&o.SourceName, `same as --source-name (or --name); set the name of the target being analyzed`)
+	descriptions.Add(&o.SourceVersion, `same as --source-version; set the version of the target being analyzed`)
 	descriptions.Add(&o.Exclusions, `a list of globs to exclude from scanning, for example:
   - '/etc/**'
   - './out/**/*.json'

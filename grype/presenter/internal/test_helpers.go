@@ -523,6 +523,9 @@ func generateContext(t *testing.T, scheme SyftSource) pkg.Context {
 		if m, ok := desc.Metadata.(syftSource.DirectoryMetadata); ok {
 			m.Path = "/some/path"
 			desc.Metadata = m
+			// the directory source derives its name from the path; keep it
+			// deterministic instead of leaking the temp dir into goldens
+			desc.Name = "/some/path"
 		}
 	default:
 		t.Fatalf("unknown scheme: %s", scheme)

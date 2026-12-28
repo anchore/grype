@@ -8,33 +8,36 @@ import (
 )
 
 type source struct {
-	Type   string `json:"type"`
-	Target any    `json:"target"`
+	Type    string `json:"type"`
+	Name    string `json:"name,omitempty"`
+	Version string `json:"version,omitempty"`
+	Target  any    `json:"target"`
 }
 
 // newSource creates a new source object to be represented into JSON.
 func newSource(src syftSource.Description) (source, error) {
+	var result source
 	switch m := src.Metadata.(type) {
 	case pkg.SBOMFileMetadata:
-		return source{
+		result = source{
 			Type:   "sbom-file",
 			Target: m.Path,
-		}, nil
+		}
 	case pkg.PURLLiteralMetadata:
-		return source{
+		result = source{
 			Type:   "purl",
 			Target: m.PURL,
-		}, nil
+		}
 	case pkg.CPELiteralMetadata:
-		return source{
+		result = source{
 			Type:   "cpe",
 			Target: m.CPE,
-		}, nil
+		}
 	case pkg.ZarfPackageMetadata:
-		return source{
+		result = source{
 			Type:   "zarf-package",
 			Target: m.Path,
-		}, nil
+		}
 	case syftSource.ImageMetadata:
 		// ensure that empty collections are not shown as null
 		if m.RepoDigests == nil {
@@ -44,10 +47,10 @@ func newSource(src syftSource.Description) (source, error) {
 			m.Tags = []string{}
 		}
 
-		return source{
+		result = source{
 			Type:   "image",
 			Target: m,
-		}, nil
+		}
 	case syftSource.OCIModelMetadata:
 		// ensure that empty collections are not shown as null
 		if m.RepoDigests == nil {
@@ -57,32 +60,39 @@ func newSource(src syftSource.Description) (source, error) {
 			m.Tags = []string{}
 		}
 
-		return source{
+		result = source{
 			Type:   "oci-model",
 			Target: m,
-		}, nil
+		}
 	case syftSource.DirectoryMetadata:
-		return source{
+		result = source{
 			Type:   "directory",
 			Target: m.Path,
-		}, nil
+		}
 	case syftSource.FileMetadata:
-		return source{
+		result = source{
 			Type:   "file",
 			Target: m.Path,
-		}, nil
+		}
 	case syftSource.SnapMetadata:
-		return source{
+		result = source{
 			Type:   "snap",
 			Target: fmt.Sprintf("%s@%s", src.Name, src.Version),
-		}, nil
+		}
 	case nil:
 		// we may be showing results from a input source that does not support source information
-		return source{
+		result = source{
 			Type:   unknownValue,
 			Target: unknownValue,
-		}, nil
+		}
 	default:
 		return source{}, fmt.Errorf("unsupported source: %T", src.Metadata)
 	}
+
+	// surface the source name/version (e.g. set via --source-name/--source-version)
+	// so they reach the report instead of being dropped
+	result.Name = src.Name
+	result.Version = src.Version
+
+	return result, nil
 }

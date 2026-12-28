@@ -86,7 +86,7 @@ func getSource(userInput string, config ProviderConfig) (source.Source, error) {
 	return syft.GetSource(context.Background(), userInput, syft.DefaultGetSourceConfig().
 		WithSources(sources...).
 		WithDefaultImagePullSource(config.DefaultImagePullSource).
-		WithAlias(source.Alias{Name: config.Name}).
+		WithAlias(source.Alias{Name: config.Name, Version: config.Version}).
 		WithRegistryOptions(config.RegistryOptions).
 		WithPlatform(platform).
 		WithExcludeConfig(source.ExcludeConfig{Paths: config.Exclusions}))

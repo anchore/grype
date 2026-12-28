@@ -62,6 +62,22 @@ func TestNewSource(t *testing.T) {
 			},
 		},
 		{
+			name: "directory with source name and version",
+			metadata: syftSource.Description{
+				Name:    "my-project",
+				Version: "1.2.3",
+				Metadata: syftSource.DirectoryMetadata{
+					Path: "/foo/bar",
+				},
+			},
+			expected: source{
+				Type:    "directory",
+				Name:    "my-project",
+				Version: "1.2.3",
+				Target:  "/foo/bar",
+			},
+		},
+		{
 			name: "file",
 			metadata: syftSource.Description{
 				Metadata: syftSource.FileMetadata{
@@ -117,8 +133,10 @@ func TestNewSource(t *testing.T) {
 				Metadata: syftSource.SnapMetadata{},
 			},
 			expected: source{
-				Type:   "snap",
-				Target: "a-snap@10.2.3",
+				Type:    "snap",
+				Name:    "a-snap",
+				Version: "10.2.3",
+				Target:  "a-snap@10.2.3",
 			},
 		},
 		{
