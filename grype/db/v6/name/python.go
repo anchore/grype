@@ -25,6 +25,8 @@ func (r *PythonResolver) Names(p grypePkg.Package) []string {
 	// https://peps.python.org/pep-0503/#normalized-names, and this code is derived from
 	// the official python implementation of canonical naming at
 	// https://packaging.pypa.io/en/latest/_modules/packaging/utils.html#canonicalize_name
-
-	return []string{r.Normalize(p.Name)}
+	//
+	// The PURL name is searched too: an SBOM may name a package by its distribution file
+	// ("PyJWT/pyjwt-2.13.0-py3-none-any.whl") while its PURL names the project ("pkg:pypi/pyjwt").
+	return dedupeIgnoringCase(r.Normalize(p.Name), r.Normalize(purlBareName(p)))
 }

@@ -1,0 +1,28 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "fixture",
+  "documentNamespace": "https://example.invalid/fixture",
+  "creationInfo": {
+    "created": "2026-12-18T00:00:00Z",
+    "creators": [
+      "Tool: hand-written"
+    ]
+  },
+  "packages": [
+    {
+      "name": "traverse",
+      "SPDXID": "SPDXRef-Package-1",
+      "versionInfo": "7.23.0",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/%40babel/traverse@7.23.0"
+        }
+      ]
+    }
+  ]
+}

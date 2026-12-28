@@ -1,0 +1,82 @@
+{
+  "identifier": "github:python/ghsa-ffqj-6fqr-9h24",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2022-29217"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 7.4,
+          "base_severity": "High",
+          "exploitability_score": 2.2,
+          "impact_score": 5.2
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2022-05-25",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.4.0",
+          "name": "pyjwt",
+          "namespace": "github:python",
+          "range": "\u003e= 1.5.0 \u003c 2.4.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2022-29217"
+        ]
+      },
+      "Severity": "High",
+      "Summary": "Key confusion through non-blocklisted public key formats",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-ffqj-6fqr-9h24",
+      "namespace": "github:python",
+      "published": "2022-05-24T22:17:27Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-ffqj-6fqr-9h24"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2022-29217"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/commit/9c528670c455b8d948aff95ed50e22940d1ad3fc"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/releases/tag/2.4.0"
+        },
+        {
+          "url": "https://github.com/pypa/advisory-database/tree/main/vulns/pyjwt/PYSEC-2022-202.yaml"
+        },
+        {
+          "url": "https://lists.fedoraproject.org/archives/list/package-announce@lists.fedoraproject.org/message/5PK7IQCBVNLYJEFTPHBBPFP72H4WUFNX"
+        },
+        {
+          "url": "https://lists.fedoraproject.org/archives/list/package-announce@lists.fedoraproject.org/message/6HIYEYZRQEP6QTHT3EHH3RGFYJIHIMAO"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-ffqj-6fqr-9h24"
+        }
+      ],
+      "updated": "2024-10-15T16:18:13Z",
+      "url": "https://github.com/advisories/GHSA-ffqj-6fqr-9h24",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

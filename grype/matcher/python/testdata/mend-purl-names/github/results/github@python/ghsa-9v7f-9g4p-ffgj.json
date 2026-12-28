@@ -1,0 +1,73 @@
+{
+  "identifier": "github:python/ghsa-9v7f-9g4p-ffgj",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-102267"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 7.4,
+          "base_severity": "High",
+          "exploitability_score": 2.2,
+          "impact_score": 5.2
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2026-09-30",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.14.0",
+          "name": "PyJWT",
+          "namespace": "github:python",
+          "range": "\u003c= 2.13.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-102267"
+        ]
+      },
+      "Severity": "High",
+      "Summary": "PyJWT: PyJWKClient follows redirects when fetching JWKS",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-9v7f-9g4p-ffgj",
+      "namespace": "github:python",
+      "published": "2026-09-29T23:15:00Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-9v7f-9g4p-ffgj"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-102267"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/commit/0a795b8e1f6ef08f634aa7086fc41cc6d5ce3e56"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/releases/tag/2.14.0"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-9v7f-9g4p-ffgj"
+        }
+      ],
+      "updated": "2026-09-29T23:15:00Z",
+      "url": "https://github.com/advisories/GHSA-9v7f-9g4p-ffgj",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

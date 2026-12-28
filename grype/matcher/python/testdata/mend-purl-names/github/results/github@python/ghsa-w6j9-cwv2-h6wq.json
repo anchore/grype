@@ -1,0 +1,73 @@
+{
+  "identifier": "github:python/ghsa-w6j9-cwv2-h6wq",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-102274"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 5.9,
+          "base_severity": "Medium",
+          "exploitability_score": 2.2,
+          "impact_score": 3.6
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2026-09-30",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.14.0",
+          "name": "PyJWT",
+          "namespace": "github:python",
+          "range": "\u003e= 2.9.0 \u003c= 2.13.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-102274"
+        ]
+      },
+      "Severity": "Medium",
+      "Summary": "PyJWT: Malformed RSA JWK aborts parsing of an entire JWK Set",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-w6j9-cwv2-h6wq",
+      "namespace": "github:python",
+      "published": "2026-09-29T18:23:01Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-w6j9-cwv2-h6wq"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-102274"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/commit/8915570a0bfda9f0ff0e34e7fb09bdb9d71580cf"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/releases/tag/2.14.0"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-w6j9-cwv2-h6wq"
+        }
+      ],
+      "updated": "2026-09-29T18:23:04Z",
+      "url": "https://github.com/advisories/GHSA-w6j9-cwv2-h6wq",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

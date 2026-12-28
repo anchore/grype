@@ -1,0 +1,73 @@
+{
+  "identifier": "github:python/ghsa-9j54-fg26-wv3r",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-102266"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 7.4,
+          "base_severity": "High",
+          "exploitability_score": 2.2,
+          "impact_score": 5.2
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2026-09-30",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.14.0",
+          "name": "PyJWT",
+          "namespace": "github:python",
+          "range": "\u003e= 2.13.0 \u003c 2.14.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-102266"
+        ]
+      },
+      "Severity": "High",
+      "Summary": "PyJWT: PyJWK accepts empty HMAC keys, bypassing PyJWT's empty-key validation",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-9j54-fg26-wv3r",
+      "namespace": "github:python",
+      "published": "2026-09-29T23:43:19Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-9j54-fg26-wv3r"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-102266"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/commit/f91ed44dd65baaf457f4b3353ed35e98a753934c"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/releases/tag/2.14.0"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-9j54-fg26-wv3r"
+        }
+      ],
+      "updated": "2026-09-29T23:43:20Z",
+      "url": "https://github.com/advisories/GHSA-9j54-fg26-wv3r",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

@@ -1,0 +1,73 @@
+{
+  "identifier": "github:python/ghsa-r9jw-mwhq-wp62",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2017-11424"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 7.5,
+          "base_severity": "High",
+          "exploitability_score": 3.9,
+          "impact_score": 3.6
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+        "version": "3.0"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2022-09-13",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "1.5.1",
+          "name": "pyjwt",
+          "namespace": "github:python",
+          "range": "\u003c 1.5.1"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2017-11424"
+        ]
+      },
+      "Severity": "High",
+      "Summary": "PyJWT vulnerable to key confusion attacks",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+          "version": "3.0"
+        }
+      ],
+      "ghsaId": "GHSA-r9jw-mwhq-wp62",
+      "namespace": "github:python",
+      "published": "2022-05-13T01:42:19Z",
+      "references": [
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2017-11424"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/pull/277"
+        },
+        {
+          "url": "http://www.debian.org/security/2017/dsa-3979"
+        },
+        {
+          "url": "https://github.com/pypa/advisory-database/tree/main/vulns/pyjwt/PYSEC-2017-24.yaml"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-r9jw-mwhq-wp62"
+        }
+      ],
+      "updated": "2024-10-15T16:34:42Z",
+      "url": "https://github.com/advisories/GHSA-r9jw-mwhq-wp62",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

@@ -1318,6 +1318,13 @@ func (e *EcosystemDetailAssertion) foundVulnerability(vulnID string, constraint 
 	}
 }
 
+// SearchedByName asserts the package name the ecosystem search used, e.g. a PURL name.
+func (e *EcosystemDetailAssertion) SearchedByName(name string) *EcosystemDetailAssertion {
+	e.t.Helper()
+	assert.Equal(e.t, name, e.searchedBy.Package.Name, "unexpected package name in SearchedBy")
+	return e
+}
+
 // HasMatchType asserts that the detail has the expected match type.
 func (e *EcosystemDetailAssertion) HasMatchType(matchType match.Type) *EcosystemDetailAssertion {
 	e.t.Helper()

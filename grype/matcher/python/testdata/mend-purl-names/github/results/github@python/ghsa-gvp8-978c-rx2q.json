@@ -1,0 +1,63 @@
+{
+  "identifier": "github:python/ghsa-gvp8-978c-rx2q",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-103001"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 6.5,
+          "base_severity": "Medium",
+          "exploitability_score": 2.2,
+          "impact_score": 4.2
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:H/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "ecosystem": "python",
+          "identifier": "None",
+          "name": "PyJWT",
+          "namespace": "github:python",
+          "range": "\u003e= 2.11.0 \u003c= 2.13.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-103001"
+        ]
+      },
+      "Severity": "Medium",
+      "Summary": "PyJWT.decode() reintroduces options-dict mutation, enabling silent claim-verification bypass on dict reuse",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:H/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-gvp8-978c-rx2q",
+      "namespace": "github:python",
+      "published": "2026-09-30T23:53:17Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-gvp8-978c-rx2q"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/commit/0c87c8c8b1a74cac99ad8115f3050efcb7fbed35"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-gvp8-978c-rx2q"
+        }
+      ],
+      "updated": "2026-09-30T23:53:18Z",
+      "url": "https://github.com/advisories/GHSA-gvp8-978c-rx2q",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

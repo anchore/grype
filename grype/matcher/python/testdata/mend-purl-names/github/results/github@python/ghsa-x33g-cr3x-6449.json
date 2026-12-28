@@ -1,0 +1,73 @@
+{
+  "identifier": "github:python/ghsa-x33g-cr3x-6449",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-102275"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 6.5,
+          "base_severity": "Medium",
+          "exploitability_score": 2.2,
+          "impact_score": 4.2
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:H/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2026-10-06",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.15.0",
+          "name": "PyJWT",
+          "namespace": "github:python",
+          "range": "\u003e= 2.1.0 \u003c= 2.14.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-102275"
+        ]
+      },
+      "Severity": "Medium",
+      "Summary": "PyJWT accepts inconsistent OKP x/d JWKs, causing public/private key identity confusion",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:H/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-x33g-cr3x-6449",
+      "namespace": "github:python",
+      "published": "2026-10-05T23:44:03Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-x33g-cr3x-6449"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-102275"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/commit/3cd9ceec33ced359decbad75b413ad668ae6332c"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/releases/tag/2.15.0"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-x33g-cr3x-6449"
+        }
+      ],
+      "updated": "2026-10-05T23:44:05Z",
+      "url": "https://github.com/advisories/GHSA-x33g-cr3x-6449",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

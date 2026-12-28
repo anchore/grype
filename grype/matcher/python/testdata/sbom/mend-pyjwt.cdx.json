@@ -1,0 +1,20 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "components": [
+    {
+      "type": "library",
+      "group": "PyJWT",
+      "name": "pyjwt-2.13.0-py3-none-any.whl",
+      "version": "2.13.0",
+      "purl": "pkg:pypi/pyjwt@2.13.0",
+      "properties": [
+        {
+          "name": "pkgType",
+          "value": "PYTHON_PACKAGE"
+        }
+      ]
+    }
+  ]
+}

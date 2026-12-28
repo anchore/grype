@@ -1,0 +1,73 @@
+{
+  "identifier": "github:python/ghsa-hxm8-2xgr-2p9m",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2026-102269"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 4.8,
+          "base_severity": "Medium",
+          "exploitability_score": 2.2,
+          "impact_score": 2.5
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "available": {
+            "date": "2026-09-30",
+            "kind": "first-observed"
+          },
+          "ecosystem": "python",
+          "identifier": "2.14.0",
+          "name": "PyJWT",
+          "namespace": "github:python",
+          "range": "\u003c= 2.13.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2026-102269"
+        ]
+      },
+      "Severity": "Medium",
+      "Summary": "PyJWT: Non-canonical signature segments enable raw-token revocation bypass",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-hxm8-2xgr-2p9m",
+      "namespace": "github:python",
+      "published": "2026-09-29T23:17:55Z",
+      "references": [
+        {
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-hxm8-2xgr-2p9m"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-102269"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/commit/e6f48401001609a8f99e71fcaf355fb895d508a8"
+        },
+        {
+          "url": "https://github.com/jpadilla/pyjwt/releases/tag/2.14.0"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-hxm8-2xgr-2p9m"
+        }
+      ],
+      "updated": "2026-09-29T23:17:56Z",
+      "url": "https://github.com/advisories/GHSA-hxm8-2xgr-2p9m",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}
