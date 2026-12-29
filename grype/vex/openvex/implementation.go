@@ -365,6 +365,11 @@ func matchingRule(ignoreRules []match.IgnoreRule, m match.Match, statement *open
 			continue
 		}
 
+		// Status-only rules carry no justification, so report the one from the statement.
+		if statement.Status == openvex.StatusNotAffected && rule.VexJustification == "" {
+			rule.VexJustification = string(statement.Justification)
+		}
+
 		// If the vulnerability is blank in the rule it means we will honor
 		// any status with any vulnerability.
 		if rule.Vulnerability == "" {

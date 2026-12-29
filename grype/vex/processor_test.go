@@ -335,6 +335,30 @@ func TestProcessor_ApplyVEX(t *testing.T) {
 				}},
 			}},
 		},
+		{
+			name: "openvex-demo2 - ignore by not_affected status reports the statement justification",
+			options: ProcessorOptions{
+				Documents: []string{
+					"testdata/vex-docs/openvex-demo2.json",
+				},
+				IgnoreRules: []match.IgnoreRule{{
+					VexStatus: "not_affected",
+				}},
+			},
+			args: args{
+				pkgContext: pkgContext,
+				matches:    getSubject(),
+			},
+			wantMatches: matchesRef(libCryptoCVE_2023_2975, libCryptoCVE_2023_1255),
+			wantIgnoredMatches: []match.IgnoredMatch{{
+				Match: libCryptoCVE_2023_3817,
+				AppliedIgnoreRules: []match.IgnoreRule{{
+					Namespace:        "vex",
+					VexStatus:        "not_affected",
+					VexJustification: "vulnerable_code_not_present",
+				}},
+			}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
