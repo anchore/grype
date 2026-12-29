@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/owenrumney/go-sarif/sarif"
@@ -77,6 +79,7 @@ func (p Presenter) toSarifReport() (*sarif.Report, error) {
 func (p Presenter) sarifRules() (out []*sarif.ReportingDescriptor) {
 	if len(p.document.Matches) > 0 {
 		ruleIDs := map[string]bool{}
+		tagsByRule := p.cweTagsByRule()
 
 		for _, m := range p.document.Matches {
 			ruleID := p.ruleID(m)
@@ -120,10 +123,47 @@ func (p Presenter) sarifRules() (out []*sarif.ReportingDescriptor) {
 				descriptor.Properties["purls"] = []string{m.Artifact.PURL}
 			}
 
+			if ids := tagsByRule[ruleID]; len(ids) > 0 {
+				descriptor.Properties["tags"] = slices.Sorted(maps.Keys(ids))
+			}
+
 			out = append(out, &descriptor)
 		}
 	}
 	return out
+}
+
+var cweID = regexp.MustCompile(`^CWE-[0-9]+$`)
+
+func (p Presenter) cweTagsByRule() map[string]map[string]struct{} {
+	tags := make(map[string]map[string]struct{})
+	for _, m := range p.document.Matches {
+		id := p.ruleID(m)
+		add := func(cwe string) {
+			if !cweID.MatchString(cwe) {
+				return
+			}
+			if tags[id] == nil {
+				tags[id] = make(map[string]struct{})
+			}
+			tags[id][cwe] = struct{}{}
+		}
+		collect := func(v models.VulnerabilityMetadata) {
+			for _, cwe := range v.CWEs {
+				add(cwe.CWE)
+			}
+			for _, kev := range v.KnownExploited {
+				for _, cwe := range kev.CWEs {
+					add(cwe)
+				}
+			}
+		}
+		collect(m.Vulnerability.VulnerabilityMetadata)
+		for _, related := range m.RelatedVulnerabilities {
+			collect(related)
+		}
+	}
+	return tags
 }
 
 // helpURI returns the best available URL for a vulnerability: the DataSource link if present,
