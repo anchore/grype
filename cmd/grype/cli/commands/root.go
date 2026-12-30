@@ -383,6 +383,7 @@ func getMatcherConfig(opts *options.Grype) matcher.Config {
 			UseCPEs:                                opts.Match.Golang.UseCPEs,
 			AlwaysUseCPEForStdlib:                  opts.Match.Golang.AlwaysUseCPEForStdlib,
 			AllowMainModulePseudoVersionComparison: opts.Match.Golang.AllowMainModulePseudoVersionComparison,
+			IgnoreReleaseRangesForUnknownBasePseudoVersions: opts.Match.Golang.IgnoreReleaseRangesForUnknownBasePseudoVersions,
 		},
 		Rust:  rust.MatcherConfig(opts.Match.Rust),
 		Hex:   hex.MatcherConfig(opts.Match.Hex),
