@@ -350,6 +350,30 @@ func Test_applyVexRules(t *testing.T) {
 			expectedErrorSubstring: "invalid VEX status in vex-add setting: fixed",
 		},
 		{
+			name: "a user rule about VEX statements is not widened by the automatic rules",
+			initialIgnoreRules: []match.IgnoreRule{
+				{VexStatus: "not_affected", VexJustification: "vulnerable_code_not_present"},
+			},
+			vexDocuments: []string{"path/to/vex.json"},
+			vexAdd:       []string{},
+			expectedIgnoreRules: []match.IgnoreRule{
+				{VexStatus: "not_affected", VexJustification: "vulnerable_code_not_present"},
+			},
+			expectError: false,
+		},
+		{
+			name: "a status-only VEX rule is not widened either",
+			initialIgnoreRules: []match.IgnoreRule{
+				{VexStatus: "not_affected"},
+			},
+			vexDocuments: []string{"path/to/vex.json"},
+			vexAdd:       []string{},
+			expectedIgnoreRules: []match.IgnoreRule{
+				{VexStatus: "not_affected"},
+			},
+			expectError: false,
+		},
+		{
 			name: "multiple VEX documents with existing rules",
 			initialIgnoreRules: []match.IgnoreRule{
 				{Vulnerability: "CVE-2023-1234"},
