@@ -20,7 +20,7 @@ func MatchPackageByEcosystemAndCPEs(store vulnerability.Provider, p pkg.Package,
 	}
 
 	if includeCPEs {
-		cpeMatches, cpeIgnores, cpeErr := MatchPackageByCPEs(store, p, matcher)
+		cpeMatches, cpeIgnores, cpeErr := MatchPackageByCPEs(store, p, matcher, criteria...)
 		switch {
 		case errors.Is(cpeErr, ErrEmptyCPEMatch):
 			log.Debugf("attempted CPE search on %s, which has no CPEs. Consider re-running with --add-cpes-if-none", p.Name)
