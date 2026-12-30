@@ -22,8 +22,8 @@ var ErrEmptyCPEMatch = errors.New("attempted CPE match against package with no C
 // MatchPackageByCPEs retrieves all vulnerabilities that match any of the provided package's CPEs,
 // returned as a flat slice of matches. It is a thin wrapper over FindResultsByCPEs for callers that
 // work in []match.Match rather than result.Set.
-func MatchPackageByCPEs(vulnProvider vulnerability.Provider, p pkg.Package, upstreamMatcher match.MatcherType) ([]match.Match, []match.IgnoreFilter, error) {
-	results, ignore, err := FindResultsByCPEs(vulnProvider, p, upstreamMatcher)
+func MatchPackageByCPEs(vulnProvider vulnerability.Provider, p pkg.Package, upstreamMatcher match.MatcherType, criteria ...vulnerability.Criteria) ([]match.Match, []match.IgnoreFilter, error) {
+	results, ignore, err := FindResultsByCPEs(vulnProvider, p, upstreamMatcher, criteria...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -36,7 +36,7 @@ func MatchPackageByCPEs(vulnProvider vulnerability.Provider, p pkg.Package, upst
 // the CPE search finds but whose version is not affected are returned as "CPE not vulnerable" ignores.
 //
 //nolint:funlen
-func FindResultsByCPEs(vulnProvider vulnerability.Provider, p pkg.Package, upstreamMatcher match.MatcherType) (result.Set, []match.IgnoreFilter, error) {
+func FindResultsByCPEs(vulnProvider vulnerability.Provider, p pkg.Package, upstreamMatcher match.MatcherType, criteria ...vulnerability.Criteria) (result.Set, []match.IgnoreFilter, error) {
 	provider := result.NewProvider(vulnProvider, p, upstreamMatcher)
 
 	affected := result.Set{}
@@ -83,14 +83,14 @@ func FindResultsByCPEs(vulnProvider vulnerability.Provider, p pkg.Package, upstr
 		searched.Version = searchVersion
 
 		// every record in the DB for this CPE, at any version
-		applicable, err := provider.FindAll(
+		applicable, err := provider.FindAll(append([]vulnerability.Criteria{
 			search.ByCPE(c),
 			OnlyVulnerableTargets(p),
 			OnlyQualifiedPackages(p),
 			search.ByArchitecture(p.Arch),
 			OnlyNonWithdrawnVulnerabilities(),
 			search.WithPackage(searched),
-		)
+		}, criteria...)...)
 		if err != nil {
 			return nil, nil, fmt.Errorf("matcher failed to fetch by CPE pkg=%q: %w", p.Name, err)
 		}
