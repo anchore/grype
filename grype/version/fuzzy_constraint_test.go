@@ -381,6 +381,78 @@ func TestFuzzyVersion_Constraint(t *testing.T) {
 			constraint: "<0.0.0-20230922105210-14b16010c2ee",
 			satisfied:  false,
 		},
+		{
+			name:       "base version satisfies upper bound with uppercase -SP suffix",
+			version:    "v1500",
+			constraint: ">= v1000, <= v1500-SP2",
+			satisfied:  true,
+		},
+		{
+			name:       "earlier service pack satisfies upper bound with -SP suffix",
+			version:    "v1500-SP1",
+			constraint: ">= v1000, <= v1500-SP2",
+			satisfied:  true,
+		},
+		{
+			name:       "equal service pack satisfies inclusive upper bound",
+			version:    "v1500-SP2",
+			constraint: ">= v1000, <= v1500-SP2",
+			satisfied:  true,
+		},
+		{
+			name:       "later service pack does not satisfy upper bound",
+			version:    "v1500-SP3",
+			constraint: ">= v1000, <= v1500-SP2",
+			satisfied:  false,
+		},
+		{
+			name:       "base version without v prefix satisfies lowercase -sp upper bound",
+			version:    "1500",
+			constraint: ">= 1000, <= 1500-sp2",
+			satisfied:  true,
+		},
+		{
+			name:       "semver-shaped base version satisfies -sp upper bound",
+			version:    "1.2.3",
+			constraint: "<= 1.2.3-sp1",
+			satisfied:  true,
+		},
+		{
+			name:       "service pack release is not less than its base version",
+			version:    "1.2.3-sp1",
+			constraint: "< 1.2.3",
+			satisfied:  false,
+		},
+		{
+			name:       "service pack release is greater than or equal to its base version",
+			version:    "1.2.3-sp1",
+			constraint: ">= 1.2.3",
+			satisfied:  true,
+		},
+		{
+			name:       "multi-digit service pack sorts numerically above single-digit",
+			version:    "1.2.3-sp10",
+			constraint: "<= 1.2.3-sp2",
+			satisfied:  false,
+		},
+		{
+			name:       "single-digit service pack sorts numerically below multi-digit",
+			version:    "1.2.3-sp2",
+			constraint: "< 1.2.3-sp10",
+			satisfied:  true,
+		},
+		{
+			name:       "service pack release sorts below next patch version",
+			version:    "1.2.3-sp1",
+			constraint: "< 1.2.4",
+			satisfied:  true,
+		},
+		{
+			name:       "non-service-pack hyphenated word starting with sp remains prerelease",
+			version:    "1.2.3-spring",
+			constraint: "< 1.2.3",
+			satisfied:  true,
+		},
 	}
 
 	for _, test := range tests {
@@ -406,6 +478,34 @@ func TestPseudoSemverPattern(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			assert.Equal(t, test.valid, pseudoSemverPattern.MatchString(test.version))
+		})
+	}
+}
+
+func TestIsPseudoSemver(t *testing.T) {
+	tests := []struct {
+		name    string
+		version string
+		want    bool
+	}{
+		{name: "plain semver", version: "1.2.3", want: true},
+		{name: "rc prerelease", version: "1.2.3-rc1", want: true},
+		{name: "alpha prerelease with sp token later", version: "1.2.3-alpha-sp1", want: true},
+		{name: "build metadata with sp", version: "1.2.3+sp1", want: true},
+		{name: "word starting with sp without digit", version: "1.2.3-spring", want: true},
+		{name: "bare -sp without digits", version: "1.2.3-sp", want: true},
+		{name: "uppercase service pack on single-part v-prefixed version", version: "v1500-SP2", want: false},
+		{name: "lowercase service pack on single-part version", version: "1500-sp2", want: false},
+		{name: "service pack on two-part version", version: "1.2-sp1", want: false},
+		{name: "service pack on three-part version", version: "1.2.3-sp10", want: false},
+		{name: "service pack with dot sub-release", version: "1.2.3-sp1.2", want: false},
+		{name: "service pack with trailing hyphen qualifier", version: "1.2.3-SP1-hotfix1", want: false},
+		{name: "service pack with build metadata", version: "1.2.3-sp1+build1", want: false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assert.Equal(t, test.want, isPseudoSemver(test.version))
 		})
 	}
 }

@@ -35,7 +35,7 @@ func newFuzzySemver(raw string) *semanticVersion {
 	// not semver compliant, but we still want to be able to compare them. But the hashicorp lib will not parse
 	// the postfix letter as a prerelease version, which is wrong. In these cases we want a true fuzzy version
 	// comparison.
-	if pseudoSemverPattern.MatchString(raw) {
+	if isPseudoSemver(raw) {
 		candidate, err := newSemanticVersion(raw, false)
 		if err == nil {
 			return &candidate
