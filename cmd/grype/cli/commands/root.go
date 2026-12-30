@@ -552,8 +552,10 @@ func validateRootArgs(cmd *cobra.Command, args []string) error {
 
 func applyVexRules(opts *options.Grype) error {
 	// If any vex documents are provided, assume the user intends to ignore vulnerabilities that those
-	// vex documents list as "fixed" or "not_affected".
-	if len(opts.VexDocuments) > 0 {
+	// vex documents list as "fixed" or "not_affected". A rule the user wrote about VEX statements
+	// replaces that assumption: the automatic rules accept every statement, so keeping them would leave
+	// a rule that asks for a specific status or justification with nothing to narrow.
+	if len(opts.VexDocuments) > 0 && !hasVexIgnoreRule(opts.Ignore) {
 		opts.Ignore = append(opts.Ignore, ignoreVEXFixedNotAffected...)
 	}
 
@@ -573,4 +575,16 @@ func applyVexRules(opts *options.Grype) error {
 	}
 
 	return nil
+}
+
+// hasVexIgnoreRule reports whether the user configured a rule that acts on VEX statements, the same
+// rules the VEX processor extracts (see extractVexRules), rather than a rule about vulnerabilities or
+// packages. A rule that names only a justification does not act on its own, so it does not count.
+func hasVexIgnoreRule(rules []match.IgnoreRule) bool {
+	for _, rule := range rules {
+		if rule.VexStatus != "" {
+			return true
+		}
+	}
+	return false
 }
