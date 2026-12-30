@@ -117,12 +117,12 @@ func TestSeverityFromBaseScore(t *testing.T) {
 		expected vulnerability.Severity
 	}{
 		{
-			name:     "unknown severity (exactly 10.0)",
+			name:     "critical severity (top of the scale)",
 			score:    10.0,
-			expected: vulnerability.UnknownSeverity,
+			expected: vulnerability.CriticalSeverity,
 		},
 		{
-			name:     "unknown severity (greater than 10.0)",
+			name:     "unknown severity (above the scale)",
 			score:    10.1,
 			expected: vulnerability.UnknownSeverity,
 		},
