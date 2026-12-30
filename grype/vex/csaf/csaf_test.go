@@ -93,6 +93,20 @@ func Test_advisoryMatch_statement(t *testing.T) {
 			},
 			want: "",
 		},
+		{
+			name: "threat with details, no product IDs",
+			fields: fields{
+				Vulnerability: &csaf.Vulnerability{
+					CVE: &[]csaf.CVE{"CVE-1234-5678"}[0],
+					Threats: []*csaf.Threat{{
+						Category: &[]csaf.ThreatCategory{csaf.CSAFThreatCategoryImpact}[0],
+						Details:  &[]string{"Class with vulnerable code was removed before shipping"}[0],
+					}},
+				},
+				ProductID: "SPB-00260",
+			},
+			want: "",
+		},
 	}
 	t.Parallel()
 	for _, testToRun := range tests {
