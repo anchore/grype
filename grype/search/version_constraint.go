@@ -60,27 +60,31 @@ func (v VersionCriteria) criteria(constraint version.Constraint) (bool, error) {
 }
 
 // ByFixedVersion returns criteria which constrains vulnerabilities to those that are fixed based on the provided version,
-// in other words: vulnerabilities where the fix version is less than v
+// in other words: vulnerabilities where the fix version is less than or equal to v. Fix versions that cannot be
+// compared with v are skipped, since they do not show that v is fixed.
 func ByFixedVersion(v version.Version) vulnerability.Criteria {
 	return &funcCriteria{
 		func(vuln vulnerability.Vulnerability) (bool, string, error) {
-			var err error
 			if vuln.Fix.State != vulnerability.FixStateFixed {
 				return false, "", nil
 			}
 			for _, fixVersion := range vuln.Fix.Versions {
 				// compare with v (the package) as the receiver so its embedded ComparisonConfig (e.g. missing-epoch
 				// strategy) is honored; cmp >= 0 means the installed version is at or past the fix, so it is fixed.
-				cmp, e := v.Compare(version.New(fixVersion, v.Format))
-				if e != nil {
-					err = e
+				cmp, err := v.Compare(version.New(fixVersion, v.Format))
+				if err != nil {
+					// a failed comparison returns 0, which would read as "equal to the fix". This is also not
+					// returned as an error: on error, result.Set.Filter keeps every vulnerability of the result,
+					// which for this criteria would mean treating all of them as fixed.
+					log.WithFields("version", v, "fixVersion", fixVersion, "error", err).Debug("unable to compare package version with fix version")
+					continue
 				}
 				if cmp >= 0 {
 					// installed version is greater than or equal to the fix version, so is considered fixed
-					return true, fmt.Sprintf("fix version %v is less than %v", v, fixVersion), err
+					return true, fmt.Sprintf("fix version %v is less than or equal to %v", fixVersion, v), nil
 				}
 			}
-			return false, "", err
+			return false, "", nil
 		},
 	}
 }
