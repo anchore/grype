@@ -11,6 +11,7 @@ import (
 
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/grype/pkg"
+	"github.com/anchore/grype/grype/search"
 	"github.com/anchore/grype/grype/version"
 	"github.com/anchore/grype/grype/vulnerability"
 	"github.com/anchore/grype/grype/vulnerability/mock"
@@ -1270,4 +1271,43 @@ func TestMatchPackageByCPEs_IgnoreFilters(t *testing.T) {
 			require.ElementsMatch(t, test.expectedIgnores, ignores)
 		})
 	}
+}
+
+func TestMatchPackageByCPEs_AppliesExtraCriteria(t *testing.T) {
+	// a caller that constrains the ecosystem search (see the golang matcher's pseudo-version option)
+	// expects the same constraint on the CPE search, so the two cannot disagree about a record.
+	store := mock.VulnerabilityProvider([]vulnerability.Vulnerability{
+		{
+			Reference:   vulnerability.Reference{ID: "CVE-KEPT", Namespace: "nvd:cpe"},
+			PackageName: "libfoo",
+			Constraint:  version.MustGetConstraint("< 2.0.0", version.GolangFormat),
+			CPEs:        []cpe.CPE{cpe.Must("cpe:2.3:a:vendor:libfoo:*:*:*:*:*:*:*:*", "")},
+		},
+		{
+			Reference:   vulnerability.Reference{ID: "CVE-DROPPED", Namespace: "nvd:cpe"},
+			PackageName: "libfoo",
+			Constraint:  version.MustGetConstraint("< 2.0.0", version.GolangFormat),
+			CPEs:        []cpe.CPE{cpe.Must("cpe:2.3:a:vendor:libfoo:*:*:*:*:*:*:*:*", "")},
+		},
+	}...)
+
+	p := pkg.Package{
+		Name:    "libfoo",
+		Version: "1.5.0",
+		Type:    syftPkg.GoModulePkg,
+		CPEs:    []cpe.CPE{cpe.Must("cpe:2.3:a:vendor:libfoo:*:*:*:*:*:*:*:*", "")},
+	}
+
+	matches, _, err := MatchPackageByCPEs(store, p, match.StockMatcher)
+	require.NoError(t, err)
+	require.Len(t, matches, 2)
+
+	dropDropped := search.ByFunc(func(v vulnerability.Vulnerability) (bool, string, error) {
+		return v.ID != "CVE-DROPPED", "dropped by the caller", nil
+	})
+
+	matches, _, err = MatchPackageByCPEs(store, p, match.StockMatcher, dropDropped)
+	require.NoError(t, err)
+	require.Len(t, matches, 1)
+	require.Equal(t, "CVE-KEPT", matches[0].Vulnerability.ID)
 }
