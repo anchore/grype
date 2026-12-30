@@ -13,7 +13,7 @@ import (
 	"github.com/anchore/grype/internal/log"
 )
 
-func MatchPackageByLanguage(store vulnerability.Provider, p pkg.Package, matcherType match.MatcherType) ([]match.Match, []match.IgnoreFilter, error) {
+func MatchPackageByLanguage(store vulnerability.Provider, p pkg.Package, matcherType match.MatcherType, criteria ...vulnerability.Criteria) ([]match.Match, []match.IgnoreFilter, error) {
 	if isUnknownVersion(p.Version) {
 		log.WithFields("package", p.Name).Trace("skipping package with unknown version")
 		return nil, nil, nil
@@ -28,14 +28,14 @@ func MatchPackageByLanguage(store vulnerability.Provider, p pkg.Package, matcher
 	for _, name := range store.PackageSearchNames(p) {
 		searched := p
 		searched.Name = name
-		found, err := provider.FindAll(
+		found, err := provider.FindAll(append([]vulnerability.Criteria{
 			search.ByEcosystem(p.Language, p.Type),
 			search.ByPackageName(name),
 			OnlyQualifiedPackages(p),
 			search.ByArchitecture(p.Arch),
 			OnlyNonWithdrawnVulnerabilities(),
 			search.WithPackage(searched),
-		)
+		}, criteria...)...)
 		if err != nil {
 			return nil, nil, fmt.Errorf("matcher failed to fetch disclosure language=%q pkg=%q: %w", p.Language, name, err)
 		}
