@@ -1,0 +1,14 @@
+{
+  "content_hash": "49a4431201ff84f6",
+  "created_at": "2026-12-20T13:37:23.271892Z",
+  "providers": {
+    "github": {
+      "vunnel_version": "vunnel@0.70.0-post.5+70f6915",
+      "timestamp": "2026-12-20T13:36:24.745045Z"
+    },
+    "seal": {
+      "vunnel_version": "vunnel@0.70.0-post.5+70f6915",
+      "timestamp": "2026-12-20T13:28:01.60368Z"
+    }
+  }
+}

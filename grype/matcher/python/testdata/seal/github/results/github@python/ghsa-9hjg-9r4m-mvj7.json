@@ -1,0 +1,99 @@
+{
+  "identifier": "github:python/ghsa-9hjg-9r4m-mvj7",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2024-47081"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 5.3,
+          "base_severity": "Medium",
+          "exploitability_score": 1.6,
+          "impact_score": 3.6
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:N/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "ecosystem": "python",
+          "identifier": "2.32.4",
+          "name": "requests",
+          "namespace": "github:python",
+          "range": "\u003c 2.32.4"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2024-47081"
+        ]
+      },
+      "Severity": "Medium",
+      "Summary": "Requests vulnerable to .netrc credentials leak via malicious URLs",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:N/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-9hjg-9r4m-mvj7",
+      "namespace": "github:python",
+      "published": "2025-06-09T19:06:08Z",
+      "references": [
+        {
+          "url": "https://github.com/psf/requests/security/advisories/GHSA-9hjg-9r4m-mvj7"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-47081"
+        },
+        {
+          "url": "https://github.com/psf/requests/pull/6965"
+        },
+        {
+          "url": "https://github.com/psf/requests/commit/96ba401c1296ab1dda74a2365ef36d88f7d144ef"
+        },
+        {
+          "url": "https://requests.readthedocs.io/en/latest/api/#requests.Session.trust_env"
+        },
+        {
+          "url": "https://seclists.org/fulldisclosure/2025/Jun/2"
+        },
+        {
+          "url": "http://www.openwall.com/lists/oss-security/2025/06/03/11"
+        },
+        {
+          "url": "http://www.openwall.com/lists/oss-security/2025/06/03/9"
+        },
+        {
+          "url": "http://www.openwall.com/lists/oss-security/2025/06/04/1"
+        },
+        {
+          "url": "http://www.openwall.com/lists/oss-security/2025/06/04/6"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-9hjg-9r4m-mvj7"
+        },
+        {
+          "url": "https://github.com/psf/requests"
+        },
+        {
+          "url": "https://github.com/psf/requests/releases/tag/v2.32.4"
+        },
+        {
+          "url": "https://github.com/pypa/advisory-database/tree/main/vulns/requests/PYSEC-2026-1872.yaml"
+        },
+        {
+          "url": "https://pypi.org/project/requests"
+        }
+      ],
+      "updated": "2026-10-19T19:51:00Z",
+      "url": "https://github.com/advisories/GHSA-9hjg-9r4m-mvj7",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

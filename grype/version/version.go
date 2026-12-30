@@ -119,6 +119,10 @@ func (v Version) Compare(other *Version) (int, error) {
 		return -1, ErrNoVersionProvided
 	}
 
+	if result, ok := compareSealed(&v, other); ok {
+		return result, nil
+	}
+
 	var result int
 	comparator, err := v.getComparator(v.Format)
 	if err == nil {
@@ -154,14 +158,17 @@ func (v *Version) Is(op Operator, other *Version) (bool, error) {
 		return false, ErrNoVersionProvided
 	}
 
-	comparator, err := v.getComparator(v.Format)
-	if err != nil {
-		return false, fmt.Errorf("unable to get comparator for %s: %w", v.Format, err)
-	}
+	result, ok := compareSealed(v, other)
+	if !ok {
+		comparator, err := v.getComparator(v.Format)
+		if err != nil {
+			return false, fmt.Errorf("unable to get comparator for %s: %w", v.Format, err)
+		}
 
-	result, err := v.compareUsing(comparator, other)
-	if err != nil {
-		return false, fmt.Errorf("unable to compare versions %s and %s: %w", v, other, err)
+		result, err = v.compareUsing(comparator, other)
+		if err != nil {
+			return false, fmt.Errorf("unable to compare versions %s and %s: %w", v, other, err)
+		}
 	}
 
 	switch op {

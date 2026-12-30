@@ -1,0 +1,204 @@
+{
+  "identifier": "github:npm/ghsa-gxr4-xjj5-5px2",
+  "item": {
+    "Advisory": {
+      "CVE": [
+        "CVE-2020-11022"
+      ],
+      "CVSS": {
+        "base_metrics": {
+          "base_score": 6.9,
+          "base_severity": "Medium",
+          "exploitability_score": 1.6,
+          "impact_score": 4.7
+        },
+        "status": "N/A",
+        "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:H/I:L/A:N",
+        "version": "3.1"
+      },
+      "Classification": "GENERAL",
+      "FixedIn": [
+        {
+          "ecosystem": "npm",
+          "identifier": "3.5.0",
+          "name": "jquery",
+          "namespace": "github:npm",
+          "range": "\u003e= 1.12.0 \u003c 3.5.0"
+        }
+      ],
+      "Metadata": {
+        "CVE": [
+          "CVE-2020-11022"
+        ]
+      },
+      "Severity": "Medium",
+      "Summary": "Potential XSS vulnerability in jQuery",
+      "cvss_severities": [
+        {
+          "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:H/I:L/A:N",
+          "version": "3.1"
+        }
+      ],
+      "ghsaId": "GHSA-gxr4-xjj5-5px2",
+      "namespace": "github:npm",
+      "published": "2020-04-29T22:18:55Z",
+      "references": [
+        {
+          "url": "https://github.com/jquery/jquery/security/advisories/GHSA-gxr4-xjj5-5px2"
+        },
+        {
+          "url": "https://github.com/jquery/jquery/commit/1d61fd9407e6fbe82fe55cb0b938307aa0791f77"
+        },
+        {
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2020-11022"
+        },
+        {
+          "url": "https://www.drupal.org/sa-core-2020-002"
+        },
+        {
+          "url": "https://www.debian.org/security/2020/dsa-4693"
+        },
+        {
+          "url": "https://www.oracle.com/security-alerts/cpujul2020.html"
+        },
+        {
+          "url": "https://security.gentoo.org/glsa/202007-03"
+        },
+        {
+          "url": "https://lists.apache.org/thread.html/rdf44341677cf7eec7e9aa96dcf3f37ed709544863d619cca8c36f133@%3Ccommits.airflow.apache.org%3E"
+        },
+        {
+          "url": "https://www.oracle.com/security-alerts/cpuoct2020.html"
+        },
+        {
+          "url": "https://lists.apache.org/thread.html/r706cfbc098420f7113968cc377247ec3d1439bce42e679c11c609e2d@%3Cissues.flink.apache.org%3E"
+        },
+        {
+          "url": "https://lists.apache.org/thread.html/rbb448222ba62c430e21e13f940be4cb5cfc373cd3bce56b48c0ffa67@%3Cdev.flink.apache.org%3E"
+        },
+        {
+          "url": "https://lists.apache.org/thread.html/r49ce4243b4738dd763caeb27fa8ad6afb426ae3e8c011ff00b8b1f48@%3Cissues.flink.apache.org%3E"
+        },
+        {
+          "url": "https://www.tenable.com/security/tns-2020-10"
+        },
+        {
+          "url": "https://www.tenable.com/security/tns-2020-11"
+        },
+        {
+          "url": "https://www.oracle.com/security-alerts/cpujan2021.html"
+        },
+        {
+          "url": "https://lists.apache.org/thread.html/r564585d97bc069137e64f521e68ba490c7c9c5b342df5d73c49a0760@%3Cissues.flink.apache.org%3E"
+        },
+        {
+          "url": "https://lists.apache.org/thread.html/r8f70b0f65d6bedf316ecd899371fd89e65333bc988f6326d2956735c@%3Cissues.flink.apache.org%3E"
+        },
+        {
+          "url": "https://www.tenable.com/security/tns-2021-02"
+        },
+        {
+          "url": "https://lists.debian.org/debian-lts-announce/2021/03/msg00033.html"
+        },
+        {
+          "url": "https://lists.apache.org/thread.html/rede9cfaa756e050a3d83045008f84a62802fc68c17f2b4eabeaae5e4@%3Cissues.flink.apache.org%3E"
+        },
+        {
+          "url": "https://lists.apache.org/thread.html/ree3bd8ddb23df5fa4e372d11c226830ea3650056b1059f3965b3fce2@%3Cissues.flink.apache.org%3E"
+        },
+        {
+          "url": "https://lists.apache.org/thread.html/r54565a8f025c7c4f305355fdfd75b68eca442eebdb5f31c2e7d977ae@%3Cissues.flink.apache.org%3E"
+        },
+        {
+          "url": "https://lists.apache.org/thread.html/re4ae96fa5c1a2fe71ccbb7b7ac1538bd0cb677be270a2bf6e2f8d108@%3Cissues.flink.apache.org%3E"
+        },
+        {
+          "url": "https://www.tenable.com/security/tns-2021-10"
+        },
+        {
+          "url": "https://www.oracle.com/security-alerts/cpuApr2021.html"
+        },
+        {
+          "url": "https://www.oracle.com//security-alerts/cpujul2021.html"
+        },
+        {
+          "url": "https://www.oracle.com/security-alerts/cpuoct2021.html"
+        },
+        {
+          "url": "https://lists.apache.org/thread.html/r0483ba0072783c2e1bfea613984bfb3c86e73ba8879d780dc1cc7d36@%3Cissues.flink.apache.org%3E"
+        },
+        {
+          "url": "https://github.com/jquery/jquery/releases/tag/3.5.0"
+        },
+        {
+          "url": "https://www.oracle.com/security-alerts/cpujan2022.html"
+        },
+        {
+          "url": "https://www.oracle.com/security-alerts/cpuapr2022.html"
+        },
+        {
+          "url": "https://www.oracle.com/security-alerts/cpujul2022.html"
+        },
+        {
+          "url": "https://lists.debian.org/debian-lts-announce/2023/08/msg00040.html"
+        },
+        {
+          "url": "https://github.com/rubysec/ruby-advisory-db/blob/master/gems/jquery-rails/CVE-2020-11022.yml"
+        },
+        {
+          "url": "https://github.com/maximebf/php-debugbar/issues/447"
+        },
+        {
+          "url": "https://github.com/maximebf/php-debugbar/commit/847216e60544258c881f2733d699bbcfeefac0fc"
+        },
+        {
+          "url": "https://lists.fedoraproject.org/archives/list/package-announce@lists.fedoraproject.org/message/SFP4UK4EGP4AFH2MWYJ5A5Z4I7XVFQ6B"
+        },
+        {
+          "url": "https://lists.fedoraproject.org/archives/list/package-announce@lists.fedoraproject.org/message/VOE7P7APPRQKD4FGNHBKJPDY6FFCOH3W"
+        },
+        {
+          "url": "https://blog.jquery.com/2020/04/10/jquery-3-5-0-released"
+        },
+        {
+          "url": "https://jquery.com/upgrade-guide/3.5"
+        },
+        {
+          "url": "https://lists.fedoraproject.org/archives/list/package-announce@lists.fedoraproject.org/message/AVKYXLWCLZBV2N7M46KYK4LVA5OXWPBY"
+        },
+        {
+          "url": "https://lists.fedoraproject.org/archives/list/package-announce@lists.fedoraproject.org/message/QPN2L2XVQGUA2V5HNQJWHK3APSK3VN7K"
+        },
+        {
+          "url": "https://lists.fedoraproject.org/archives/list/package-announce@lists.fedoraproject.org/message/SAPQVX3XDNPGFT26QAQ6AJIXZZBZ4CD4"
+        },
+        {
+          "url": "https://lists.opensuse.org/opensuse-security-announce/2020-07/msg00067.html"
+        },
+        {
+          "url": "https://lists.opensuse.org/opensuse-security-announce/2020-07/msg00085.html"
+        },
+        {
+          "url": "https://lists.opensuse.org/opensuse-security-announce/2020-11/msg00039.html"
+        },
+        {
+          "url": "https://packetstormsecurity.com/files/162159/jQuery-1.2-Cross-Site-Scripting.html"
+        },
+        {
+          "url": "http://security.netapp.com/advisory/ntap-20200511-0006"
+        },
+        {
+          "url": "https://github.com/Athlon1600/youtube-downloader/releases/tag/v4.0.1"
+        },
+        {
+          "url": "https://github.com/advisories/GHSA-gxr4-xjj5-5px2"
+        }
+      ],
+      "updated": "2026-07-09T19:26:18Z",
+      "url": "https://github.com/advisories/GHSA-gxr4-xjj5-5px2",
+      "withdrawn": null
+    },
+    "Vulnerability": {}
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/github-security-advisory/schema-1.0.3.json"
+}

@@ -25,6 +25,9 @@ import (
 // hide ignorance about a new provider's record shape and risk silently
 // producing wrong DB entries.
 func Transform(vulnerability unmarshal.OSVVulnerability, state provider.State) ([]data.Entry, error) {
+	if s, ok := providerStrategies[state.Provider]; ok {
+		return s.Transform(vulnerability, state)
+	}
 	for _, s := range strategies {
 		if s.Matches(vulnerability.ID) {
 			return s.Transform(vulnerability, state)
@@ -40,6 +43,12 @@ func Transform(vulnerability unmarshal.OSVVulnerability, state provider.State) (
 type Strategy interface {
 	Matches(id string) bool
 	Transform(vuln unmarshal.OSVVulnerability, state provider.State) ([]data.Entry, error)
+}
+
+// providerStrategies handle every record of a provider whose record IDs are other sources' (e.g. a CVE ID),
+// so no ID prefix identifies its records. They are consulted before strategies.
+var providerStrategies = map[string]Strategy{
+	sealProvider: sealStrategy{},
 }
 
 // strategies is the dispatch order: the first strategy whose Matches returns
