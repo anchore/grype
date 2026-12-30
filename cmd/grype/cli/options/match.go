@@ -33,9 +33,10 @@ type matcherConfig struct {
 }
 
 type golangConfig struct {
-	matcherConfig                          `yaml:",inline" mapstructure:",squash"`
-	AlwaysUseCPEForStdlib                  bool `yaml:"always-use-cpe-for-stdlib" json:"always-use-cpe-for-stdlib" mapstructure:"always-use-cpe-for-stdlib"`                                                       // if CPEs should be used during matching
-	AllowMainModulePseudoVersionComparison bool `yaml:"allow-main-module-pseudo-version-comparison" json:"allow-main-module-pseudo-version-comparison" mapstructure:"allow-main-module-pseudo-version-comparison"` // if pseudo versions should be compared
+	matcherConfig                                   `yaml:",inline" mapstructure:",squash"`
+	AlwaysUseCPEForStdlib                           bool `yaml:"always-use-cpe-for-stdlib" json:"always-use-cpe-for-stdlib" mapstructure:"always-use-cpe-for-stdlib"`                                                                                        // if CPEs should be used during matching
+	AllowMainModulePseudoVersionComparison          bool `yaml:"allow-main-module-pseudo-version-comparison" json:"allow-main-module-pseudo-version-comparison" mapstructure:"allow-main-module-pseudo-version-comparison"`                                  // if pseudo versions should be compared
+	IgnoreReleaseRangesForUnknownBasePseudoVersions bool `yaml:"ignore-release-ranges-for-unknown-base-pseudo-versions" json:"ignore-release-ranges-for-unknown-base-pseudo-versions" mapstructure:"ignore-release-ranges-for-unknown-base-pseudo-versions"` // if records with release-space affected ranges are skipped for vX.0.0-<timestamp> pseudo-versions
 }
 
 // dpkgConfig contains configuration for the dpkg matcher.
@@ -93,8 +94,9 @@ func defaultGolangConfig() golangConfig {
 		matcherConfig: matcherConfig{
 			UseCPEs: false,
 		},
-		AlwaysUseCPEForStdlib:                  false,
-		AllowMainModulePseudoVersionComparison: false,
+		AlwaysUseCPEForStdlib:                           false,
+		AllowMainModulePseudoVersionComparison:          false,
+		IgnoreReleaseRangesForUnknownBasePseudoVersions: false,
 	}
 }
 
@@ -168,6 +170,7 @@ func (cfg *matchConfig) DescribeFields(descriptions clio.FieldDescriptionSet) {
 	descriptions.Add(&cfg.Golang.UseCPEs, usingCpeDescription)
 	descriptions.Add(&cfg.Golang.AlwaysUseCPEForStdlib, usingCpeDescription+" for the Go standard library")
 	descriptions.Add(&cfg.Golang.AllowMainModulePseudoVersionComparison, `allow comparison between main module pseudo-versions (e.g. v0.0.0-20240413-2b432cf643...)`)
+	descriptions.Add(&cfg.Golang.IgnoreReleaseRangesForUnknownBasePseudoVersions, `skip affected ranges expressed in release versions when a module version is a pseudo-version with no known base version (e.g. v0.0.0-20220308185742-91533d04e894), which otherwise always reports as vulnerable`)
 	descriptions.Add(&cfg.Javascript.UseCPEs, usingCpeDescription)
 	descriptions.Add(&cfg.Python.UseCPEs, usingCpeDescription)
 	descriptions.Add(&cfg.Ruby.UseCPEs, usingCpeDescription)

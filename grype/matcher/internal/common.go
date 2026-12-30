@@ -13,14 +13,14 @@ import (
 // MatchPackageByLanguage, which handles the multi-name fanout and cross-name
 // NAK Remove internally) and, if enabled, the CPE search, then combines the
 // results.
-func MatchPackageByEcosystemAndCPEs(store vulnerability.Provider, p pkg.Package, matcher match.MatcherType, includeCPEs bool) ([]match.Match, []match.IgnoreFilter, error) {
-	matches, ignored, err := MatchPackageByLanguage(store, p, matcher)
+func MatchPackageByEcosystemAndCPEs(store vulnerability.Provider, p pkg.Package, matcher match.MatcherType, includeCPEs bool, criteria ...vulnerability.Criteria) ([]match.Match, []match.IgnoreFilter, error) {
+	matches, ignored, err := MatchPackageByLanguage(store, p, matcher, criteria...)
 	if err != nil {
 		log.Debugf("could not match by package ecosystem (package=%+v): %v", p, err)
 	}
 
 	if includeCPEs {
-		cpeMatches, cpeIgnores, cpeErr := MatchPackageByCPEs(store, p, matcher)
+		cpeMatches, cpeIgnores, cpeErr := MatchPackageByCPEs(store, p, matcher, criteria...)
 		switch {
 		case errors.Is(cpeErr, ErrEmptyCPEMatch):
 			log.Debugf("attempted CPE search on %s, which has no CPEs. Consider re-running with --add-cpes-if-none", p.Name)
