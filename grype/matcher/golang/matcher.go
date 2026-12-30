@@ -15,9 +15,10 @@ type Matcher struct {
 }
 
 type MatcherConfig struct {
-	UseCPEs                                bool
-	AlwaysUseCPEForStdlib                  bool
-	AllowMainModulePseudoVersionComparison bool
+	UseCPEs                                         bool
+	AlwaysUseCPEForStdlib                           bool
+	AllowMainModulePseudoVersionComparison          bool
+	IgnoreReleaseRangesForUnknownBasePseudoVersions bool
 }
 
 func NewGolangMatcher(cfg MatcherConfig) *Matcher {
@@ -60,7 +61,12 @@ func (m *Matcher) Match(store vulnerability.Provider, p pkg.Package) ([]match.Ma
 		return matches, nil, nil
 	}
 
-	return internal.MatchPackageByEcosystemAndCPEs(store, p, m.Type(), searchByCPE(p.Name, m.cfg))
+	var criteria []vulnerability.Criteria
+	if m.cfg.IgnoreReleaseRangesForUnknownBasePseudoVersions && isUnknownBasePseudoVersion(p.Version) {
+		criteria = append(criteria, outsideReleaseSpace())
+	}
+
+	return internal.MatchPackageByEcosystemAndCPEs(store, p, m.Type(), searchByCPE(p.Name, m.cfg), criteria...)
 }
 
 func searchByCPE(name string, cfg MatcherConfig) bool {
