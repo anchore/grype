@@ -15,8 +15,8 @@ var _ interface {
 } = (*jvmVersion)(nil)
 
 var (
-	preJep223VersionPattern = regexp.MustCompile(`^1\.(?P<major>\d+)(\.(?P<minor>\d+))?([_u-](update)?(_)?(?P<patch>\d+))?(-(?P<prerelease>[^b][^-]+))?(-b(?P<build>\d+))?`)
-	nonCompliantSemverIsh   = regexp.MustCompile(`^(?P<major>\d+)(\.(?P<minor>\d+)(\.(?P<patch>\d+)(?P<extra>(\.\d+)*))?)?([_u-](update)?(_)?(?P<update>\d+))?(-(?P<prerelease>[^b][^-]+))?(-b(?P<build>\d+))?`)
+	preJep223VersionPattern = regexp.MustCompile(`^1\.(?P<major>\d+)(\.(?P<minor>\d+))?([_u-](update)?(_)?(?P<patch>\d+))?(-(?P<prerelease>[^-]+))?(-b(?P<build>\d+))?`)
+	nonCompliantSemverIsh   = regexp.MustCompile(`^(?P<major>\d+)(\.(?P<minor>\d+)(\.(?P<patch>\d+)(?P<extra>(\.\d+)*))?)?([_u-](update)?(_)?(?P<update>\d+))?(-(?P<prerelease>[^-]+))?(-b(?P<build>\d+))?`)
 )
 
 type jvmVersion struct {
@@ -61,6 +61,7 @@ func (v jvmVersion) compare(other jvmVersion) int {
 }
 
 func convertNonCompliantSemver(version string) string {
+	version, buildMetadata := splitBuildMetadata(version)
 	// if there is -update as a prerelease, and the patch version is missing or 0, then we should parse the prerelease
 	// info that has the update value and extract the version. This should be used as the patch version.
 
@@ -82,6 +83,10 @@ func convertNonCompliantSemver(version string) string {
 	update := trim0sFromLeft(matches["update"])
 	preRelease := trim0sFromLeft(matches["prerelease"])
 	build := trim0sFromLeft(matches["build"])
+	if build == "" {
+		build = trim0sFromLeft(buildMetadata)
+	}
+	preRelease, build = normalizeLegacyBuild(preRelease, build)
 	extra := extraSegments(matches["extra"])
 
 	if (patchVersion == "" || patchVersion == "0") && update != "" {
@@ -92,6 +97,7 @@ func convertNonCompliantSemver(version string) string {
 }
 
 func convertPreJep223Version(version string) string {
+	version, buildMetadata := splitBuildMetadata(version)
 	// convert the following pre JEP 223 version strings to semvers
 	// 1.8.0_302-b08 --> 8.0.302+8
 	// 1.9.0-ea-b19  --> 9.0.0-ea+19
@@ -111,12 +117,45 @@ func convertPreJep223Version(version string) string {
 	patchVersion := trim0sFromLeft(matches["patch"])
 	preRelease := trim0sFromLeft(matches["prerelease"])
 	build := trim0sFromLeft(matches["build"])
+	if build == "" {
+		build = trim0sFromLeft(buildMetadata)
+	}
+	preRelease, build = normalizeLegacyBuild(preRelease, build)
 
 	if patchVersion == "" {
 		patchVersion = "0"
 	}
 
 	return buildSemVer(majorVersion, minorVersion, patchVersion, preRelease, build)
+}
+
+func splitBuildMetadata(version string) (string, string) {
+	if index := strings.Index(version, "+"); index >= 0 {
+		return version[:index], version[index+1:]
+	}
+	return version, ""
+}
+
+func normalizeLegacyBuild(preRelease, build string) (string, string) {
+	if len(preRelease) > 1 && preRelease[0] == 'b' && isDigits(preRelease[1:]) {
+		if build == "" {
+			build = trim0sFromLeft(preRelease[1:])
+		}
+		return "", build
+	}
+	return preRelease, build
+}
+
+func isDigits(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // extraSegments splits the dot-separated elements after $UPDATE (e.g. ".0.3" in "25.0.5.0.3") into individual segments.
