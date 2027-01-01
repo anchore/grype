@@ -194,3 +194,176 @@ func Test_advisories_matches(t *testing.T) {
 		})
 	}
 }
+
+func Test_advisoryIndex_ParityWithLinearMatches(t *testing.T) {
+	t.Parallel()
+
+	fpnPURL := csaf.PURL("pkg:apk/alpine/fpn-pkg@1.0.0")
+	branchPURL := csaf.PURL("pkg:apk/alpine/branch-pkg@2.0.0")
+	relPURL := csaf.PURL("pkg:apk/alpine/rel-pkg@3.0.0")
+	fpnID := csaf.ProductID("PID-FPN")
+	branchID := csaf.ProductID("PID-BRANCH")
+	relID := csaf.ProductID("PID-REL")
+	cve1 := csaf.CVE("CVE-2024-0001")
+	cve2 := csaf.CVE("CVE-2024-0002")
+	cveNilStatus := csaf.CVE("CVE-2024-0003")
+
+	adv1 := &csaf.Advisory{
+		ProductTree: &csaf.ProductTree{
+			FullProductNames: &csaf.FullProductNames{
+				{
+					ProductID: &fpnID,
+					ProductIdentificationHelper: &csaf.ProductIdentificationHelper{
+						PURL: &fpnPURL,
+					},
+				},
+			},
+			Branches: csaf.Branches{
+				{
+					Branches: csaf.Branches{
+						{
+							Product: &csaf.FullProductName{
+								ProductID: &branchID,
+								ProductIdentificationHelper: &csaf.ProductIdentificationHelper{
+									PURL: &branchPURL,
+								},
+							},
+						},
+					},
+				},
+			},
+			RelationShips: &csaf.Relationships{
+				{
+					FullProductName: &csaf.FullProductName{
+						ProductID: &relID,
+						ProductIdentificationHelper: &csaf.ProductIdentificationHelper{
+							PURL: &relPURL,
+						},
+					},
+				},
+			},
+		},
+		Vulnerabilities: []*csaf.Vulnerability{
+			{
+				CVE: &cve1,
+				ProductStatus: &csaf.ProductStatus{
+					KnownNotAffected: &csaf.Products{&fpnID, &branchID, &relID},
+				},
+			},
+			{
+				CVE:           &cveNilStatus,
+				ProductStatus: nil,
+			},
+		},
+	}
+
+	adv2 := &csaf.Advisory{
+		ProductTree: &csaf.ProductTree{
+			FullProductNames: &csaf.FullProductNames{
+				{
+					ProductID: &fpnID,
+					ProductIdentificationHelper: &csaf.ProductIdentificationHelper{
+						PURL: &fpnPURL,
+					},
+				},
+			},
+		},
+		Vulnerabilities: []*csaf.Vulnerability{
+			{
+				CVE: &cve1,
+				ProductStatus: &csaf.ProductStatus{
+					KnownAffected: &csaf.Products{&fpnID},
+				},
+			},
+			{
+				CVE: &cve2,
+				ProductStatus: &csaf.ProductStatus{
+					Fixed: &csaf.Products{&fpnID},
+				},
+			},
+		},
+	}
+
+	advNilTree := &csaf.Advisory{
+		ProductTree: nil,
+		Vulnerabilities: []*csaf.Vulnerability{
+			{
+				CVE: &cve2,
+				ProductStatus: &csaf.ProductStatus{
+					Fixed: &csaf.Products{&fpnID},
+				},
+			},
+		},
+	}
+
+	advs := advisories{adv1, adv2}
+	idx := advs.buildIndex()
+	advsWithNil := advisories{nil, advNilTree, adv1, adv2}
+	idxWithNil := advsWithNil.buildIndex()
+
+	cases := []struct {
+		name      string
+		vulnID    string
+		purl      string
+		wantMatch bool
+		wantID    csaf.ProductID
+		wantSt    status
+	}{
+		{name: "full product name hit", vulnID: "CVE-2024-0001", purl: string(fpnPURL), wantMatch: true, wantID: fpnID, wantSt: knownNotAffected},
+		{name: "nested branch hit", vulnID: "CVE-2024-0001", purl: string(branchPURL), wantMatch: true, wantID: branchID, wantSt: knownNotAffected},
+		{name: "relationship hit", vulnID: "CVE-2024-0001", purl: string(relPURL), wantMatch: true, wantID: relID, wantSt: knownNotAffected},
+		{name: "second advisory hit", vulnID: "CVE-2024-0002", purl: string(fpnPURL), wantMatch: true, wantID: fpnID, wantSt: fixed},
+		{name: "wrong purl miss", vulnID: "CVE-2024-0001", purl: "pkg:apk/alpine/other@1.0.0", wantMatch: false},
+		{name: "wrong cve miss", vulnID: "CVE-2024-9999", purl: string(fpnPURL), wantMatch: false},
+		{name: "nil product status safe", vulnID: "CVE-2024-0003", purl: string(fpnPURL), wantMatch: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gotIdx := idx.matches(tc.vulnID, tc.purl)
+			gotIdxNil := idxWithNil.matches(tc.vulnID, tc.purl)
+			if !reflect.DeepEqual(gotIdx, gotIdxNil) {
+				t.Errorf("nil tree/advisory altered result for (%s, %s): %+v vs %+v", tc.vulnID, tc.purl, gotIdx, gotIdxNil)
+			}
+			if tc.name != "nil product status safe" {
+				gotLinear := advs.matches(tc.vulnID, tc.purl)
+				if !reflect.DeepEqual(gotIdx, gotLinear) {
+					t.Errorf("parity mismatch for (%s, %s): index=%+v linear=%+v", tc.vulnID, tc.purl, gotIdx, gotLinear)
+				}
+			}
+			if !tc.wantMatch {
+				if gotIdx != nil {
+					t.Errorf("expected nil match, got %+v", gotIdx)
+				}
+				return
+			}
+			if gotIdx == nil {
+				t.Fatalf("expected match, got nil")
+			}
+			if gotIdx.ProductID != tc.wantID || gotIdx.Status != tc.wantSt {
+				t.Errorf("got (%s, %s), want (%s, %s)", gotIdx.ProductID, gotIdx.Status, tc.wantID, tc.wantSt)
+			}
+		})
+	}
+}
+
+func Test_advisoryIndex_NilSafetyAndCast(t *testing.T) {
+	t.Parallel()
+
+	var nilIdx *advisoryIndex
+	if got := nilIdx.matches("CVE-2024-0001", "pkg:apk/alpine/a@1"); got != nil {
+		t.Errorf("expected nil from nil advisoryIndex, got %+v", got)
+	}
+
+	advs := advisories{}
+	if _, ok := asAdvisoryIndex(advs); !ok {
+		t.Errorf("expected asAdvisoryIndex to accept plain advisories")
+	}
+	if _, ok := asAdvisoryIndex(advs.buildIndex()); !ok {
+		t.Errorf("expected asAdvisoryIndex to accept *advisoryIndex")
+	}
+	if _, ok := asAdvisoryIndex("not-an-advisory"); ok {
+		t.Errorf("expected asAdvisoryIndex to reject invalid type")
+	}
+}
