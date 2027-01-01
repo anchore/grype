@@ -29,6 +29,17 @@ func Alpine(version string) string {
 	return version
 }
 
+// WithUpdate folds a concrete CPE update field into its version using the same representation as
+// the NVD database transformers. CPE wildcard and not-applicable values carry no version detail.
+func WithUpdate(version, cpeUpdate string) string {
+	switch cpeUpdate {
+	case "", cpeAny, cpeNA:
+		return version
+	}
+
+	return fmt.Sprintf("%s-%s", version, cpeUpdate)
+}
+
 // JVM folds a CPE's update field into its version. Pre-JEP-223 releases split a version across both
 // fields: 1.8.0_351 appears as version "1.8.0" with update "update351", and comparing the version
 // alone would place it before every update of the same release. Anything else is returned unchanged.
