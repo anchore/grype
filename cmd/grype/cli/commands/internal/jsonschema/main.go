@@ -43,6 +43,7 @@ func write(schema []byte, component, version string) {
 		if err != nil {
 			panic(err)
 		}
+		defer existingFh.Close()
 
 		existingSchemaBytes, err := io.ReadAll(existingFh)
 		if err != nil {
