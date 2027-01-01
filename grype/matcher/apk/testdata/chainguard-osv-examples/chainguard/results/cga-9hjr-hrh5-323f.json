@@ -1,0 +1,190 @@
+{
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/osv/schema-1.7.0.json",
+  "identifier": "chainguard:rolling/CGA-9hjr-hrh5-323f",
+  "item": {
+    "published": "2026-06-17T21:18:27Z",
+    "modified": "2026-09-15T00:12:16Z",
+    "schema_version": "1.7.5",
+    "id": "CGA-9hjr-hrh5-323f",
+    "severity": [
+      {
+        "type": "CVSS_V3",
+        "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+      }
+    ],
+    "upstream": [
+      "CVE-2025-10911",
+      "GHSA-g23f-vwrr-7m5p"
+    ],
+    "references": [
+      {
+        "type": "REPORT",
+        "url": "https://bugzilla.redhat.com/show_bug.cgi?id=2397838"
+      },
+      {
+        "type": "REPORT",
+        "url": "https://gitlab.gnome.org/GNOME/libxslt/-/issues/144"
+      },
+      {
+        "type": "FIX",
+        "url": "https://gitlab.gnome.org/GNOME/libxslt/-/merge_requests/77"
+      },
+      {
+        "type": "WEB",
+        "url": "https://access.redhat.com/downloads/content/package-browser/"
+      },
+      {
+        "type": "WEB",
+        "url": "https://catalog.redhat.com/software/containers/"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:11015"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:26355"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:28243"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:28584"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:29807"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:29809"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:29811"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:29814"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:29975"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:29976"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:30847"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:33313"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/security/cve/CVE-2025-10911"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://github.com/CVEProject/cvelistV5/tree/main/cves/2025/10xxx/CVE-2025-10911.json"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-10911"
+      },
+      {
+        "type": "PACKAGE",
+        "url": "https://gitlab.gnome.org/GNOME/libxslt"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:44481"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:58981"
+      },
+      {
+        "type": "ADVISORY",
+        "url": "https://access.redhat.com/errata/RHSA-2026:74674"
+      }
+    ],
+    "affected": [
+      {
+        "package": {
+          "ecosystem": "Chainguard",
+          "name": "libxslt",
+          "purl": "pkg:apk/chainguard/libxslt?arch=x86_64"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              }
+            ]
+          }
+        ],
+        "database_specific": {
+          "chainguard": {
+            "applies_to_subpackages": false
+          }
+        },
+        "ecosystem_specific": {
+          "components": [
+            {
+              "component_name": "libxslt",
+              "component_version": "1.1.45-r3",
+              "component_type": "apk",
+              "component_location": "/.PKGINFO",
+              "component_purl": "pkg:apk/libxslt@1.1.45-r3",
+              "latest_event_status": "pending_upstream_fix",
+              "latest_event_timestamp": "2026-09-15T00:12:16Z"
+            }
+          ]
+        }
+      },
+      {
+        "package": {
+          "ecosystem": "Wolfi",
+          "name": "libxslt",
+          "purl": "pkg:apk/wolfi/libxslt?arch=x86_64"
+        },
+        "ranges": [
+          {
+            "type": "ECOSYSTEM",
+            "events": [
+              {
+                "introduced": "0"
+              }
+            ]
+          }
+        ],
+        "database_specific": {
+          "chainguard": {
+            "applies_to_subpackages": false
+          }
+        },
+        "ecosystem_specific": {
+          "components": [
+            {
+              "component_name": "libxslt",
+              "component_version": "1.1.45-r3",
+              "component_type": "apk",
+              "component_location": "/.PKGINFO",
+              "component_purl": "pkg:apk/libxslt@1.1.45-r3",
+              "latest_event_status": "pending_upstream_fix",
+              "latest_event_timestamp": "2026-09-15T00:12:16Z"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

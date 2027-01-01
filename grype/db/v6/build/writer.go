@@ -2,6 +2,7 @@ package v6
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,13 @@ type writer struct {
 	// so it can be resolved regardless of provider processing order. See
 	// govulndb_merge.go.
 	goMerge *goVulnDBMerger
+
+	// nameMerge merges entries sharing a provider and name at Close time (see name_merge.go).
+	nameMerge *nameMerger
+
+	// cgaRows counts Chainguard OSV package rows per distro, so Close emits search rules only for
+	// distros that have them.
+	cgaRows map[string]int
 
 	// Two-tier batching: parent records (vulnerabilities + providers) and child records (related entries)
 	// This maintains FK integrity while maximizing batch sizes
@@ -104,6 +112,8 @@ func NewWriter(directory string, states provider.States, failOnMissingFixDate bo
 		states:               states,
 		severityCache:        make(map[string]db.Severity),
 		goMerge:              newGoVulnDBMerger(),
+		nameMerge:            newNameMerger(),
+		cgaRows:              make(map[string]int),
 		parentBatchSize:      batchSize,
 		childBatchSize:       batchSize,
 		parentBuffer:         make([]func() error, 0, batchSize),
@@ -132,6 +142,12 @@ func (w *writer) Write(entries ...data.Entry) error {
 
 func (w *writer) writeEntry(entry transformers.RelatedEntries) error {
 	log.WithFields("entry", entry.String()).Trace("writing entry")
+
+	// must run before goMerge.hold, which claims any "GO-*" name regardless of provider and would
+	// swallow chainguard apk advisories whose only upstream id is a GO id.
+	if w.nameMerge.hold(entry) {
+		return nil
+	}
 
 	if w.goMerge.hold(entry) {
 		return nil
@@ -251,6 +267,8 @@ func (w *writer) writeAffectedPackage(vulnHandle *db.VulnerabilityHandle, row db
 		}
 	}
 
+	w.countCGARow(row.OperatingSystem)
+
 	// Add affected package to child batch - defer VulnerabilityID assignment until flush
 	pkgHandle := row
 	return w.addToChildBatch(func() error {
@@ -280,6 +298,8 @@ func (w *writer) writeAffectedCPE(vulnHandle *db.VulnerabilityHandle, row db.Aff
 }
 
 func (w *writer) writeUnaffectedPackage(vulnHandle *db.VulnerabilityHandle, row db.UnaffectedPackageHandle) error {
+	w.countCGARow(row.OperatingSystem)
+
 	// Add unaffected package to child batch - defer VulnerabilityID assignment until flush
 	pkgHandle := row
 	return w.addToChildBatch(func() error {
@@ -490,12 +510,22 @@ func (w *writer) Close() error {
 		}
 	}
 
+	for _, entry := range w.nameMerge.reconcile() {
+		if err := w.writeEntryToBatch(entry); err != nil {
+			return fmt.Errorf("unable to write merged entry %q: %w", entry.VulnerabilityHandle.Name, err)
+		}
+	}
+
 	// Flush any remaining batched operations (both parent and child)
 	if err := w.flushParentBatch(); err != nil {
 		return fmt.Errorf("unable to flush parent batch: %w", err)
 	}
 	if err := w.flushChildBatch(); err != nil {
 		return fmt.Errorf("unable to flush child batch: %w", err)
+	}
+
+	if err := w.writeChainguardOSVSearchRules(); err != nil {
+		return err
 	}
 
 	if err := w.store.Close(); err != nil {
@@ -508,6 +538,45 @@ func (w *writer) Close() error {
 		"child_batches", w.totalChildBatches,
 	).Info("database created")
 
+	return nil
+}
+
+// countCGARow notes a package row written to a distro's Chainguard OSV label (see db.ChainguardOSVSearchRules).
+func (w *writer) countCGARow(os *db.OperatingSystem) {
+	if os == nil {
+		return
+	}
+	if name, ok := db.IsChainguardOSVOS(os); ok {
+		w.mu.Lock()
+		w.cgaRows[name]++
+		w.mu.Unlock()
+	}
+}
+
+// writeChainguardOSVSearchRules writes the Chainguard OSV search rules for each distro the DB holds OSV
+// rows for. Rules with no rows behind them would leave that distro with no data for clients following them.
+func (w *writer) writeChainguardOSVSearchRules() error {
+	rules := db.ChainguardOSVSearchRules()
+	names := make([]string, 0, len(rules))
+	for name := range rules {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var out []*db.SearchRule
+	for _, name := range names {
+		n := w.cgaRows[name]
+		if n == 0 {
+			continue
+		}
+		log.WithFields("label", db.CGALabelVersion, "rows", n, "distro", name).Info("routing distro's apk searches to its Chainguard OSV rows")
+		for i := range rules[name] {
+			out = append(out, &rules[name][i])
+		}
+	}
+	if err := w.store.AddSearchRules(out...); err != nil {
+		return fmt.Errorf("unable to write Chainguard OSV search rules: %w", err)
+	}
 	return nil
 }
 

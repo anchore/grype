@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	v6 "github.com/anchore/grype/grype/db/v6"
 	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/grype/match"
 	grypePkg "github.com/anchore/grype/grype/pkg"
@@ -96,4 +97,32 @@ func (db *DB) GetOperatingSystemEOL(d *distro.Distro) (eolDate, eoasDate *time.T
 		return checker.GetOperatingSystemEOL(d)
 	}
 	return nil, nil, nil
+}
+
+// SearchRules returns every search rule stored in the DB, whatever client it is gated to.
+func (db *DB) SearchRules(t *testing.T) []v6.SearchRule {
+	t.Helper()
+	// read the table directly: a reader returns only the rules this client applies
+	gdb, err := v6.NewLowLevelDB(v6.Config{DBDirPath: db.Path}.DBFilePath(), false, false, false)
+	require.NoError(t, err)
+	if sqlDB, err := gdb.DB(); err == nil {
+		t.Cleanup(func() { _ = sqlDB.Close() })
+	}
+	var rules []v6.SearchRule
+	require.NoError(t, gdb.Order("rowid").Find(&rules).Error)
+	return rules
+}
+
+// withoutSearchRules is the DB as a provider that evaluates no search rules: only the
+// vulnerability.Provider methods are promoted, not SearchRewrites.
+type withoutSearchRules struct {
+	vulnerability.Provider
+}
+
+// MatchWithoutSearchRules is Match as a client that does not follow search rules; OS overrides still apply.
+func (db *DB) MatchWithoutSearchRules(t *testing.T, matcher Matcher, p grypePkg.Package) *FindingsAssertion {
+	t.Helper()
+	matches, ignores, err := matcher.Match(withoutSearchRules{db.provider}, p)
+	require.NoError(t, err)
+	return AssertFindingsAndIgnores(t, matches, ignores, p)
 }

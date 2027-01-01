@@ -1,0 +1,23 @@
+{
+  "identifier": "chainguard:rolling/GHSA-osw1-osw1-osw1",
+  "item": {
+    "Vulnerability": {
+      "CVSS": [],
+      "Description": "",
+      "FixedIn": [
+        {
+          "Name": "qux",
+          "NamespaceName": "chainguard:rolling",
+          "Version": "2.0.0-r1",
+          "VersionFormat": "apk"
+        }
+      ],
+      "Link": "https://images.chainguard.dev/security/GHSA-osw1-osw1-osw1",
+      "Metadata": {},
+      "Name": "GHSA-osw1-osw1-osw1",
+      "NamespaceName": "chainguard:rolling",
+      "Severity": "Unknown"
+    }
+  },
+  "schema": "https://raw.githubusercontent.com/anchore/vunnel/main/schema/vulnerability/os/schema-1.1.0.json"
+}

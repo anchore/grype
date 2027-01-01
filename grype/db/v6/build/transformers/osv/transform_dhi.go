@@ -62,7 +62,7 @@ func (dhiStrategy) Transform(vuln unmarshal.OSVVulnerability, state provider.Sta
 		BlobValue: &db.VulnerabilityBlob{
 			ID:          vuln.ID,
 			Description: vuln.Details,
-			References:  cgReferences(vuln),
+			References:  dhiReferences(vuln),
 			Aliases:     aliases,
 			Severities:  severities,
 		},
@@ -276,4 +276,22 @@ func dhiOperatingSystem(release string) *db.OperatingSystem {
 		os.MinorVersion = parts[1]
 	}
 	return os
+}
+
+// dhiReferences converts OSV references into grype DB references, giving ADVISORY references the
+// record's own ID.
+func dhiReferences(vuln unmarshal.OSVVulnerability) []db.Reference {
+	var refs []db.Reference
+	for _, ref := range vuln.References {
+		refID := ""
+		if ref.Type == osvmodel.ReferenceAdvisory {
+			refID = vuln.ID
+		}
+		refs = append(refs, db.Reference{
+			ID:   refID,
+			URL:  ref.URL,
+			Tags: []string{string(ref.Type)},
+		})
+	}
+	return refs
 }
