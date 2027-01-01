@@ -132,7 +132,8 @@ func (f fuzzyConstraint) Value() string {
 func fuzzyVersionComparison(v1, v2 string) int {
 	v1 = stripLeadingV(v1)
 	v2 = stripLeadingV(v2)
-	for s1, s2 := v1, v2; len(s1) > 0 && len(s2) > 0; {
+	s1, s2 := v1, v2
+	for len(s1) > 0 && len(s2) > 0 {
 		num1, cmpTo1, skip1 := parseVersionParts(s1)
 		num2, cmpTo2, skip2 := parseVersionParts(s2)
 
@@ -158,11 +159,11 @@ func fuzzyVersionComparison(v1, v2 string) int {
 		s1 = s1[skip1:]
 		s2 = s2[skip2:]
 	}
-	// everything is equal so far, the longest wins
-	if len(v1) > len(v2) {
+	// everything is equal so far, the longest remaining suffix wins
+	if len(s1) > len(s2) {
 		return 1
 	}
-	if len(v2) > len(v1) {
+	if len(s2) > len(s1) {
 		return -1
 	}
 	return 0
