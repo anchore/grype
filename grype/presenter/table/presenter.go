@@ -63,7 +63,7 @@ func (e epss) String() string {
 	}
 
 	probability := e.Score * 100
-	percentile := e.Percentile * 100
+	percentile := wholePercentile(e.Percentile)
 
 	if probability < 0.1 {
 		return fmt.Sprintf("< 0.1%% (%s)", formatPercentileWithSuffix(percentile))
@@ -72,9 +72,18 @@ func (e epss) String() string {
 	return fmt.Sprintf("%.1f%% (%s)", probability, formatPercentileWithSuffix(percentile))
 }
 
-func formatPercentileWithSuffix(percentile float64) string {
-	p := int(percentile)
+// wholePercentile converts a fraction (0.0 - 1.0) to a percentile, dropping any fractional part.
+func wholePercentile(fraction float64) int {
+	p := int(fraction * 100)
+	// the product can land just below the whole number it represents (e.g. 0.29*100 is 28.999999999999996), so
+	// truncating it is one too low when the fraction has in fact reached the next percentile
+	if float64(p+1)/100 <= fraction {
+		p++
+	}
+	return p
+}
 
+func formatPercentileWithSuffix(p int) string {
 	// Handle special cases for 11th, 12th, 13th
 	if p%100 >= 11 && p%100 <= 13 {
 		return fmt.Sprintf("%dth", p)
