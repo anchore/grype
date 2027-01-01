@@ -614,6 +614,21 @@ func javaDataFromPkgMetadata(p syftPkg.Package) (metadata *JavaMetadata) {
 		} else {
 			// get the group ID / artifact ID from the PURL
 			artifactID, groupID = javaGroupArtifactIDFromPurl(p.PURL)
+			if value.PomProject == nil && hasSHA1Digest(value.ArchiveDigests) {
+				// Without pom.properties or pom.xml the PURL namespace is
+				// not POM data: syft derives it from the manifest, a known
+				// mapping, or defaults it to the package name, and any of
+				// those can be wrong (for example a shaded jar whose
+				// manifest names io.grpc.netty.shaded while the real group
+				// is io.grpc). Leave the group ID empty so the Java matcher
+				// searches Maven by SHA-1 for such jars instead of
+				// trusting the derived namespace. The derived identifier
+				// is still available via the PURL for name matching. This
+				// only applies when a SHA-1 digest exists to search with;
+				// without one (for example a bare PURL input) the derived
+				// group ID is kept, since no search could run anyway.
+				groupID = ""
+			}
 		}
 
 		if value.Manifest != nil {
@@ -643,6 +658,15 @@ func javaDataFromPkgMetadata(p syftPkg.Package) (metadata *JavaMetadata) {
 		}
 	}
 	return metadata
+}
+
+func hasSHA1Digest(digests []file.Digest) bool {
+	for _, d := range digests {
+		if d.Algorithm == "sha1" && d.Value != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func javaDataFromPkgData(p syftPkg.Package) (metadata *JavaMetadata) {

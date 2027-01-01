@@ -266,6 +266,104 @@ func TestNew(t *testing.T) {
 			},
 		},
 		{
+			name: "java pkg without pom properties and guessed purl group id",
+			syftPkg: syftPkg.Package{
+				Name:    "wire-runtime-jvm",
+				Version: "5.1.0",
+				PURL:    "pkg:maven/wire-runtime-jvm/wire-runtime-jvm@5.1.0",
+				Metadata: syftPkg.JavaArchive{
+					VirtualPath: "virtual-path-info",
+					ArchiveDigests: []syftFile.Digest{{
+						Algorithm: "sha1",
+						Value:     "236e3bfdbdc6c86629237a74f0f11414adb4e211",
+					}},
+				},
+			},
+			// the PURL namespace repeats the artifact ID, which is how syft
+			// marks a guessed group ID; without POM data it must not be
+			// recorded as POM data,
+			// otherwise the Maven SHA-1 search is skipped for this jar
+			metadata: JavaMetadata{
+				VirtualPath:   "virtual-path-info",
+				PomArtifactID: "wire-runtime-jvm",
+				PomGroupID:    "",
+				ArchiveDigests: []Digest{{
+					Algorithm: "sha1",
+					Value:     "236e3bfdbdc6c86629237a74f0f11414adb4e211",
+				}},
+			},
+		},
+		{
+			name: "java pkg without pom data and manifest derived purl group id",
+			syftPkg: syftPkg.Package{
+				Name:    "grpc-netty-shaded",
+				Version: "1.81.0",
+				PURL:    "pkg:maven/io.grpc.netty.shaded/grpc-netty-shaded@1.81.0",
+				Metadata: syftPkg.JavaArchive{
+					VirtualPath: "virtual-path-info",
+					ArchiveDigests: []syftFile.Digest{{
+						Algorithm: "sha1",
+						Value:     "236e3bfdbdc6c86629237a74f0f11414adb4e211",
+					}},
+				},
+			},
+			// without pom.properties or pom.xml the PURL namespace comes
+			// from the manifest and can be wrong (the real group here is
+			// io.grpc); it must not be recorded as POM data, otherwise
+			// the Maven SHA-1 search is skipped for this jar
+			metadata: JavaMetadata{
+				VirtualPath:   "virtual-path-info",
+				PomArtifactID: "grpc-netty-shaded",
+				PomGroupID:    "",
+				ArchiveDigests: []Digest{{
+					Algorithm: "sha1",
+					Value:     "236e3bfdbdc6c86629237a74f0f11414adb4e211",
+				}},
+			},
+		},
+		{
+			name: "java pkg without pom data or sha1 digest keeps purl group id",
+			syftPkg: syftPkg.Package{
+				Name:    "commons-lang3",
+				Version: "3.14.0",
+				PURL:    "pkg:maven/org.apache.commons/commons-lang3@3.14.0",
+				Metadata: syftPkg.JavaArchive{
+					VirtualPath: "virtual-path-info",
+				},
+			},
+			// no SHA-1 digest means no Maven search could run, so the
+			// derived group ID is kept (for example a bare PURL input)
+			metadata: JavaMetadata{
+				VirtualPath:   "virtual-path-info",
+				PomArtifactID: "commons-lang3",
+				PomGroupID:    "org.apache.commons",
+			},
+		},
+		{
+			name: "java pkg with pom project and no pom properties",
+			syftPkg: syftPkg.Package{
+				Name:    "commons-lang3",
+				Version: "3.14.0",
+				PURL:    "pkg:maven/org.apache.commons/commons-lang3@3.14.0",
+				Metadata: syftPkg.JavaArchive{
+					VirtualPath: "virtual-path-info",
+					PomProject: &syftPkg.JavaPomProject{
+						Path:       "META-INF/maven/org.apache.commons/commons-lang3/pom.xml",
+						GroupID:    "org.apache.commons",
+						ArtifactID: "commons-lang3",
+						Version:    "3.14.0",
+					},
+				},
+			},
+			// pom.xml is real POM data, so the group ID is kept and no
+			// Maven SHA-1 search is needed
+			metadata: JavaMetadata{
+				VirtualPath:   "virtual-path-info",
+				PomArtifactID: "commons-lang3",
+				PomGroupID:    "org.apache.commons",
+			},
+		},
+		{
 			name: "apk with source info",
 			syftPkg: syftPkg.Package{
 				Metadata: syftPkg.ApkDBEntry{
