@@ -47,7 +47,18 @@ func (*Processor) ReadVexDocuments(docs []string) (any, error) {
 
 	slices.SortStableFunc(advs, newerCurrentReleaseDateFirst)
 
-	return advs, nil
+	return advs.buildIndex(), nil
+}
+
+func asAdvisoryIndex(docRaw any) (*advisoryIndex, bool) {
+	switch v := docRaw.(type) {
+	case *advisoryIndex:
+		return v, true
+	case advisories:
+		return v.buildIndex(), true
+	default:
+		return nil, false
+	}
 }
 
 // newerCurrentReleaseDateFirst compares csaf.Advisories by the document.Tracking.CurrentReleaseDate
@@ -82,7 +93,7 @@ func newerCurrentReleaseDateFirst(a, b *csaf.Advisory) int {
 func (*Processor) FilterMatches(
 	docRaw any, ignoreRules []match.IgnoreRule, _ *pkg.Context, matches *match.Matches, ignoredMatches []match.IgnoredMatch,
 ) (*match.Matches, []match.IgnoredMatch, error) {
-	advisories, ok := docRaw.(advisories)
+	idx, ok := asAdvisoryIndex(docRaw)
 	if !ok {
 		return nil, nil, errors.New("unable to cast vex document as CSAF Advisories")
 	}
@@ -91,7 +102,7 @@ func (*Processor) FilterMatches(
 	for _, m := range matches.Sorted() {
 		// Seek if our advisories have information about a vulnerability affecting
 		// the product for which we have a match.
-		advMatch := advisories.matches(m.Vulnerability.ID, m.Package.PURL)
+		advMatch := idx.matches(m.Vulnerability.ID, m.Package.PURL)
 		if advMatch == nil {
 			remainingMatches.Add(m)
 			continue
@@ -125,14 +136,14 @@ func (*Processor) FilterMatches(
 func (*Processor) AugmentMatches(
 	docRaw any, ignoreRules []match.IgnoreRule, _ *pkg.Context, matches *match.Matches, ignoredMatches []match.IgnoredMatch,
 ) (*match.Matches, []match.IgnoredMatch, error) {
-	advisories, ok := docRaw.(advisories)
+	idx, ok := asAdvisoryIndex(docRaw)
 	if !ok {
 		return nil, nil, errors.New("unable to cast vex document as CSAF Advisories")
 	}
 
 	remainingIgnoredMatches := []match.IgnoredMatch{}
 	for _, m := range ignoredMatches {
-		if advMatch := advisories.matches(m.Vulnerability.ID, m.Package.PURL); advMatch != nil {
+		if advMatch := idx.matches(m.Vulnerability.ID, m.Package.PURL); advMatch != nil {
 			if rule := matchingRule(ignoreRules, m.Match, advMatch, vexStatus.AugmentList()); rule != nil {
 				newMatch := m.Match
 				newMatch.Details = append(newMatch.Details, match.Detail{
