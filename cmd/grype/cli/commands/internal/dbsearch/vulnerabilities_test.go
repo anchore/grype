@@ -56,6 +56,24 @@ func TestGetSeverity(t *testing.T) {
 			expected: "critical",
 		},
 		{
+			name: "CVSS severity at the top of the scale",
+			input: []v6.Severity{
+				{
+					Scheme: "CVSS_V3",
+					Value: CVSSSeverity{
+						Vector:  "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+						Version: "3.1",
+						Metrics: CvssMetrics{
+							BaseScore: 10.0,
+						},
+					},
+					Source: "nvd@nist.gov",
+					Rank:   1,
+				},
+			},
+			expected: "critical",
+		},
+		{
 			name: "other value type",
 			input: []v6.Severity{
 				{
