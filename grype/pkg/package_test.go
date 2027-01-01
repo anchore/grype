@@ -266,6 +266,49 @@ func TestNew(t *testing.T) {
 			},
 		},
 		{
+			name: "java pkg without pom properties and guessed purl group id",
+			syftPkg: syftPkg.Package{
+				Name:    "wire-runtime-jvm",
+				Version: "5.1.0",
+				PURL:    "pkg:maven/wire-runtime-jvm/wire-runtime-jvm@5.1.0",
+				Metadata: syftPkg.JavaArchive{
+					VirtualPath: "virtual-path-info",
+					ArchiveDigests: []syftFile.Digest{{
+						Algorithm: "sha1",
+						Value:     "236e3bfdbdc6c86629237a74f0f11414adb4e211",
+					}},
+				},
+			},
+			// the PURL namespace repeats the artifact ID, which is how syft
+			// marks a guessed group ID; it must not be recorded as POM data,
+			// otherwise the Maven SHA-1 search is skipped for this jar
+			metadata: JavaMetadata{
+				VirtualPath:   "virtual-path-info",
+				PomArtifactID: "wire-runtime-jvm",
+				PomGroupID:    "",
+				ArchiveDigests: []Digest{{
+					Algorithm: "sha1",
+					Value:     "236e3bfdbdc6c86629237a74f0f11414adb4e211",
+				}},
+			},
+		},
+		{
+			name: "java pkg without pom properties and real purl group id",
+			syftPkg: syftPkg.Package{
+				Name:    "commons-lang3",
+				Version: "3.14.0",
+				PURL:    "pkg:maven/org.apache.commons/commons-lang3@3.14.0",
+				Metadata: syftPkg.JavaArchive{
+					VirtualPath: "virtual-path-info",
+				},
+			},
+			metadata: JavaMetadata{
+				VirtualPath:   "virtual-path-info",
+				PomArtifactID: "commons-lang3",
+				PomGroupID:    "org.apache.commons",
+			},
+		},
+		{
 			name: "apk with source info",
 			syftPkg: syftPkg.Package{
 				Metadata: syftPkg.ApkDBEntry{

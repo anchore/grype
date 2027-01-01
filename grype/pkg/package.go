@@ -614,6 +614,16 @@ func javaDataFromPkgMetadata(p syftPkg.Package) (metadata *JavaMetadata) {
 		} else {
 			// get the group ID / artifact ID from the PURL
 			artifactID, groupID = javaGroupArtifactIDFromPurl(p.PURL)
+			if groupID == artifactID && value.PomProject == nil {
+				// Syft defaults the PURL namespace to the package name when it
+				// cannot determine a group ID (no pom.properties, pom.xml,
+				// manifest or known mapping), so a namespace equal to the
+				// artifact ID is a guess, not POM data. Leave the group ID
+				// empty so the Java matcher can search Maven by SHA-1 for
+				// jars without pom.properties instead of trusting the guess.
+				// The guessed identifier is still available via the PURL.
+				groupID = ""
+			}
 		}
 
 		if value.Manifest != nil {
