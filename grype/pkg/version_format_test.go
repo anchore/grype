@@ -50,6 +50,13 @@ func TestVersionFormat(t *testing.T) {
 			format: version.PacmanFormat,
 		},
 		{
+			name: "dotnet",
+			p: Package{
+				Type: syftPkg.DotnetPkg,
+			},
+			format: version.NugetFormat,
+		},
+		{
 			name: "jvm by metadata",
 			p: Package{
 				Metadata: JavaVMInstallationMetadata{},

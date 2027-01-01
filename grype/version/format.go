@@ -22,6 +22,7 @@ const (
 	JVMFormat
 	BitnamiFormat
 	PacmanFormat
+	NugetFormat
 )
 
 type Format int
@@ -41,6 +42,7 @@ var formatStr = []string{
 	"JVM",
 	"Bitnami",
 	"Pacman",
+	"NuGet",
 }
 
 var Formats = []Format{
@@ -57,12 +59,13 @@ var Formats = []Format{
 	JVMFormat,
 	BitnamiFormat,
 	PacmanFormat,
+	NugetFormat,
 }
 
 func ParseFormat(userStr string) Format {
 	switch strings.ToLower(userStr) {
 	// sever includes known ecosystem types that use semver or a very semver-like schemes
-	case strings.ToLower(SemanticFormat.String()), "semver", packageurl.TypeNPM, packageurl.TypeNuget, packageurl.TypeComposer, packageurl.TypeHex, packageurl.TypePub, packageurl.TypeSwift, packageurl.TypeConan, packageurl.TypeCocoapods, packageurl.TypeHackage:
+	case strings.ToLower(SemanticFormat.String()), "semver", packageurl.TypeNPM, packageurl.TypeComposer, packageurl.TypeHex, packageurl.TypePub, packageurl.TypeSwift, packageurl.TypeConan, packageurl.TypeCocoapods, packageurl.TypeHackage:
 		return SemanticFormat
 	case strings.ToLower(ApkFormat.String()), "apk", pkg.ApkPkg.String():
 		return ApkFormat
@@ -88,6 +91,8 @@ func ParseFormat(userStr string) Format {
 		return JVMFormat
 	case strings.ToLower(PacmanFormat.String()), "pacman", pkg.AlpmPkg.String():
 		return PacmanFormat
+	case strings.ToLower(NugetFormat.String()), packageurl.TypeNuget, pkg.DotnetPkg.String():
+		return NugetFormat
 	}
 	return UnknownFormat
 }

@@ -24,10 +24,6 @@ func TestParseFormat(t *testing.T) {
 			format: SemanticFormat,
 		},
 		{
-			input:  "nuget",
-			format: SemanticFormat,
-		},
-		{
 			input:  "composer",
 			format: SemanticFormat,
 		},
@@ -166,6 +162,15 @@ func TestParseFormat(t *testing.T) {
 		{
 			input:  "alpm",
 			format: PacmanFormat,
+		},
+		// NugetFormat cases
+		{
+			input:  "nuget",
+			format: NugetFormat,
+		},
+		{
+			input:  "dotnet",
+			format: NugetFormat,
 		},
 		// UnknownFormat case
 		{
