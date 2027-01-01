@@ -1,7 +1,9 @@
 package pkg
 
 import (
+	"bytes"
 	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 
@@ -17,7 +19,46 @@ import (
 	"github.com/anchore/syft/syft"
 	"github.com/anchore/syft/syft/cataloging"
 	"github.com/anchore/syft/syft/file"
+	"github.com/anchore/syft/syft/format/syftjson"
 )
+
+func TestProvideBinaryOwnershipOverlap(t *testing.T) {
+	s := withLinuxRelease(catalogWithOverlaps(
+		[]string{"rpm:vendor-product@3.5.0-1", "binary:openssl@3.5.0", "python:helper@3.5.0"},
+		[]string{"rpm:vendor-product@3.5.0-1 -> binary:openssl@3.5.0", "rpm:vendor-product@3.5.0-1 -> python:helper@3.5.0"},
+	), "rhel")
+	var buf bytes.Buffer
+	require.NoError(t, syftjson.NewFormatEncoder().Encode(&buf, *s))
+	path := filepath.Join(t.TempDir(), "sbom.json")
+	require.NoError(t, os.WriteFile(path, buf.Bytes(), 0o600))
+
+	keep := syft.DefaultCreateSBOMConfig()
+	keep.Relationships.ExcludeBinaryPackagesWithFileOwnershipOverlap = false
+	for _, tt := range []struct {
+		name string
+		opts *syft.CreateSBOMConfig
+		want []string
+	}{
+		{"no options", nil, []string{"vendor-product"}},
+		{"default", syft.DefaultCreateSBOMConfig(), []string{"vendor-product"}},
+		{"keep binaries", keep, []string{"vendor-product", "openssl"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := ProviderConfig{SyftProviderConfig: SyftProviderConfig{SBOMOptions: tt.opts}}
+			fromPath, _, _, err := Provide("sbom:"+path, cfg)
+			require.NoError(t, err)
+			fromReader, _, _, err := ProvideFromReader(bytes.NewReader(buf.Bytes()), cfg)
+			require.NoError(t, err)
+			for _, packages := range [][]Package{fromPath, fromReader} {
+				var names []string
+				for _, p := range packages {
+					names = append(names, p.Name)
+				}
+				assert.ElementsMatch(t, tt.want, names)
+			}
+		})
+	}
+}
 
 func TestProviderLocationExcludes(t *testing.T) {
 	tests := []struct {

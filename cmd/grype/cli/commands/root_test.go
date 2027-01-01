@@ -54,6 +54,14 @@ func Test_getProviderConfig_scope(t *testing.T) {
 	}
 }
 
+func Test_getProviderConfig_binaryOwnershipOverlap(t *testing.T) {
+	opts := options.DefaultGrype(clio.Identification{})
+	opts.Search.ExcludeBinaryOverlapByOwnership = false
+	cfg := getProviderConfig(opts)
+	assert.False(t, cfg.SBOMOptions.Relationships.ExcludeBinaryPackagesWithFileOwnershipOverlap)
+	assert.True(t, cfg.SBOMOptions.Relationships.PackageFileOwnershipOverlap)
+}
+
 func Test_getProviderConfig(t *testing.T) {
 	tests := []struct {
 		name string

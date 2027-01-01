@@ -194,8 +194,14 @@ func (p Package) String() string {
 	return fmt.Sprintf("Pkg(type=%s, name=%s, version=%s%s%s)", p.Type, p.Name, p.Version, u, d)
 }
 
-func removePackagesByOverlap(pkgs []*Package) []*Package {
+func removePackagesByOverlap(pkgs []*Package, config ProviderConfig) []*Package {
+	// Honor the same choice when reading an existing SBOM as when cataloging
+	// with Syft. Keep ownership relationships available for match deduplication.
+	excludeBinaries := config.SBOMOptions == nil || config.SBOMOptions.Relationships.ExcludeBinaryPackagesWithFileOwnershipOverlap
 	return slices.DeleteFunc(pkgs, func(p *Package) bool {
+		if p.Type == syftPkg.BinaryPkg && !excludeBinaries {
+			return false
+		}
 		if p.RelatedPackages == nil {
 			return false // don't delete
 		}

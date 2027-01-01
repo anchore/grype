@@ -46,7 +46,7 @@ func Provide(userInput string, config ProviderConfig) ([]Package, Context, *sbom
 		}
 	}
 
-	packages = removePackagesByOverlap(packages)
+	packages = removePackagesByOverlap(packages, config)
 
 	out := FromPtrs(packages)
 	warnMissingGoSymbols(out)
@@ -80,7 +80,7 @@ func ProvideFromReader(reader io.ReadSeeker, config ProviderConfig) ([]Package, 
 		}
 	}
 
-	packages = removePackagesByOverlap(packages)
+	packages = removePackagesByOverlap(packages, config)
 
 	if len(config.Exclusions) > 0 {
 		var exclusionsErr error
