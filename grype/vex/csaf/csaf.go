@@ -136,13 +136,20 @@ func collectPURLToProductIDs(pt *csaf.ProductTree) map[string][]csaf.ProductID {
 		return nil
 	}
 	byPURL := make(map[string][]csaf.ProductID)
+	seen := make(map[string]map[csaf.ProductID]struct{})
 	addFPN := func(fpn *csaf.FullProductName) {
 		if fpn == nil || fpn.ProductID == nil || fpn.ProductIdentificationHelper == nil || fpn.ProductIdentificationHelper.PURL == nil {
 			return
 		}
 		purl := string(*fpn.ProductIdentificationHelper.PURL)
 		pid := *fpn.ProductID
-		if !slices.Contains(byPURL[purl], pid) {
+		pids := seen[purl]
+		if pids == nil {
+			pids = make(map[csaf.ProductID]struct{})
+			seen[purl] = pids
+		}
+		if _, exists := pids[pid]; !exists {
+			pids[pid] = struct{}{}
 			byPURL[purl] = append(byPURL[purl], pid)
 		}
 	}
