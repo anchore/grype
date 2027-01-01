@@ -1,13 +1,17 @@
 package search
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anchore/go-logger"
+	"github.com/anchore/go-logger/adapter/discard"
 	"github.com/anchore/grype/grype/version"
 	"github.com/anchore/grype/grype/vulnerability"
+	"github.com/anchore/grype/internal/log"
 )
 
 func Test_ByVersion(t *testing.T) {
@@ -185,6 +189,78 @@ func Test_ByFixedVersion(t *testing.T) {
 				assert.NotEmpty(t, reason)
 			} else {
 				assert.Empty(t, reason)
+			}
+		})
+	}
+}
+
+// comparisonWarningLogger captures only warning-level messages, so a debug-only
+// diagnostic cannot satisfy the regression test.
+type comparisonWarningLogger struct {
+	logger.Logger
+	warnings *[]comparisonWarning
+}
+
+func (l comparisonWarningLogger) WithFields(fields ...any) logger.MessageLogger {
+	return comparisonWarningFields{MessageLogger: l.Logger, fields: fields, warnings: l.warnings}
+}
+
+type comparisonWarning struct {
+	message string
+	fields  map[string]string
+}
+
+type comparisonWarningFields struct {
+	logger.MessageLogger
+	fields   []any
+	warnings *[]comparisonWarning
+}
+
+func (l comparisonWarningFields) Warn(args ...any) {
+	entry := comparisonWarning{message: fmt.Sprint(args...), fields: map[string]string{}}
+	for i := 0; i+1 < len(l.fields); i += 2 {
+		entry.fields[fmt.Sprint(l.fields[i])] = fmt.Sprint(l.fields[i+1])
+	}
+	*l.warnings = append(*l.warnings, entry)
+}
+
+func Test_ByVersion_ComparisonWarning(t *testing.T) {
+	tests := []struct {
+		name      string
+		installed string
+		matches   bool
+		warn      bool
+	}{
+		{name: "invalid version", installed: "0.7.11p2", warn: true},
+		{name: "affected version", installed: "0.7.11", matches: true},
+		{name: "unaffected version", installed: "2.0.0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var warnings []comparisonWarning
+			prev := log.Get()
+			log.Set(comparisonWarningLogger{Logger: discard.New(), warnings: &warnings})
+			t.Cleanup(func() { log.Set(prev) })
+
+			v := vulnerability.Vulnerability{
+				Reference:   vulnerability.Reference{ID: "GHSA-g86p-hgx5-2pfh", Namespace: "github:language:python"},
+				PackageName: "buildbot",
+				Constraint:  version.MustGetConstraint("<1.8.2", version.PythonFormat),
+			}
+			matched, reason, err := ByVersion(*version.New(tt.installed, version.PythonFormat)).MatchesVulnerability(v)
+			require.NoError(t, err)
+			assert.Equal(t, tt.matches, matched)
+			if tt.warn {
+				assert.Equal(t, "version check error", reason)
+				require.Len(t, warnings, 1)
+				assert.Equal(t, "unable to compare version constraint", warnings[0].message)
+				assert.Equal(t, v.ID, warnings[0].fields["vulnerability"])
+				assert.Equal(t, v.PackageName, warnings[0].fields["target"])
+				assert.Contains(t, warnings[0].fields["error"], tt.installed)
+				assert.Contains(t, warnings[0].fields["constraint"], "1.8.2")
+			} else {
+				assert.Empty(t, reason)
+				assert.Empty(t, warnings)
 			}
 		})
 	}
