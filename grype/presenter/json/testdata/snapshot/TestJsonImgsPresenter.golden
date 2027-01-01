@@ -6,6 +6,7 @@
     "dataSource": "",
     "severity": "Low",
     "urls": [],
+    "publishedDate": "1999-01-02T03:04:05Z",
     "cvss": [
      {
       "source": "nvd",
