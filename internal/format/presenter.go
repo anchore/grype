@@ -1,6 +1,8 @@
 package format
 
 import (
+	texttemplate "text/template"
+
 	"github.com/wagoodman/go-presenter"
 
 	"github.com/anchore/grype/grype/presenter/cyclonedx"
@@ -16,6 +18,9 @@ type PresentationConfig struct {
 	TemplateFilePath string
 	ShowSuppressed   bool
 	Pretty           bool
+
+	// parsedTemplate is the parsed contents of TemplateFilePath, or nil if the file was not read yet
+	parsedTemplate *texttemplate.Template
 }
 
 // GetPresenter retrieves a Presenter that matches a CLI option
@@ -38,6 +43,9 @@ func GetPresenter(format Format, c PresentationConfig, pb models.PresenterConfig
 	case SarifFormat:
 		return sarif.NewPresenter(pb)
 	case TemplateFormat:
+		if c.parsedTemplate != nil {
+			return template.NewPresenterFromTemplate(pb, c.parsedTemplate)
+		}
 		return template.NewPresenter(pb, c.TemplateFilePath)
 	// DEPRECATED TODO: remove in v1.0
 	case EmbeddedVEXJSON:

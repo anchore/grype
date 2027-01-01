@@ -19,6 +19,7 @@ type Presenter struct {
 	id                 clio.Identification
 	document           models.Document
 	pathToTemplateFile string
+	template           *template.Template
 }
 
 // NewPresenter returns a new template.Presenter.
@@ -30,30 +31,52 @@ func NewPresenter(pb models.PresenterConfig, templateFile string) *Presenter {
 	}
 }
 
+// NewPresenterFromTemplate returns a new template.Presenter for a template that was already parsed with ParseFile.
+func NewPresenterFromTemplate(pb models.PresenterConfig, tmpl *template.Template) *Presenter {
+	return &Presenter{
+		id:       pb.ID,
+		document: pb.Document,
+		template: tmpl,
+	}
+}
+
 // Present creates output using a user-supplied Go template.
 func (pres *Presenter) Present(output io.Writer) error {
-	expandedPathToTemplateFile, err := homedir.Expand(pres.pathToTemplateFile)
+	tmpl := pres.template
+	if tmpl == nil {
+		var err error
+		tmpl, err = ParseFile(pres.pathToTemplateFile)
+		if err != nil {
+			return err
+		}
+	}
+
+	if err := tmpl.Execute(output, pres.document); err != nil {
+		return fmt.Errorf("unable to execute supplied template: %w", err)
+	}
+
+	return nil
+}
+
+// ParseFile reads and parses a user-supplied Go template file.
+func ParseFile(templateFile string) (*template.Template, error) {
+	expandedPathToTemplateFile, err := homedir.Expand(templateFile)
 	if err != nil {
-		return fmt.Errorf("unable to expand path %q", pres.pathToTemplateFile)
+		return nil, fmt.Errorf("unable to expand path %q", templateFile)
 	}
 
 	templateContents, err := os.ReadFile(expandedPathToTemplateFile)
 	if err != nil {
-		return fmt.Errorf("unable to get output template: %w", err)
+		return nil, fmt.Errorf("unable to get output template: %w", err)
 	}
 
 	templateName := expandedPathToTemplateFile
 	tmpl, err := template.New(templateName).Funcs(FuncMap).Parse(string(templateContents))
 	if err != nil {
-		return fmt.Errorf("unable to parse template: %w", err)
+		return nil, fmt.Errorf("unable to parse template: %w", err)
 	}
 
-	err = tmpl.Execute(output, pres.document)
-	if err != nil {
-		return fmt.Errorf("unable to execute supplied template: %w", err)
-	}
-
-	return nil
+	return tmpl, nil
 }
 
 // FuncMap is a function that returns template.FuncMap with custom functions available to template authors.

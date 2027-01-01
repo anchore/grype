@@ -12,6 +12,7 @@ import (
 
 	"github.com/anchore/go-homedir"
 	"github.com/anchore/grype/grype/presenter/models"
+	"github.com/anchore/grype/grype/presenter/template"
 	"github.com/anchore/grype/internal/bus"
 	"github.com/anchore/grype/internal/log"
 )
@@ -88,6 +89,17 @@ func parseOutputFlags(outputs []string, defaultFile string, cfg PresentationConf
 		if format == UnknownFormat {
 			errs = multierror.Append(errs, fmt.Errorf(`unsupported output format "%s", supported formats are: %+v`, name, AvailableFormats))
 			continue
+		}
+
+		// parse the template now to report problems before the scan and before the report files are truncated. The file
+		// is only read once because it can be a pipe
+		if format == TemplateFormat && cfg.parsedTemplate == nil {
+			parsed, err := template.ParseFile(cfg.TemplateFilePath)
+			if err != nil {
+				errs = multierror.Append(errs, err)
+				continue
+			}
+			cfg.parsedTemplate = parsed
 		}
 
 		out = append(out, newWriterDescription(format, file, cfg))
