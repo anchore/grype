@@ -2,6 +2,8 @@ package table
 
 import (
 	"bytes"
+	"fmt"
+	"strconv"
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
@@ -506,6 +508,24 @@ func TestEPSS_String(t *testing.T) {
 			percentile: 0.08,
 			expected:   "0.1% (8th)",
 		},
+		{
+			name:       "whole percentile where 0.29*100 is just below 29",
+			score:      0.1,
+			percentile: 0.29,
+			expected:   "10.0% (29th)",
+		},
+		{
+			name:       "whole percentile where 0.57*100 is just below 57",
+			score:      0.1,
+			percentile: 0.57,
+			expected:   "10.0% (57th)",
+		},
+		{
+			name:       "whole percentile where 0.58*100 is just below 58",
+			score:      0.1,
+			percentile: 0.58,
+			expected:   "10.0% (58th)",
+		},
 	}
 
 	for _, tt := range tests {
@@ -516,6 +536,45 @@ func TestEPSS_String(t *testing.T) {
 			}
 			result := e.String()
 			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestEPSS_String_wholePercentiles(t *testing.T) {
+	for i := 1; i <= 100; i++ {
+		// parse the decimal form, the same way percentiles are read from the EPSS data
+		percentile, err := strconv.ParseFloat(fmt.Sprintf("%d.%02d", i/100, i%100), 64)
+		require.NoError(t, err)
+
+		result := epss{Score: 0.1, Percentile: percentile}.String()
+		assert.Regexp(t, fmt.Sprintf(`^10\.0%% \(%d(st|nd|rd|th)\)$`, i), result, "percentile %v", percentile)
+	}
+}
+
+func TestEPSS_String_fractionalPercentilesAreTruncated(t *testing.T) {
+	tests := []struct {
+		percentile float64
+		expected   string
+	}{
+		{0.00001, "10.0% (0th)"},
+		{0.00999, "10.0% (0th)"},
+		{0.10999, "10.0% (10th)"},
+		{0.20999, "10.0% (20th)"},
+		{0.285, "10.0% (28th)"},
+		{0.28999, "10.0% (28th)"},
+		{0.289999, "10.0% (28th)"},
+		{0.29001, "10.0% (29th)"},
+		{0.56999, "10.0% (56th)"},
+		{0.57999, "10.0% (57th)"},
+		{0.995, "10.0% (99th)"},
+		{0.9999, "10.0% (99th)"},
+		{0.99999, "10.0% (99th)"},
+		{0.999999999999, "10.0% (99th)"},
+	}
+
+	for _, tt := range tests {
+		t.Run(fmt.Sprint(tt.percentile), func(t *testing.T) {
+			assert.Equal(t, tt.expected, epss{Score: 0.1, Percentile: tt.percentile}.String())
 		})
 	}
 }
