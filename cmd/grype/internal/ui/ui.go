@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 	"github.com/wagoodman/go-partybus"
+	"golang.org/x/term"
 
 	"github.com/anchore/bubbly"
 	"github.com/anchore/bubbly/bubbles/frame"
@@ -55,7 +56,15 @@ func (m *UI) Setup(subscription partybus.Unsubscribable) error {
 	}
 
 	m.subscription = subscription
-	m.program = tea.NewProgram(m, tea.WithOutput(os.Stderr), tea.WithInput(os.Stdin))
+
+	// only read key presses when stdin is a terminal. Other sources, such as /dev/null or a redirected file, cannot
+	// be polled on Linux, which fails the UI and stops the run. A redirected file may also be the SBOM to scan.
+	var input io.Reader
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		input = os.Stdin
+	}
+
+	m.program = tea.NewProgram(m, tea.WithOutput(os.Stderr), tea.WithInput(input))
 	m.running.Add(1)
 
 	go func() {
