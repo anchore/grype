@@ -28,6 +28,22 @@ func TestComposerVersion_Constraint(t *testing.T) {
 		// ordinary versions and pre-releases keep semantic ordering
 		{version: "1.0.0-alpha", constraint: "< 1.0.0", satisfied: true},
 		{version: "1.2.3", constraint: ">= 1.0.0, < 2.0.0", satisfied: true},
+		// versions or bounds that are not semver-like must not error (which
+		// would drop the match); they fall back to the fuzzy comparison
+		// Composer packages used before ComposerFormat existed
+		{version: "2.8.RC1", constraint: ">=2.0.0,<3.2.19", satisfied: true},
+		{version: "2.8.RC1", constraint: ">=3.2.19", satisfied: false},
+		{version: "4.4.0_RC1", constraint: "<=6.4.0", satisfied: true},
+		{version: "4.4.0_RC1", constraint: ">6.4.0", satisfied: false},
+		{version: "v2024.91", constraint: "<=2024.92.x-dev", satisfied: true},
+		{version: "v2024.93", constraint: "<=2024.92.x-dev", satisfied: false},
+		{version: "1.x-dev", constraint: ">=1.0,<2.0", satisfied: true},
+		{version: "1.x-dev", constraint: ">=2.0", satisfied: false},
+		// a trailing letter is not a semver pre-release: 1.5.7c sorts
+		// after 1.5.7 (as it did under fuzzy comparison), not before it
+		{version: "v1.5.7", constraint: "<1.5.7c", satisfied: true},
+		{version: "v1.5.7c", constraint: "<1.5.7", satisfied: false},
+		{version: "v1.5.8", constraint: "<1.5.7c", satisfied: false},
 	}
 
 	for _, test := range tests {
@@ -54,6 +70,10 @@ func TestComposerVersion_Compare_PatchSuffix(t *testing.T) {
 		{name: "-pl1 equals -p1", a: "2.3.2-pl1", b: "2.3.2-p1", want: 0},
 		{name: "-patch1 equals -p1", a: "2.3.2-patch1", b: "2.3.2-p1", want: 0},
 		{name: "-preview1 stays semver prerelease before base", a: "1.0.0-preview1", b: "1.0.0", want: -1},
+		// non-semver-like versions use the fuzzy fallback instead of erroring
+		{name: "dotted RC sorts before later release", a: "2.8.RC1", b: "3.2.19", want: -1},
+		{name: "dev branch sorts after its base version", a: "1.x-dev", b: "1.0", want: 1},
+		{name: "trailing letter sorts after base release", a: "1.5.7c", b: "1.5.7", want: 1},
 	}
 
 	for _, tt := range tests {

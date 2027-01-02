@@ -30,8 +30,51 @@ func normalizePatchSuffix(raw string) string {
 	return strings.Join(append(segments, m[2]), ".") + m[3]
 }
 
-// newComposerVersion parses a Composer version. It is semantic versioning
-// plus Composer's patch-suffix normalization (see normalizePatchSuffix).
-func newComposerVersion(raw string) (semanticVersion, error) {
-	return parseSemanticVersion(raw, false, true)
+var _ Comparator = (*composerVersion)(nil)
+
+// composerVersion compares Composer versions. Semver-like versions use
+// semantic ordering plus Composer's patch-suffix normalization (see
+// normalizePatchSuffix). Anything else (e.g. "2.8.RC1", "4.4.0_RC1",
+// "1.x-dev", a "2024.92.x-dev" range bound, or a trailing letter as in
+// "1.5.7c") falls back to the fuzzy comparison Composer packages used
+// before ComposerFormat existed, when they were UnknownFormat. Without
+// the fallback such versions either fail to parse -- dropping the match
+// with only a debug log -- or, for trailing letters, are misread as
+// semver pre-releases sorting before the base release.
+type composerVersion struct {
+	raw string
+	// sem is the parsed semantic version, or nil when raw is not
+	// semver-like and comparisons must use the fuzzy fallback.
+	sem *semanticVersion
+}
+
+//nolint:unparam // signature matches the other version constructors in getComparator; parsing never fails because of the fuzzy fallback
+func newComposerVersion(raw string) (composerVersion, error) {
+	v := composerVersion{raw: raw}
+	if pseudoSemverPattern.MatchString(raw) {
+		if sem, err := parseSemanticVersion(raw, false, true); err == nil {
+			v.sem = &sem
+		}
+	}
+	return v, nil
+}
+
+func (v composerVersion) Compare(other *Version) (int, error) {
+	if other == nil {
+		return -1, ErrNoVersionProvided
+	}
+
+	if v.sem != nil && pseudoSemverPattern.MatchString(other.Raw) {
+		if o, err := parseSemanticVersion(other.Raw, false, true); err == nil {
+			return v.sem.obj.Compare(o.obj), nil
+		}
+	}
+
+	// one or both sides are not semver-like: use the fuzzy comparison,
+	// as Composer packages did when they were UnknownFormat
+	fuzzy, err := newFuzzyVersion(v.raw)
+	if err != nil {
+		return 0, err
+	}
+	return fuzzy.Compare(other)
 }
