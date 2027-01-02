@@ -2,8 +2,10 @@ package v6
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/anchore/grype/grype/db/v6/name"
+	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/grype/search"
 	"github.com/anchore/grype/grype/vulnerability"
 	"github.com/anchore/syft/syft/cpe"
@@ -167,6 +169,9 @@ func (b *searchQueryBuilder) handleDistro(c *search.DistroCriteria) {
 				continue
 			}
 			foundChannels++
+			// RHEL EUS branches have independent fixes. A missing release must not
+			// fall back to another minor's advisories or an unversioned search.
+			channelReleaseScoped := releaseScoped || (d.Type == distro.RedHat && strings.EqualFold(channel, "eus"))
 			b.query.osSpecs = append(b.query.osSpecs, &OSSpecifier{
 				Name:             d.Name(),
 				MajorVersion:     d.MajorVersion(),
@@ -175,8 +180,8 @@ func (b *searchQueryBuilder) handleDistro(c *search.DistroCriteria) {
 				LabelVersion:     d.LabelVersion(),
 				Channel:          channel,
 				DisableAliasing:  c.Exact,
-				DisableFallback:  releaseScoped,
-				RequireVersion:   releaseScoped,
+				DisableFallback:  channelReleaseScoped,
+				RequireVersion:   channelReleaseScoped,
 			})
 		}
 		if foundChannels == 0 {
