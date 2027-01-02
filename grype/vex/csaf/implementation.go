@@ -10,6 +10,7 @@ import (
 
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/grype/pkg"
+	"github.com/anchore/grype/grype/vex/internal/vulnids"
 	vexStatus "github.com/anchore/grype/grype/vex/status"
 )
 
@@ -91,7 +92,7 @@ func (*Processor) FilterMatches(
 	for _, m := range matches.Sorted() {
 		// Seek if our advisories have information about a vulnerability affecting
 		// the product for which we have a match.
-		advMatch := advisories.matches(m.Vulnerability.ID, m.Package.PURL)
+		advMatch := findAdvisoryMatch(advisories, m)
 		if advMatch == nil {
 			remainingMatches.Add(m)
 			continue
@@ -132,7 +133,7 @@ func (*Processor) AugmentMatches(
 
 	remainingIgnoredMatches := []match.IgnoredMatch{}
 	for _, m := range ignoredMatches {
-		if advMatch := advisories.matches(m.Vulnerability.ID, m.Package.PURL); advMatch != nil {
+		if advMatch := findAdvisoryMatch(advisories, m.Match); advMatch != nil {
 			if rule := matchingRule(ignoreRules, m.Match, advMatch, vexStatus.AugmentList()); rule != nil {
 				newMatch := m.Match
 				newMatch.Details = append(newMatch.Details, match.Detail{
@@ -153,6 +154,17 @@ func (*Processor) AugmentMatches(
 	}
 
 	return matches, remainingIgnoredMatches, nil
+}
+
+// findAdvisoryMatch searches the advisories using the match's own
+// vulnerability ID first, then a single related ID as a fallback.
+func findAdvisoryMatch(advisories advisories, m match.Match) *advisoryMatch {
+	for _, id := range vulnids.MatchVulnerabilityIDs(&m) {
+		if advMatch := advisories.matches(id, m.Package.PURL); advMatch != nil {
+			return advMatch
+		}
+	}
+	return nil
 }
 
 // matchingRule cycles through a set of ignore rules and returns the first

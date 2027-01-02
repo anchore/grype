@@ -757,3 +757,117 @@ func TestFilterMatches_OCIProductWithFullRepositoryURL(t *testing.T) {
 	require.Empty(t, remaining.Sorted(), "match should be suppressed by the repository_url-qualified oci product")
 	require.Len(t, ignored, 1)
 }
+
+func TestFilterMatches_RelatedVulnerabilityAlias(t *testing.T) {
+	processor := New()
+	pkgCtx := &pkg.Context{
+		Source: &source.Description{
+			Metadata: source.DirectoryMetadata{Path: "/some/project"},
+		},
+	}
+
+	newMatch := func(related ...string) match.Match {
+		m := match.Match{
+			Vulnerability: vulnerability.Vulnerability{
+				Reference: vulnerability.Reference{ID: "GHSA-35jh-r3h4-6jhm"},
+			},
+			Package: pkg.Package{
+				Name: "lodash",
+				PURL: "pkg:npm/lodash@4.17.20",
+			},
+		}
+		for _, id := range related {
+			m.Vulnerability.RelatedVulnerabilities = append(m.Vulnerability.RelatedVulnerabilities, vulnerability.Reference{ID: id})
+		}
+		return m
+	}
+
+	statement := func(name string, status openvex.Status) openvex.Statement {
+		return openvex.Statement{
+			Vulnerability: openvex.Vulnerability{Name: openvex.VulnerabilityID(name)},
+			Products: []openvex.Product{
+				{Component: openvex.Component{ID: "pkg:npm/lodash@4.17.20"}},
+			},
+			Status: status,
+		}
+	}
+
+	tests := []struct {
+		name             string
+		statements       []openvex.Statement
+		match            match.Match
+		wantIgnoredCount int
+	}{
+		{
+			name:             "single related CVE is a fallback",
+			statements:       []openvex.Statement{statement("CVE-2021-23337", openvex.StatusNotAffected)},
+			match:            newMatch("CVE-2021-23337"),
+			wantIgnoredCount: 1,
+		},
+		{
+			name:             "multiple related CVEs are not used as a fallback",
+			statements:       []openvex.Statement{statement("CVE-2021-23337", openvex.StatusNotAffected)},
+			match:            newMatch("CVE-2021-23337", "CVE-2021-99999"),
+			wantIgnoredCount: 0,
+		},
+		{
+			name: "own ID is preferred over a related alias",
+			statements: []openvex.Statement{
+				statement("CVE-2021-23337", openvex.StatusNotAffected),
+				statement("GHSA-35jh-r3h4-6jhm", openvex.StatusAffected),
+			},
+			match:            newMatch("CVE-2021-23337"),
+			wantIgnoredCount: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			matches := match.NewMatches(tt.match)
+			remaining, ignored, err := processor.FilterMatches(&openvex.VEX{Statements: tt.statements}, nil, pkgCtx, &matches, nil)
+			require.NoError(t, err)
+			require.Len(t, ignored, tt.wantIgnoredCount)
+			require.Len(t, remaining.Sorted(), 1-tt.wantIgnoredCount)
+		})
+	}
+}
+
+func TestAugmentMatches_RelatedVulnerabilityAlias(t *testing.T) {
+	processor := New()
+	pkgCtx := &pkg.Context{
+		Source: &source.Description{
+			Metadata: source.DirectoryMetadata{Path: "/some/project"},
+		},
+	}
+	vexDoc := &openvex.VEX{
+		Statements: []openvex.Statement{
+			{
+				Vulnerability: openvex.Vulnerability{Name: "CVE-2021-23337"},
+				Products: []openvex.Product{
+					{Component: openvex.Component{ID: "pkg:npm/lodash@4.17.20"}},
+				},
+				Status: openvex.StatusAffected,
+			},
+		},
+	}
+	m := match.Match{
+		Vulnerability: vulnerability.Vulnerability{
+			Reference: vulnerability.Reference{ID: "GHSA-35jh-r3h4-6jhm"},
+			RelatedVulnerabilities: []vulnerability.Reference{
+				{ID: "CVE-2021-23337"},
+			},
+		},
+		Package: pkg.Package{
+			Name: "lodash",
+			PURL: "pkg:npm/lodash@4.17.20",
+		},
+	}
+
+	remaining := match.NewMatches()
+	remainingMatches, remainingIgnored, err := processor.AugmentMatches(
+		vexDoc, nil, pkgCtx, &remaining, []match.IgnoredMatch{{Match: m}},
+	)
+	require.NoError(t, err)
+	require.Len(t, remainingMatches.Sorted(), 1)
+	require.Empty(t, remainingIgnored)
+}

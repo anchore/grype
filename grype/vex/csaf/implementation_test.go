@@ -198,3 +198,75 @@ func Test_matchingRule(t *testing.T) {
 		})
 	}
 }
+
+func TestProcessor_CSAFRelatedVulnerability(t *testing.T) {
+	const packagePURL = "pkg:npm/lodash@4.17.20"
+	newAdvisory := func(affected bool) *csaf.Advisory {
+		status := &csaf.ProductStatus{
+			Fixed: &csaf.Products{&[]csaf.ProductID{"PROD-1"}[0]},
+		}
+		if affected {
+			status = &csaf.ProductStatus{
+				KnownAffected: &csaf.Products{&[]csaf.ProductID{"PROD-1"}[0]},
+			}
+		}
+		return &csaf.Advisory{
+			ProductTree: &csaf.ProductTree{
+				Branches: csaf.Branches{
+					&[]csaf.Branch{{
+						Product: &csaf.FullProductName{
+							Name:      &[]string{"lodash"}[0],
+							ProductID: &[]csaf.ProductID{"PROD-1"}[0],
+							ProductIdentificationHelper: &[]csaf.ProductIdentificationHelper{{
+								PURL: &[]csaf.PURL{csaf.PURL(packagePURL)}[0],
+							}}[0],
+						},
+					}}[0],
+				},
+			},
+			Vulnerabilities: []*csaf.Vulnerability{{
+				CVE:           &[]csaf.CVE{"CVE-2021-23337"}[0],
+				ProductStatus: status,
+			}},
+		}
+	}
+	newMatch := func(related ...string) match.Match {
+		m := match.Match{
+			Vulnerability: vulnerability.Vulnerability{
+				Reference: vulnerability.Reference{ID: "GHSA-35jh-r3h4-6jhm"},
+			},
+			Package: pkg.Package{Name: "lodash", PURL: packagePURL},
+		}
+		for _, id := range related {
+			m.Vulnerability.RelatedVulnerabilities = append(m.Vulnerability.RelatedVulnerabilities, vulnerability.Reference{ID: id})
+		}
+		return m
+	}
+
+	t.Run("single related CVE is a fallback", func(t *testing.T) {
+		matches := match.NewMatches(newMatch("CVE-2021-23337"))
+		remaining, ignored, err := New().FilterMatches(advisories{newAdvisory(false)}, nil, nil, &matches, nil)
+		require.NoError(t, err)
+		require.Len(t, ignored, 1)
+		require.Empty(t, remaining.Sorted())
+	})
+
+	t.Run("multiple related CVEs are not used as a fallback", func(t *testing.T) {
+		matches := match.NewMatches(newMatch("CVE-2021-23337", "CVE-2021-99999"))
+		remaining, ignored, err := New().FilterMatches(advisories{newAdvisory(false)}, nil, nil, &matches, nil)
+		require.NoError(t, err)
+		require.Empty(t, ignored)
+		require.Len(t, remaining.Sorted(), 1)
+	})
+
+	t.Run("augment matches uses the related CVE fallback", func(t *testing.T) {
+		remaining := match.NewMatches()
+		remainingMatches, remainingIgnored, err := New().AugmentMatches(
+			advisories{newAdvisory(true)}, nil, nil, &remaining,
+			[]match.IgnoredMatch{{Match: newMatch("CVE-2021-23337")}},
+		)
+		require.NoError(t, err)
+		require.Len(t, remainingMatches.Sorted(), 1)
+		require.Empty(t, remainingIgnored)
+	})
+}
