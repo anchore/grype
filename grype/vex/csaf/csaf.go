@@ -44,7 +44,7 @@ func (m *advisoryMatch) statement() string {
 	}
 	// (...) or as human readable justification in /vulnerabilities[]/threats
 	for _, th := range m.Vulnerability.Threats {
-		if th == nil || th.Category == nil || th.Details == nil {
+		if th == nil || th.Category == nil || th.Details == nil || th.ProductIds == nil {
 			continue
 		}
 		if *th.Category != csaf.CSAFThreatCategoryImpact {
