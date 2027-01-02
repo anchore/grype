@@ -89,6 +89,9 @@ func ReadState(location string) (*State, error) {
 				)
 			}
 		}
+		if err := scanner.Err(); err != nil {
+			return nil, fmt.Errorf("unable to read listing file %q: %w", listingPath, err)
+		}
 	}
 
 	log.WithFields("duration", time.Since(start), "entries", len(sd.resultFileStates)).Trace("loaded result listing file")
