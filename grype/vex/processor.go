@@ -10,9 +10,14 @@ import (
 	"github.com/anchore/grype/grype/vex/openvex"
 )
 
+type documentGroup struct {
+	impl      vexProcessorImplementation
+	documents []string
+}
+
 type Processor struct {
 	Options ProcessorOptions
-	impl    vexProcessorImplementation
+	groups  []documentGroup
 }
 
 type vexProcessorImplementation interface {
@@ -32,40 +37,65 @@ type vexProcessorImplementation interface {
 	AugmentMatches(any, []match.IgnoreRule, *pkg.Context, *match.Matches, []match.IgnoredMatch) (*match.Matches, []match.IgnoredMatch, error)
 }
 
-// getVexImplementation this function returns the vex processor implementation
-// at some point it can read the options and choose a user configured implementation.
-func getVexImplementation(documents []string) (vexProcessorImplementation, error) {
+// groupVexDocuments detects the VEX format for each document individually and
+// groups documents by their processor implementation so multi-file invocations
+// do not depend on the order or format of the first file.
+func groupVexDocuments(documents []string) ([]documentGroup, error) {
 	// No documents, no implementation
 	if len(documents) == 0 {
 		return nil, nil
 	}
 
-	firstDoc := documents[0]
+	var csafDocs []string
+	var openvexDocs []string
 
-	if _, err := os.Stat(firstDoc); err != nil {
-		return nil, fmt.Errorf("VEX document %q not found", firstDoc)
+	for _, doc := range documents {
+		if _, err := os.Stat(doc); err != nil {
+			return nil, fmt.Errorf("VEX document %q not found", doc)
+		}
+
+		if csaf.IsCSAF(doc) {
+			csafDocs = append(csafDocs, doc)
+			continue
+		}
+		if openvex.IsOpenVex(doc) {
+			openvexDocs = append(openvexDocs, doc)
+			continue
+		}
+		if err := csaf.ValidateIfCSAF(doc); err != nil {
+			return nil, fmt.Errorf("error loading VEX CSAF document %q: %w", doc, err)
+		}
+
+		return nil, fmt.Errorf("unsupported VEX document format for %q", doc)
 	}
 
-	if csaf.IsCSAF(firstDoc) {
-		return csaf.New(), nil
+	var groups []documentGroup
+	if len(csafDocs) > 0 {
+		groups = append(groups, documentGroup{
+			impl:      csaf.New(),
+			documents: csafDocs,
+		})
 	}
-	if openvex.IsOpenVex(firstDoc) {
-		return openvex.New(), nil
+	if len(openvexDocs) > 0 {
+		groups = append(groups, documentGroup{
+			impl:      openvex.New(),
+			documents: openvexDocs,
+		})
 	}
 
-	return nil, fmt.Errorf("unsupported VEX document format for %q", firstDoc)
+	return groups, nil
 }
 
 // NewProcessor returns a new VEX processor
 func NewProcessor(opts ProcessorOptions) (*Processor, error) {
-	implementation, err := getVexImplementation(opts.Documents)
+	groups, err := groupVexDocuments(opts.Documents)
 	if err != nil {
 		return nil, fmt.Errorf("unable to create VEX processor: %w", err)
 	}
 
 	return &Processor{
 		Options: opts,
-		impl:    implementation,
+		groups:  groups,
 	}, nil
 }
 
@@ -79,33 +109,33 @@ type ProcessorOptions struct {
 // in the files specified in the grype invocation. Any filtered results will
 // be moved to the ignored matches slice.
 func (vm *Processor) ApplyVEX(pkgContext *pkg.Context, remainingMatches *match.Matches, ignoredMatches []match.IgnoredMatch) (*match.Matches, []match.IgnoredMatch, error) {
-	var err error
-
 	// If no VEX documents are loaded, just pass through the matches, effectively NOOP
-	if len(vm.Options.Documents) == 0 {
+	if len(vm.Options.Documents) == 0 || len(vm.groups) == 0 {
 		return remainingMatches, ignoredMatches, nil
-	}
-
-	// Read VEX data from all passed documents
-	rawVexData, err := vm.impl.ReadVexDocuments(vm.Options.Documents)
-	if err != nil {
-		return nil, nil, fmt.Errorf("parsing vex document: %w", err)
 	}
 
 	vexRules := extractVexRules(vm.Options.IgnoreRules)
 
-	remainingMatches, ignoredMatches, err = vm.impl.FilterMatches(
-		rawVexData, vexRules, pkgContext, remainingMatches, ignoredMatches,
-	)
-	if err != nil {
-		return nil, nil, fmt.Errorf("checking matches against VEX data: %w", err)
-	}
+	for _, group := range vm.groups {
+		// Read VEX data from all passed documents in this format group
+		rawVexData, err := group.impl.ReadVexDocuments(group.documents)
+		if err != nil {
+			return nil, nil, fmt.Errorf("parsing vex document: %w", err)
+		}
 
-	remainingMatches, ignoredMatches, err = vm.impl.AugmentMatches(
-		rawVexData, vexRules, pkgContext, remainingMatches, ignoredMatches,
-	)
-	if err != nil {
-		return nil, nil, fmt.Errorf("checking matches to augment from VEX data: %w", err)
+		remainingMatches, ignoredMatches, err = group.impl.FilterMatches(
+			rawVexData, vexRules, pkgContext, remainingMatches, ignoredMatches,
+		)
+		if err != nil {
+			return nil, nil, fmt.Errorf("checking matches against VEX data: %w", err)
+		}
+
+		remainingMatches, ignoredMatches, err = group.impl.AugmentMatches(
+			rawVexData, vexRules, pkgContext, remainingMatches, ignoredMatches,
+		)
+		if err != nil {
+			return nil, nil, fmt.Errorf("checking matches to augment from VEX data: %w", err)
+		}
 	}
 
 	return remainingMatches, ignoredMatches, nil
