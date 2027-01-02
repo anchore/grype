@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	internalecho "github.com/anchore/grype/grype/internal/echo"
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/grype/matcher/internal/result"
 	"github.com/anchore/grype/grype/pkg"
@@ -29,18 +30,23 @@ import (
 func SplitVulnerable(s result.Set, v *version.Version) (vulnerable, notVulnerable result.Set) {
 	affected, unaffected := splitUnaffected(s)
 
-	unaffected = filterByVersion(unaffected, v, matchesVersionConstraints)
+	unaffected = filterByVersion(unaffected, v, matchesUnaffectedVersionConstraints)
 
-	candidates := filterByVersion(affected, v, matchesVersionConstraints)
+	// Echo advisories compare the complete vendor build, while upstream
+	// disclosures compare the upstream base version. Normalize each result's
+	// searched version, not only the fallback: real matcher results carry the
+	// full package version themselves. This keeps <= ranges in ecosystems such
+	// as Maven from dropping an Echo rebuild of the same release.
+	candidates := filterByBaseVersion(affected, v, matchesVersionConstraints)
 
 	// matching one range of a record sets aside its other ranges (same ID, namespace and package)
 	notVulnerable = affected.Filter(removeExactVulnerabilitiesByNamespace(candidates))
 
 	// both checks use each record's own searched version, like the range check above
-	notVulnerable = filterByVersion(notVulnerable, v, outsideConstraints)
+	notVulnerable = filterByBaseVersion(notVulnerable, v, outsideConstraints)
 
 	// TODO: only fixed records are kept; other not-vulnerable states (e.g. not-affected) are not kept here
-	notVulnerable = filterByVersion(notVulnerable, v, fixedAt)
+	notVulnerable = filterByBaseVersion(notVulnerable, v, fixedAt)
 
 	candidates = keepMoreSpecificCandidates(candidates, notVulnerable)
 
@@ -247,12 +253,45 @@ func withVulns(r result.Result, vulns []vulnerability.Vulnerability) result.Resu
 
 // filterByVersion tests each result against the version its own search used, falling back to v.
 func filterByVersion(s result.Set, v *version.Version, criteria func(*version.Version) vulnerability.Criteria) result.Set {
+	return filterBySearchedVersion(s, func(r result.Result) *version.Version {
+		return searchedVersion(r, v)
+	}, criteria)
+}
+
+func filterByBaseVersion(
+	s result.Set,
+	v *version.Version,
+	criteria func(*version.Version) vulnerability.Criteria,
+) result.Set {
+	return filterBySearchedVersion(s, func(r result.Result) *version.Version {
+		candidate := searchedVersion(r, v)
+		if candidate == nil {
+			return nil
+		}
+		// The +echo.N convention is language-specific. Do not reinterpret a
+		// distro or unrelated package that happens to use the same text in its
+		// native version.
+		if r.Package == nil || !internalecho.IsLanguagePackageType(r.Package.Type) {
+			return candidate
+		}
+		if base, ok := internalecho.BaseVersion(candidate.Raw); ok {
+			return version.NewWithConfig(base, candidate.Format, candidate.Config)
+		}
+		return candidate
+	}, criteria)
+}
+
+func filterBySearchedVersion(
+	s result.Set,
+	searched func(result.Result) *version.Version,
+	criteria func(*version.Version) vulnerability.Criteria,
+) result.Set {
 	out := result.Set{}
 	for id, results := range s {
 		var row []result.Result
 		for _, r := range results {
 			// filterVulns logs each dropped vulnerability
-			if filtered, ok := r.Filter(criteria(searchedVersion(r, v))); ok {
+			if filtered, ok := r.Filter(criteria(searched(r))); ok {
 				row = append(row, filtered)
 			}
 		}

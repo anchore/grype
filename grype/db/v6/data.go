@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/anchore/grype/grype/internal/architecture"
+	internalecho "github.com/anchore/grype/grype/internal/echo"
 	"github.com/anchore/syft/syft/pkg"
 )
 
@@ -145,6 +146,10 @@ const (
 
 	// 6.1.11 introduced search rules; the rules seeded into a DB are those for clients from it on
 	afterSearchRules = ">= 6.1.11"
+
+	// 6.1.12 introduced Echo matching and ExactName qualifiers together. Older
+	// clients apply neither the Echo SearchRules nor their NAK records.
+	afterEchoSearchRules = ">= 6.1.12"
 )
 
 // rapidfortRPMDistros are the RapidFort rpm distros, each with the dist tag of its own releases' builds
@@ -248,6 +253,44 @@ func rootioSearchRules() []SearchRule {
 	return rules
 }
 
+// echoLanguageSearchRules add private advisory ecosystems alongside the
+// package's normal upstream ecosystem. Regular and Frontier builds search
+// separate, complete advisory tracks. The transformer copies regular fixes
+// into the Frontier track, while Frontier-only fixes never enter the regular
+// track.
+func echoLanguageSearchRules(applicable string) []SearchRule {
+	ecosystems := []pkg.Type{
+		pkg.PythonPkg,
+		pkg.NpmPkg,
+		pkg.JavaPkg,
+		pkg.DotnetPkg,
+		pkg.GoModulePkg,
+	}
+	rules := make([]SearchRule, 0, 2*len(ecosystems))
+	for _, ecosystem := range ecosystems {
+		base := string(ecosystem)
+		rules = append(rules,
+			SearchRule{
+				Action:                    SearchRuleAdd,
+				ApplicableClientDBSchemas: applicable,
+				MatchEcosystem:            base,
+				MatchPackageVersion:       internalecho.RegularBuildVersionPattern,
+				ReplacementEcosystem:      internalecho.Ecosystem(base),
+				Priority:                  highPriority,
+			},
+			SearchRule{
+				Action:                    SearchRuleAdd,
+				ApplicableClientDBSchemas: applicable,
+				MatchEcosystem:            base,
+				MatchPackageVersion:       internalecho.FrontierBuildVersionPattern,
+				ReplacementEcosystem:      internalecho.FrontierEcosystem(base),
+				Priority:                  highPriority,
+			},
+		)
+	}
+	return rules
+}
+
 // versionAgnosticSearchRules apply to any DB version, including those before 6.1.11, which lack the data
 // other rules route to.
 func versionAgnosticSearchRules() []SearchRule {
@@ -259,17 +302,18 @@ func versionAgnosticSearchRules() []SearchRule {
 // even when it has no rules, and an older DB gets only versionAgnosticSearchRules. Patterns are anchored,
 // so partial matches need an explicit `.*`.
 func KnownSearchRules() []SearchRule {
-	return slices.Concat(versionAgnosticSearchRules(), rapidfortRPMRules(afterSearchRules), []SearchRule{
-		// no rf- name rule for dpkg: rf- names appear in both streams
-		{Action: SearchRuleReplace, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortUbuntuDistro,
-			MatchEcosystem: debEcosystem, MatchPackageVersion: rapidfortDpkgRebuildMarker, ReplacementChannel: new("rf"), Priority: highestPriority},
-		{Action: SearchRuleReplace, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortDebianDistro,
-			MatchEcosystem: debEcosystem, MatchPackageVersion: rapidfortDpkgRebuildMarker, ReplacementChannel: new("rf"), Priority: highestPriority},
+	return slices.Concat(versionAgnosticSearchRules(), rapidfortRPMRules(afterSearchRules),
+		echoLanguageSearchRules(afterEchoSearchRules), []SearchRule{
+			// no rf- name rule for dpkg: rf- names appear in both streams
+			{Action: SearchRuleReplace, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortUbuntuDistro,
+				MatchEcosystem: debEcosystem, MatchPackageVersion: rapidfortDpkgRebuildMarker, ReplacementChannel: new("rf"), Priority: highestPriority},
+			{Action: SearchRuleReplace, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortDebianDistro,
+				MatchEcosystem: debEcosystem, MatchPackageVersion: rapidfortDpkgRebuildMarker, ReplacementChannel: new("rf"), Priority: highestPriority},
 
-		// rapidfort-alpine data is complete, so its packages are not searched by CPE
-		{Action: SearchRuleDrop, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortAlpineDistro,
-			MatchDistroVersion: publishedReleases(rapidfortAlpineReleases), MatchEcosystem: apkEcosystem, MatchCPEProduct: `.*`},
-	})
+			// rapidfort-alpine data is complete, so its packages are not searched by CPE
+			{Action: SearchRuleDrop, ApplicableClientDBSchemas: afterSearchRules, MatchDistroName: rapidfortAlpineDistro,
+				MatchDistroVersion: publishedReleases(rapidfortAlpineReleases), MatchEcosystem: apkEcosystem, MatchCPEProduct: `.*`},
+		})
 }
 
 func KnownPackageSpecifierOverrides() []PackageSpecifierOverride {

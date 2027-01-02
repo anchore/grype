@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.6.1",
+  "id": "ECHO-nuget-0001",
+  "modified": "2026-09-30T09:00:00Z",
+  "published": "2026-09-30T09:00:00Z",
+  "aliases": [
+    "CVE-2026-46601"
+  ],
+  "summary": "Newtonsoft.Json vulnerability",
+  "details": "Newtonsoft.Json before 13.0.3+echo.1 is vulnerable.",
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "Echo:NuGet",
+        "name": "Newtonsoft.Json",
+        "purl": "pkg:nuget/Newtonsoft.Json"
+      },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "13.0.3+echo.1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "type": "ADVISORY",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-46601"
+    }
+  ],
+  "severity": [
+    {
+      "type": "CVSS_V3",
+      "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+    }
+  ],
+  "database_specific": {
+    "source": "Echo",
+    "anchore": {
+      "record_type": "advisory"
+    }
+  }
+}

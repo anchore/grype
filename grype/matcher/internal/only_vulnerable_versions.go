@@ -22,3 +22,19 @@ func matchesVersionConstraints(v *version.Version) vulnerability.Criteria {
 	}
 	return search.ByVersion(*v)
 }
+
+// matchesUnaffectedVersionConstraints lets a NAK opt into a comparison format
+// without changing how upstream disclosure ranges are evaluated. Echo NAKs
+// need this because SemVer-based ecosystems normally ignore build metadata.
+func matchesUnaffectedVersionConstraints(v *version.Version) vulnerability.Criteria {
+	if v == nil || v.Raw == "" {
+		return matchesVersionConstraints(v)
+	}
+	return search.ByConstraintFunc(func(constraint version.Constraint) (bool, error) {
+		candidate := v
+		if constraint.Format() == version.EchoFormat {
+			candidate = version.NewWithConfig(v.Raw, version.EchoFormat, v.Config)
+		}
+		return constraint.Satisfied(candidate)
+	})
+}
