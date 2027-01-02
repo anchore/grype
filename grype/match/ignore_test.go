@@ -798,6 +798,71 @@ func TestApplyIgnoreRules(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:       "ignore on name regex with alternation must match the whole name",
+			allMatches: kernelHeadersMatches,
+			ignoreRules: []IgnoreRule{
+				{
+					Package: IgnoreRulePackage{
+						// "linux-headers" is only a prefix of "linux-headers-5.2.0", so that match must be kept
+						Name: "linux-headers|kernel-headers",
+					},
+				},
+			},
+			expectedRemainingMatches: []Match{
+				kernelHeadersMatches[1],
+				kernelHeadersMatches[2],
+			},
+			expectedIgnoredMatches: []IgnoredMatch{
+				{
+					Match: kernelHeadersMatches[0],
+					AppliedIgnoreRules: []IgnoreRule{
+						{
+							Package: IgnoreRulePackage{
+								Name: "linux-headers|kernel-headers",
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name:       "ignore on upstream name regex with alternation must match the whole name",
+			allMatches: kernelHeadersMatches,
+			ignoreRules: []IgnoreRule{
+				{
+					Package: IgnoreRulePackage{
+						// "linux" is only a prefix of the "linux-azure" upstream, so that match must be kept
+						UpstreamName: "linux|kernel",
+					},
+				},
+			},
+			expectedRemainingMatches: []Match{
+				kernelHeadersMatches[2],
+			},
+			expectedIgnoredMatches: []IgnoredMatch{
+				{
+					Match: kernelHeadersMatches[0],
+					AppliedIgnoreRules: []IgnoreRule{
+						{
+							Package: IgnoreRulePackage{
+								UpstreamName: "linux|kernel",
+							},
+						},
+					},
+				},
+				{
+					Match: kernelHeadersMatches[1],
+					AppliedIgnoreRules: []IgnoreRule{
+						{
+							Package: IgnoreRulePackage{
+								UpstreamName: "linux|kernel",
+							},
+						},
+					},
+				},
+			},
+		},
 	}
 
 	for _, testCase := range cases {
@@ -1099,6 +1164,59 @@ func TestIsRegex(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := isLikelyARegex(tt.input)
 			assert.Equal(t, tt.expected, got)
+		})
+	}
+}
+
+func TestPackageNameRegex(t *testing.T) {
+	tests := []struct {
+		name      string
+		pattern   string
+		matches   []string
+		noMatches []string
+		wantErr   bool
+	}{
+		{
+			name:      "alternation must match a whole name",
+			pattern:   "linux-headers|kernel-headers",
+			matches:   []string{"linux-headers", "kernel-headers"},
+			noMatches: []string{"linux-headers-5.2.0", "linux-azure-kernel-headers"},
+		},
+		{
+			name:      "already anchored",
+			pattern:   "^kernel-headers$",
+			matches:   []string{"kernel-headers"},
+			noMatches: []string{"kernel-headers-5.2.0", "linux-kernel-headers"},
+		},
+		{
+			name:      "wildcard",
+			pattern:   "linux-.*-headers-.*",
+			matches:   []string{"linux-azure-headers-5.2.0"},
+			noMatches: []string{"my-linux-azure-headers-5.2.0"},
+		},
+		{
+			name:    "unbalanced parentheses cannot escape the anchors",
+			pattern: "foo)|(bar",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			re, err := packageNameRegex(tt.pattern)
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			if !assert.NoError(t, err) {
+				return
+			}
+			for _, name := range tt.matches {
+				assert.True(t, re.MatchString(name), "expected %q to match %q", tt.pattern, name)
+			}
+			for _, name := range tt.noMatches {
+				assert.False(t, re.MatchString(name), "expected %q not to match %q", tt.pattern, name)
+			}
 		})
 	}
 }
