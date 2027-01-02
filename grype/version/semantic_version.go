@@ -17,12 +17,22 @@ var semverPrereleaseNormalizer = strings.NewReplacer(".alpha", "-alpha", ".beta"
 
 type semanticVersion struct {
 	obj *hashiVer.Version
+	// composer applies Composer's patch-suffix normalization
+	// (see normalizePatchSuffix); plain semantic versions do not.
+	composer bool
 }
 
 var versionStartsWithV = regexp.MustCompile(`^[vV]\d+`)
 
 func newSemanticVersion(raw string, strict bool) (semanticVersion, error) {
+	return parseSemanticVersion(raw, strict, false)
+}
+
+func parseSemanticVersion(raw string, strict, composer bool) (semanticVersion, error) {
 	clean := semverPrereleaseNormalizer.Replace(raw)
+	if composer {
+		clean = normalizePatchSuffix(clean)
+	}
 
 	var verObj *hashiVer.Version
 	var err error
@@ -37,10 +47,15 @@ func newSemanticVersion(raw string, strict bool) (semanticVersion, error) {
 		verObj, err = hashiVer.NewVersion(clean)
 	}
 	if err != nil {
-		return semanticVersion{}, invalidFormatError(SemanticFormat, raw, err)
+		format := SemanticFormat
+		if composer {
+			format = ComposerFormat
+		}
+		return semanticVersion{}, invalidFormatError(format, raw, err)
 	}
 	return semanticVersion{
-		obj: verObj,
+		obj:      verObj,
+		composer: composer,
 	}, nil
 }
 
@@ -49,7 +64,7 @@ func (v semanticVersion) Compare(other *Version) (int, error) {
 		return -1, ErrNoVersionProvided
 	}
 
-	o, err := newSemanticVersion(other.Raw, false)
+	o, err := parseSemanticVersion(other.Raw, false, v.composer)
 	if err != nil {
 		return 0, err
 	}

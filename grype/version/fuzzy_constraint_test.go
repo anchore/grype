@@ -381,6 +381,30 @@ func TestFuzzyVersion_Constraint(t *testing.T) {
 			constraint: "<0.0.0-20230922105210-14b16010c2ee",
 			satisfied:  false,
 		},
+		{
+			name:       "patch suffix is a prerelease for unknown format versions",
+			version:    "1.0.0-p1",
+			constraint: "< 1.0.0",
+			satisfied:  true,
+		},
+		{
+			name:       "patch suffix prerelease does not satisfy base release lower bound for unknown format",
+			version:    "1.0.0-p1",
+			constraint: ">= 1.0.0",
+			satisfied:  false,
+		},
+		{
+			name:       "base release is not below patch suffix prerelease for unknown format",
+			version:    "1.0.0",
+			constraint: "< 1.0.0-p1",
+			satisfied:  false,
+		},
+		{
+			name:       "non-patch hyphenated word starting with p remains prerelease",
+			version:    "1.0.0-preview1",
+			constraint: "< 1.0.0",
+			satisfied:  true,
+		},
 	}
 
 	for _, test := range tests {

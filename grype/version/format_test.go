@@ -29,7 +29,11 @@ func TestParseFormat(t *testing.T) {
 		},
 		{
 			input:  "composer",
-			format: SemanticFormat,
+			format: ComposerFormat,
+		},
+		{
+			input:  "php-composer",
+			format: ComposerFormat,
 		},
 		{
 			input:  "hex",
