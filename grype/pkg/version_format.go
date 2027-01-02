@@ -13,6 +13,8 @@ func VersionFormat(p Package) version.Format {
 		return version.BitnamiFormat
 	case syftPkg.DebPkg:
 		return version.DebFormat
+	case syftPkg.DotnetPkg:
+		return version.NuGetFormat
 	case syftPkg.JavaPkg:
 		return version.MavenFormat
 	case syftPkg.RpmPkg:

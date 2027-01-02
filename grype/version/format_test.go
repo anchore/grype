@@ -25,7 +25,7 @@ func TestParseFormat(t *testing.T) {
 		},
 		{
 			input:  "nuget",
-			format: SemanticFormat,
+			format: NuGetFormat,
 		},
 		{
 			input:  "composer",

@@ -18,6 +18,8 @@ func GetConstraint(constStr string, format Format) (Constraint, error) {
 		c, err = newGenericConstraint(ApkFormat, constStr)
 	case SemanticFormat:
 		c, err = newGenericConstraint(SemanticFormat, constStr)
+	case NuGetFormat:
+		c, err = newGenericConstraint(NuGetFormat, constStr)
 	case BitnamiFormat:
 		c, err = newGenericConstraint(BitnamiFormat, constStr)
 	case GemFormat:
