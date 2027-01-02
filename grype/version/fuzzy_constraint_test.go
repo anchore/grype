@@ -18,6 +18,8 @@ func TestFuzzyVersion_Constraint_ShortPrerelease(t *testing.T) {
 		{name: "beta sequence is numeric", version: "2.1b2", constraint: "< 2.1b10", satisfied: true},
 		{name: "bounded prerelease range", version: "2.1b2", constraint: ">= 2.1b1, < 2.1.0", satisfied: true},
 		{name: "final release outside prerelease range", version: "2.1.0", constraint: ">= 2.1b1, < 2.1.0", satisfied: false},
+		{name: "final release matches alpha lower bound", version: "3.12.0", constraint: ">= 3.12.0a0, < 3.12.6", satisfied: true},
+		{name: "fixed release excluded by upper bound", version: "3.12.6", constraint: ">= 3.12.0a0, < 3.12.6", satisfied: false},
 		{name: "alternative prerelease ranges", version: "2.1.1", constraint: "<= 2.1b1 || >= 3.0.0", satisfied: false},
 		{name: "alpha matches normalized version", version: "2.1a1", constraint: "= 2.1.0-alpha.1", satisfied: true},
 		{name: "letter-only patch is newer than release", version: "1.0.2b", constraint: "> 1.0.2", satisfied: true},
