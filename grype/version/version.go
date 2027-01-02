@@ -54,6 +54,8 @@ func (v *Version) getComparator(format Format) (Comparator, error) {
 		comparator, err = newSemanticVersion(v.Raw, false)
 	case ApkFormat:
 		comparator, err = newApkVersion(v.Raw)
+	case NuGetFormat:
+		comparator, err = newNuGetVersion(v.Raw)
 	case BitnamiFormat:
 		comparator, err = newBitnamiVersion(v.Raw)
 	case DebFormat:

@@ -100,3 +100,25 @@ func TestVersionFormat(t *testing.T) {
 		})
 	}
 }
+
+func TestNuGetVersionConstraint(t *testing.T) {
+	constraint := version.MustGetConstraint(">=10.0.0,<=10.0.15", version.ParseFormat("nuget"))
+	for _, tc := range []struct {
+		version string
+		want    bool
+	}{
+		{"10.0.15", true},
+		{"10.0.15.0", true},
+		{"10.0.15.1", false},
+		{"10.0.16.0", false},
+		{"10.0.15.0-rc.1", true},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			v := version.New(tc.version, VersionFormat(Package{Type: syftPkg.DotnetPkg}))
+			got, err := constraint.Satisfied(v)
+			if err != nil || got != tc.want {
+				t.Fatalf("got %v, %v; want %v", got, err, tc.want)
+			}
+		})
+	}
+}
