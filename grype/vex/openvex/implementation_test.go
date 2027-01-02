@@ -3,6 +3,7 @@ package openvex
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	openvex "github.com/openvex/go-vex/pkg/vex"
@@ -756,4 +757,124 @@ func TestFilterMatches_OCIProductWithFullRepositoryURL(t *testing.T) {
 
 	require.Empty(t, remaining.Sorted(), "match should be suppressed by the repository_url-qualified oci product")
 	require.Len(t, ignored, 1)
+}
+
+// Regression test for https://github.com/anchore/grype/issues/4068: when a
+// document carries more than one statement for the same vulnerability and
+// product, the newest statement wins. An older not_affected statement must
+// not suppress a match that a newer statement marks affected, and a newer
+// not_affected statement must still suppress an older affected one.
+func TestFilterMatches_LatestStatementWins(t *testing.T) {
+	jan := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	feb := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	mar := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	const product = "pkg:npm/lodash@4.17.20"
+
+	statement := func(name string, aliases []string, status openvex.Status, ts *time.Time) openvex.Statement {
+		return openvex.Statement{
+			Vulnerability: openvex.Vulnerability{Name: openvex.VulnerabilityID(name), Aliases: func() []openvex.VulnerabilityID {
+				out := make([]openvex.VulnerabilityID, len(aliases))
+				for i, a := range aliases {
+					out[i] = openvex.VulnerabilityID(a)
+				}
+				return out
+			}()},
+			Products:  []openvex.Product{{Component: openvex.Component{ID: product}}},
+			Status:    status,
+			Timestamp: ts,
+		}
+	}
+
+	tests := []struct {
+		name       string
+		docTime    *time.Time
+		statements []openvex.Statement
+		suppressed bool
+	}{
+		{
+			name:    "newer affected overrides older not_affected",
+			docTime: &feb,
+			statements: []openvex.Statement{
+				statement("GHSA-35jh-r3h4-6jhm", nil, openvex.StatusNotAffected, &jan),
+				statement("GHSA-35jh-r3h4-6jhm", nil, openvex.StatusAffected, &feb),
+			},
+			suppressed: false,
+		},
+		{
+			name:    "document order does not matter",
+			docTime: &feb,
+			statements: []openvex.Statement{
+				statement("GHSA-35jh-r3h4-6jhm", nil, openvex.StatusAffected, &feb),
+				statement("GHSA-35jh-r3h4-6jhm", nil, openvex.StatusNotAffected, &jan),
+			},
+			suppressed: false,
+		},
+		{
+			// go-vex sorts matches by vulnerability name before timestamp, so
+			// with aliases neither the first nor the last match is reliably
+			// the newest; selection must compare timestamps.
+			name:    "aliases do not hide the newest statement",
+			docTime: &feb,
+			statements: []openvex.Statement{
+				statement("ZZZ-2026-1", []string{"GHSA-35jh-r3h4-6jhm"}, openvex.StatusNotAffected, &jan),
+				statement("AAA-2026-1", []string{"GHSA-35jh-r3h4-6jhm"}, openvex.StatusAffected, &feb),
+			},
+			suppressed: false,
+		},
+		{
+			name:    "newer not_affected overrides older affected",
+			docTime: &feb,
+			statements: []openvex.Statement{
+				statement("GHSA-35jh-r3h4-6jhm", nil, openvex.StatusAffected, &jan),
+				statement("GHSA-35jh-r3h4-6jhm", nil, openvex.StatusNotAffected, &feb),
+			},
+			suppressed: true,
+		},
+		{
+			name:    "statement without timestamp inherits document time",
+			docTime: &feb,
+			statements: []openvex.Statement{
+				statement("GHSA-35jh-r3h4-6jhm", nil, openvex.StatusAffected, &jan),
+				statement("GHSA-35jh-r3h4-6jhm", nil, openvex.StatusNotAffected, nil),
+			},
+			suppressed: true,
+		},
+		{
+			name:    "explicit newer timestamp beats inherited document time",
+			docTime: &feb,
+			statements: []openvex.Statement{
+				statement("GHSA-35jh-r3h4-6jhm", nil, openvex.StatusNotAffected, nil),
+				statement("GHSA-35jh-r3h4-6jhm", nil, openvex.StatusAffected, &mar),
+			},
+			suppressed: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			processor := New()
+			pkgCtx := &pkg.Context{
+				Source: &source.Description{
+					Metadata: source.DirectoryMetadata{Path: "/some/project"},
+				},
+			}
+			vexDoc := &openvex.VEX{Metadata: openvex.Metadata{Timestamp: tt.docTime}, Statements: tt.statements}
+			matches := match.NewMatches(match.Match{
+				Vulnerability: vulnerability.Vulnerability{
+					Reference: vulnerability.Reference{ID: "GHSA-35jh-r3h4-6jhm"},
+				},
+				Package: pkg.Package{Name: "lodash", PURL: product},
+			})
+
+			remaining, ignored, err := processor.FilterMatches(vexDoc, nil, pkgCtx, &matches, nil)
+			require.NoError(t, err)
+			if tt.suppressed {
+				require.Empty(t, remaining.Sorted(), "newest statement is not_affected, match should be suppressed")
+				require.Len(t, ignored, 1)
+			} else {
+				require.Len(t, remaining.Sorted(), 1, "newest statement is affected, match should not be suppressed")
+				require.Empty(t, ignored)
+			}
+		})
+	}
 }

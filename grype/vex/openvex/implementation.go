@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	openvex "github.com/openvex/go-vex/pkg/vex"
@@ -251,22 +252,69 @@ func subcomponentIdentifiersFromMatch(m *match.Match) []string {
 	return ret
 }
 
+// statementTime returns the effective timestamp of a statement: its own
+// timestamp, or the document timestamp when the statement does not carry
+// one. This mirrors how go-vex orders statements.
+func statementTime(doc *openvex.VEX, stmt *openvex.Statement) time.Time {
+	if stmt.Timestamp != nil && !stmt.Timestamp.IsZero() {
+		return *stmt.Timestamp
+	}
+	if doc.Timestamp != nil {
+		return *doc.Timestamp
+	}
+	return time.Time{}
+}
+
+// latestStatement returns the newest statement in stmts, or nil when stmts
+// is empty. go-vex sorts matches by vulnerability name before timestamp,
+// so when statements are filed under different names or aliases neither the
+// first nor the last match is reliably the newest one; compare the
+// effective timestamps instead. OpenVEX statements form a sequence where
+// each overrides the previous ones, so the latest statement decides.
+func latestStatement(doc *openvex.VEX, stmts []openvex.Statement) *openvex.Statement {
+	var latest *openvex.Statement
+	var latestTime time.Time
+	for i := range stmts {
+		if t := statementTime(doc, &stmts[i]); latest == nil || t.After(latestTime) {
+			latest = &stmts[i]
+			latestTime = t
+		}
+	}
+	return latest
+}
+
 // findMatchingStatement searches a VEX document for a statement matching the
 // given vulnerability. It performs a two-pass search:
 //  1. Try SBOM/context product identifiers (handles image-as-product cases)
 //  2. Try the match's own package identifiers as the product (handles
 //     package-as-product cases, where the VEX product is a package PURL)
+//
+// Within each pass the newest matching statement wins, across all of the
+// identifiers tried in that pass; ties keep the identifier that comes first
+// in the existing search order.
 func findMatchingStatement(doc *openvex.VEX, vulnID string, products []string, subcmp []string) (stmt *openvex.Statement, product string, subcomponents []string) {
+	var best *openvex.Statement
+	var bestProduct string
 	for _, product := range products {
-		if stmts := doc.Matches(vulnID, product, subcmp); len(stmts) != 0 {
-			return &stmts[0], product, subcmp
+		candidate := latestStatement(doc, doc.Matches(vulnID, product, subcmp))
+		if candidate != nil && (best == nil || statementTime(doc, candidate).After(statementTime(doc, best))) {
+			best = candidate
+			bestProduct = product
 		}
+	}
+	if best != nil {
+		return best, bestProduct, subcmp
 	}
 
 	for _, pkgID := range subcmp {
-		if stmts := doc.Matches(vulnID, pkgID, nil); len(stmts) != 0 {
-			return &stmts[0], pkgID, nil
+		candidate := latestStatement(doc, doc.Matches(vulnID, pkgID, nil))
+		if candidate != nil && (best == nil || statementTime(doc, candidate).After(statementTime(doc, best))) {
+			best = candidate
+			bestProduct = pkgID
 		}
+	}
+	if best != nil {
+		return best, bestProduct, nil
 	}
 
 	return nil, "", nil
