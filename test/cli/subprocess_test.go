@@ -29,9 +29,9 @@ func TestSubprocessStdin(t *testing.T) {
 
 	commonArgs := []string{
 		"--rm",
-		"-v", fmt.Sprintf("%s:%s:ro", binDir, "/app/bin"),
-		"-v", fmt.Sprintf("%s:%s:ro", sbom, "/sbom.json"),
-		"-v", fmt.Sprintf("%s:%s", dbDir, "/db"),
+		"-v", fmt.Sprintf("%s:%s:ro,z", binDir, "/app/bin"),
+		"-v", fmt.Sprintf("%s:%s:ro,z", sbom, "/sbom.json"),
+		"-v", fmt.Sprintf("%s:%s:z", dbDir, "/db"),
 		// note: these must be passed with -e to reach grype inside the container
 		"-e", "GRYPE_CHECK_FOR_APP_UPDATE=false",
 		"-e", "GRYPE_DB_CACHE_DIR=/db",
